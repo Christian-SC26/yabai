@@ -225,7 +225,7 @@ Global Settings
 
 *stack_indicator* ['<BOOL_SEL>']::
     Draw a thin vertical bar in the left padding next to a stack of windows: one segment per window, in stack order, white for the focused window and grey for the others, so a stack without focus is all grey. Disabled by default. +
-    Shown only for a stack that touches the left edge of the space, and only when *left_padding* is at least 8.
+    Shown only for a stack that touches the left edge of the space, and only when *left_padding* is at least 8. Hidden while another window is zoomed over the stack and while Mission Control is open.
 
 *stack_indicator_position* ['top|middle|bottom']::
     Where the *stack_indicator* sits along the side of the stack. Defaults to middle.

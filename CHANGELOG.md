@@ -6,7 +6,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 ### Added
-- **Stack indicator**: with `yabai -m config stack_indicator on`, a stack of windows gets a thin vertical bar in the left padding, one segment per window in stack order. The focused window's segment is white and wider, the others grey, so a stack without focus is all grey. `stack_indicator_position top|middle|bottom` places it along the side of the stack (middle by default). It shows only for a stack at the left edge of the space with a `left_padding` of at least 8, and sits just above ordinary windows so their shadows do not dim it
+- **Stack indicator**: with `yabai -m config stack_indicator on`, a stack of windows gets a thin vertical bar in the left padding, one segment per window in stack order. The focused window's segment is white and wider, the others grey, so a stack without focus is all grey. `stack_indicator_position top|middle|bottom` places it along the side of the stack (middle by default). It shows only for a stack at the left edge of the space with a `left_padding` of at least 8, and sits just above ordinary windows so their shadows do not dim it. It hides while another window is zoomed over the stack and while Mission Control is open
 
 ### Fixed
 - **Focus picked in Mission Control**: yabai ignores focus changes while Mission Control is open, so a window chosen there could stay unknown to yabai, and the stack order and focused window it keeps were stale. After Mission Control closes, yabai now checks which window has focus and catches up
