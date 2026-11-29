@@ -3,6 +3,7 @@ extern struct display_manager g_display_manager;
 extern struct space_manager g_space_manager;
 extern struct window_manager g_window_manager;
 extern struct mouse_state g_mouse_state;
+extern enum mission_control_mode g_mission_control_mode;
 
 #define INSERT_FEEDBACK_WIDTH 2
 #define INSERT_FEEDBACK_RADIUS 9
@@ -301,6 +302,7 @@ static bool window_node_is_covered_by_zoom(struct view *view, struct window_node
 static bool stack_indicator_frame(struct view *view, struct window_node *node, CGRect *frame)
 {
     if (!g_window_manager.stack_indicator) return false;
+    if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE) return false;
     if (!view || view->layout == VIEW_FLOAT) return false;
     if (!view_check_flag(view, VIEW_ENABLE_PADDING)) return false;
     if (view->left_padding < STACK_INDICATOR_MIN_PADDING) return false;

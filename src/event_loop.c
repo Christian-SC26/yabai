@@ -2407,6 +2407,7 @@ static EVENT_HANDLER(MISSION_CONTROL_SHOW_ALL_WINDOWS)
     debug("%s:\n", __FUNCTION__);
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW_ALL_WINDOWS;
+    space_manager_update_stack_indicators(&g_space_manager);
     event_signal_push(SIGNAL_MISSION_CONTROL_ENTER, (void*)(uintptr_t)g_mission_control_mode);
 }
 
@@ -2415,6 +2416,7 @@ static EVENT_HANDLER(MISSION_CONTROL_SHOW_FRONT_WINDOWS)
     debug("%s:\n", __FUNCTION__);
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW_FRONT_WINDOWS;
+    space_manager_update_stack_indicators(&g_space_manager);
     event_signal_push(SIGNAL_MISSION_CONTROL_ENTER, (void*)(uintptr_t)g_mission_control_mode);
 }
 
@@ -2423,6 +2425,7 @@ static EVENT_HANDLER(MISSION_CONTROL_SHOW_DESKTOP)
     debug("%s:\n", __FUNCTION__);
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW_DESKTOP;
+    space_manager_update_stack_indicators(&g_space_manager);
     event_signal_push(SIGNAL_MISSION_CONTROL_ENTER, (void*)(uintptr_t)g_mission_control_mode);
 }
 
@@ -2431,6 +2434,7 @@ static EVENT_HANDLER(MISSION_CONTROL_ENTER)
     debug("%s:\n", __FUNCTION__);
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW;
+    space_manager_update_stack_indicators(&g_space_manager);
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.1f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         event_loop_post(&g_event_loop, MISSION_CONTROL_CHECK_FOR_EXIT, NULL, 0);
@@ -2590,6 +2594,7 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
 
     event_signal_push(SIGNAL_MISSION_CONTROL_EXIT, (void*)(uintptr_t)g_mission_control_mode);
     g_mission_control_mode = MISSION_CONTROL_MODE_INACTIVE;
+    space_manager_update_stack_indicators(&g_space_manager);
     extern volatile bool g_mission_control_posted_exit;
     __atomic_store_n(&g_mission_control_posted_exit, false, __ATOMIC_RELEASE);
 
