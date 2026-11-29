@@ -109,6 +109,13 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     wm->focused_window_psn = window->application->psn;
     ms->ffm_window_id = 0;
 
+    // NOTE: A stack that loses focus turns its indicator grey.
+    if (focused_window && focused_window != window) {
+        struct view *focused_view = window_manager_find_managed_window(wm, focused_window);
+        struct window_node *focused_node = focused_view ? view_find_window_node(focused_view, focused_window->id) : NULL;
+        if (focused_node) stack_indicator_update(focused_view, focused_node);
+    }
+
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
     if (!view) return;
 
@@ -124,6 +131,8 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
 
         break;
     }
+
+    stack_indicator_update(view, node);
 }
 
 #pragma clang diagnostic push
@@ -1812,6 +1821,9 @@ static EVENT_HANDLER(SPACE_CHANGED)
             view_clear_flag(view, VIEW_IS_DIRTY);
         }
 
+        // NOTE: A stack indicator can only be created while its space is showing.
+        view_update_stack_indicators(view);
+
         //
         // NOTE: Switching spaces through the scripting-addition (space --focus) does not make the Dock activate
         // an application on the new space, so the previous front process stays active while all of its windows
@@ -2486,6 +2498,20 @@ static EVENT_HANDLER(MISSION_CONTROL_CHECK_FOR_EXIT)
     CFRelease(window_list);
 }
 
+static EVENT_HANDLER(FOCUS_SYNC)
+{
+    if (mission_control_is_active()) return;
+
+    struct window *window = window_manager_focused_window(&g_window_manager);
+    if (!window) return;
+
+    if (window->id != g_window_manager.focused_window_id) {
+        debug("%s: %s %d has focus, but was not seen gaining it\n", __FUNCTION__, window->application->name, window->id);
+        window_did_receive_focus(&g_window_manager, &g_mouse_state, window);
+        event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
+    }
+}
+
 static EVENT_HANDLER(MISSION_CONTROL_EXIT)
 {
     debug("%s:\n", __FUNCTION__);
@@ -2635,6 +2661,17 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
     if (mouse_clicked && space_manager_active_space() != g_space_manager.current_space_id) {
         event_loop_post(&g_event_loop, SPACE_CHANGED, NULL, 0);
     }
+
+    //
+    // NOTE: Focus changes made inside Mission Control are ignored, so a window picked there (another window
+    // of the same stack, say) may never reach window_did_receive_focus. Check which window has focus once
+    // Mission Control has closed, and again after its own focus restoring is done.
+    //
+
+    event_loop_post(&g_event_loop, FOCUS_SYNC, NULL, 0);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.3f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        event_loop_post(&g_event_loop, FOCUS_SYNC, NULL, 0);
+    });
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.6f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         __atomic_store_n(&g_mission_control_prev_wid, 0, __ATOMIC_RELEASE);

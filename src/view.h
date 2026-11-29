@@ -165,6 +165,7 @@ struct window_node
     enum window_node_child child;
     int insert_dir;
     struct feedback_window feedback_window;
+    struct feedback_window stack_indicator;
 };
 
 enum view_type
@@ -223,6 +224,24 @@ struct view
 void insert_feedback_show(struct window_node *node);
 void insert_feedback_destroy(struct window_node *node);
 void insert_feedback_rekey(struct window_node *node);
+
+enum stack_indicator_position
+{
+    STACK_INDICATOR_TOP,
+    STACK_INDICATOR_MIDDLE,
+    STACK_INDICATOR_BOTTOM
+};
+
+static const char *stack_indicator_position_str[] =
+{
+    "top",
+    "middle",
+    "bottom"
+};
+
+void stack_indicator_update(struct view *view, struct window_node *node);
+void view_update_stack_indicators(struct view *view);
+void stack_indicator_destroy(struct window_node *node);
 
 void window_node_flush(struct window_node *node);
 void window_node_flush_direct(struct window_node *node);

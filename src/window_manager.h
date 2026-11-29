@@ -100,6 +100,8 @@ struct window_manager
     float window_animation_duration;
     int window_animation_easing;
     struct rgba_color insert_feedback_color;
+    bool stack_indicator;
+    int stack_indicator_position;
     struct scratchpad *scratchpad_window;
 };
 
