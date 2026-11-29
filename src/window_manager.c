@@ -2791,6 +2791,7 @@ void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct 
         node->zoom = node->parent;
         if (space_is_visible(view->sid)) {
             window_node_flush(node);
+            view_update_stack_indicators(view);
         } else {
             view_set_flag(view, VIEW_IS_DIRTY);
         }
@@ -2820,6 +2821,7 @@ void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, str
         node->zoom = view->root;
         if (space_is_visible(view->sid)) {
             window_node_flush(node);
+            view_update_stack_indicators(view);
         } else {
             view_set_flag(view, VIEW_IS_DIRTY);
         }

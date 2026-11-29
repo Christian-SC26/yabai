@@ -280,6 +280,24 @@ static struct view *window_node_find_view(struct window_node *node)
     return NULL;
 }
 
+//
+// NOTE: Another window zoomed to a parent (or the root) of this node covers it,
+// and an indicator beside a hidden stack would be misleading.
+//
+
+static bool window_node_is_covered_by_zoom(struct view *view, struct window_node *node)
+{
+    for (struct window_node *leaf = window_node_find_first_leaf(view->root); leaf; leaf = window_node_find_next_leaf(leaf)) {
+        if (leaf == node || !leaf->zoom) continue;
+
+        for (struct window_node *parent = node->parent; parent; parent = parent->parent) {
+            if (leaf->zoom == parent) return true;
+        }
+    }
+
+    return false;
+}
+
 static bool stack_indicator_frame(struct view *view, struct window_node *node, CGRect *frame)
 {
     if (!g_window_manager.stack_indicator) return false;
@@ -290,6 +308,7 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
 
     struct area area = node->zoom ? node->zoom->area : node->area;
     if (area.x != view->root->area.x || area.h <= 0) return false;
+    if (window_node_is_covered_by_zoom(view, node)) return false;
 
     float h = node->window_count * STACK_INDICATOR_SEGMENT + (node->window_count - 1) * STACK_INDICATOR_GAP;
     if (h > area.h) h = area.h;
