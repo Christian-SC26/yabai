@@ -301,7 +301,13 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     case STACK_INDICATOR_BOTTOM: y = area.y + area.h - h;          break;
     }
 
-    *frame = (CGRect) {{ area.x - 0.5f * view->left_padding - 0.5f * STACK_INDICATOR_WIDTH, y }, { STACK_INDICATOR_WIDTH, h }};
+    //
+    // NOTE: Keep the window on whole points. At a fractional origin (an odd gap
+    // left over in the middle position, say) a stray line shows along its edge.
+    //
+
+    float x = area.x - 0.5f * view->left_padding - 0.5f * STACK_INDICATOR_WIDTH;
+    *frame = (CGRect) {{ roundf(x), roundf(y) }, { STACK_INDICATOR_WIDTH, floorf(h) }};
     return true;
 }
 
