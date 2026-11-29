@@ -248,6 +248,192 @@ static inline bool window_node_is_right_child(struct window_node *node)
     return node->parent && node->parent->right == node;
 }
 
+//
+// NOTE: A stack indicator is a thin vertical bar drawn in the left padding next to
+// a node that holds more than one window: one short segment per window, in stack
+// order, white for the focused window and grey for the others. It sits at the top,
+// middle or bottom of the node (stack_indicator_position). It is shown only when
+// stack_indicator is on, the node touches the left edge of the space and the left
+// padding has room for it. It sits just above ordinary windows, so their shadows
+// do not darken it; only a window placed over the padding goes under it.
+//
+
+#define STACK_INDICATOR_WIDTH 6.0f
+#define STACK_INDICATOR_INACTIVE_WIDTH 4.0f
+#define STACK_INDICATOR_SEGMENT 24.0f
+#define STACK_INDICATOR_GAP 4.0f
+#define STACK_INDICATOR_MIN_PADDING 8
+
+static struct view *window_node_find_view(struct window_node *node)
+{
+    if (!window_node_is_leaf(node)) node = window_node_find_first_leaf(node);
+    if (!node) return NULL;
+
+    for (int i = 0; i < node->window_count; ++i) {
+        struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+        if (!window) continue;
+
+        struct view *view = window_manager_find_managed_window(&g_window_manager, window);
+        if (view) return view;
+    }
+
+    return NULL;
+}
+
+static bool stack_indicator_frame(struct view *view, struct window_node *node, CGRect *frame)
+{
+    if (!g_window_manager.stack_indicator) return false;
+    if (!view || view->layout == VIEW_FLOAT) return false;
+    if (!view_check_flag(view, VIEW_ENABLE_PADDING)) return false;
+    if (view->left_padding < STACK_INDICATOR_MIN_PADDING) return false;
+    if (node->window_count < 2) return false;
+
+    struct area area = node->zoom ? node->zoom->area : node->area;
+    if (area.x != view->root->area.x || area.h <= 0) return false;
+
+    float h = node->window_count * STACK_INDICATOR_SEGMENT + (node->window_count - 1) * STACK_INDICATOR_GAP;
+    if (h > area.h) h = area.h;
+
+    float y = area.y;
+    switch (g_window_manager.stack_indicator_position) {
+    case STACK_INDICATOR_TOP:    y = area.y;                       break;
+    case STACK_INDICATOR_MIDDLE: y = area.y + 0.5f * (area.h - h); break;
+    case STACK_INDICATOR_BOTTOM: y = area.y + area.h - h;          break;
+    }
+
+    *frame = (CGRect) {{ area.x - 0.5f * view->left_padding - 0.5f * STACK_INDICATOR_WIDTH, y }, { STACK_INDICATOR_WIDTH, h }};
+    return true;
+}
+
+void stack_indicator_destroy(struct window_node *node)
+{
+    if (!node->stack_indicator.id) return;
+
+    SLSOrderWindow(g_connection, node->stack_indicator.id, 0, 0);
+    CGContextRelease(node->stack_indicator.context);
+    SLSReleaseWindow(g_connection, node->stack_indicator.id);
+    memset(&node->stack_indicator, 0, sizeof(struct feedback_window));
+}
+
+static void stack_indicator_fill_segment(CGContextRef context, CGRect rect, CGFloat r, CGFloat g, CGFloat b, CGFloat a)
+{
+    CGFloat radius = 0.5f * rect.size.width;
+    CGPathRef path = CGPathCreateWithRoundedRect(rect, cgrect_clamp_x_radius(rect, radius), cgrect_clamp_y_radius(rect, radius), NULL);
+    CGContextSetRGBFillColor(context, r, g, b, a);
+    CGContextAddPath(context, path);
+    CGContextFillPath(context);
+    CGPathRelease(path);
+}
+
+void stack_indicator_update(struct view *view, struct window_node *node)
+{
+    if (!view) view = window_node_find_view(node);
+
+    CGRect frame;
+    if (!stack_indicator_frame(view, node, &frame)) {
+        stack_indicator_destroy(node);
+        return;
+    }
+
+    CFTypeRef frame_region;
+    CGSNewRegionWithRect(&frame, &frame_region);
+
+    if (!node->stack_indicator.id) {
+        //
+        // NOTE: A new window lands on the active space, so only create it while the
+        // space of this view is the one showing.
+        //
+
+        if (!space_is_visible(view->sid)) {
+            CFRelease(frame_region);
+            return;
+        }
+
+        uint64_t tags = (1ULL << 1) | (1ULL << 9);
+        CFTypeRef empty_region = CGRegionCreateEmptyRegion();
+        SLSNewWindowWithOpaqueShapeAndContext(g_connection, 2, frame_region, empty_region, 13, &tags, 0, 0, 64, &node->stack_indicator.id, NULL);
+        CFRelease(empty_region);
+
+        sls_window_disable_shadow(node->stack_indicator.id);
+        SLSSetWindowResolution(g_connection, node->stack_indicator.id, 2.0f);
+        SLSSetWindowOpacity(g_connection, node->stack_indicator.id, 0);
+        SLSSetWindowLevel(g_connection, node->stack_indicator.id, CGWindowLevelForKey(kCGNormalWindowLevelKey) + 1);
+        node->stack_indicator.context = SLWindowContextCreate(g_connection, node->stack_indicator.id, 0);
+
+        //
+        // NOTE: During a space switch the new window can still land on the space we
+        // are leaving, so put it on the space of the view explicitly.
+        //
+
+        CFArrayRef window_list_ref = cfarray_of_cfnumbers(&node->stack_indicator.id, sizeof(uint32_t), 1, kCFNumberSInt32Type);
+        SLSMoveWindowsToManagedSpace(g_connection, window_list_ref, view->sid);
+        CFRelease(window_list_ref);
+
+        SLSOrderWindow(g_connection, node->stack_indicator.id, 1, 0);
+    }
+
+    //
+    // NOTE: Only the focused window is white. A stack without focus is all grey.
+    //
+
+    uint32_t focused = 0;
+    if (window_node_contains_window(node, g_window_manager.focused_window_id)) {
+        focused = g_window_manager.focused_window_id;
+    }
+
+    CGRect bounds = {{ 0, 0 }, frame.size};
+    int count = node->window_count;
+    CGFloat segment = (frame.size.height - STACK_INDICATOR_GAP * (count - 1)) / count;
+
+    SLSDisableUpdate(g_connection);
+    SLSSetWindowShape(g_connection, node->stack_indicator.id, 0.0f, 0.0f, frame_region);
+    CGContextClearRect(node->stack_indicator.context, bounds);
+
+    for (int i = 0; i < count; ++i) {
+        //
+        // NOTE: The context has its origin at the bottom-left, so the first window
+        // in the stack is drawn at the top.
+        //
+
+        //
+        // NOTE: The focused window gets a wider, opaque white segment with a faint
+        // dark edge, so it stands out on light wallpapers too. The others are
+        // narrower, dimmer grey.
+        //
+
+        bool is_focused = node->window_list[i] == focused;
+        CGFloat width = is_focused ? STACK_INDICATOR_WIDTH : STACK_INDICATOR_INACTIVE_WIDTH;
+        CGRect rect = {{ 0.5f * (STACK_INDICATOR_WIDTH - width), frame.size.height - (i + 1) * segment - i * STACK_INDICATOR_GAP }, { width, segment }};
+
+        if (is_focused) {
+            stack_indicator_fill_segment(node->stack_indicator.context, rect, 0.0f, 0.0f, 0.0f, 0.35f);
+            stack_indicator_fill_segment(node->stack_indicator.context, CGRectInset(rect, 1.0f, 1.0f), 1.0f, 1.0f, 1.0f, 1.0f);
+        } else {
+            stack_indicator_fill_segment(node->stack_indicator.context, rect, 0.45f, 0.45f, 0.45f, 0.65f);
+        }
+    }
+
+    CGContextFlush(node->stack_indicator.context);
+    SLSReenableUpdate(g_connection);
+    CFRelease(frame_region);
+}
+
+static void window_node_update_stack_indicators(struct view *view, struct window_node *node)
+{
+    if (window_node_is_leaf(node)) {
+        stack_indicator_update(view, node);
+    } else {
+        stack_indicator_destroy(node);
+        window_node_update_stack_indicators(view, node->left);
+        window_node_update_stack_indicators(view, node->right);
+    }
+}
+
+void view_update_stack_indicators(struct view *view)
+{
+    if (view && view->root) window_node_update_stack_indicators(view, view->root);
+}
+
 static void window_node_equalize(struct window_node *node, uint32_t axis_flag)
 {
     if (node->left)  window_node_equalize(node->left, axis_flag);
@@ -370,6 +556,7 @@ static void window_node_destroy(struct window_node *node)
     }
 
     insert_feedback_destroy(node);
+    stack_indicator_destroy(node);
     if (g_mouse_state.feedback_node == node) g_mouse_state.feedback_node = NULL;
     free(node);
 }
@@ -405,6 +592,7 @@ void window_node_flush(struct window_node *node)
     struct window_capture *window_list = NULL;
     window_node_capture_windows(node, &window_list);
     if (window_list) window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+    window_node_update_stack_indicators(window_node_find_view(node), node);
 }
 
 void window_node_flush_direct(struct window_node *node)
@@ -424,6 +612,8 @@ void window_node_flush_direct(struct window_node *node)
             }
         }
     }
+
+    window_node_update_stack_indicators(window_node_find_view(node), node);
 }
 
 bool window_node_contains_window(struct window_node *node, uint32_t window_id)
@@ -722,6 +912,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
         --node->window_count;
 
         if (node->window_order[0] != node->feedback_window.wid) insert_feedback_rekey(node);
+        stack_indicator_update(view, node);
 
         if (view->insertion_point == window->id) {
             view->insertion_point = node->window_order[0];
@@ -733,6 +924,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     if (node == view->root) {
         view->insertion_point = 0;
         insert_feedback_destroy(node);
+        stack_indicator_destroy(node);
         memset(node, 0, sizeof(struct window_node));
         view_update(view);
         return NULL;
@@ -769,6 +961,8 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
         insert_feedback_destroy(child);
     }
 
+    stack_indicator_destroy(child);
+
     if (window_node_is_intermediate(child) && !window_node_is_leaf(child)) {
         parent->left          = child->left;
         parent->left->parent  = parent;
@@ -798,6 +992,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     }
 
     insert_feedback_destroy(node);
+    stack_indicator_destroy(node);
 
     //
     // NOTE: a drag can point at the feedback of either node. The feedback of the
@@ -840,6 +1035,7 @@ void view_stack_window_node(struct window_node *node, struct window *window)
     ++node->window_count;
 
     insert_feedback_rekey(node);
+    stack_indicator_update(NULL, node);
 }
 
 struct window_node *view_add_window_node_with_insertion_point(struct view *view, struct window *window, uint32_t insertion_point)
@@ -1141,6 +1337,7 @@ void view_clear(struct view *view)
         }
 
         insert_feedback_destroy(view->root);
+        stack_indicator_destroy(view->root);
         memset(view->root, 0, sizeof(struct window_node));
         view_update(view);
     }

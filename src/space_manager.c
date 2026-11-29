@@ -273,6 +273,13 @@ void space_manager_set_layout_for_all_spaces(struct space_manager *sm, enum view
     })
 }
 
+void space_manager_update_stack_indicators(struct space_manager *sm)
+{
+    table_for (struct view *view, sm->view, {
+        view_update_stack_indicators(view);
+    })
+}
+
 void space_manager_set_window_gap_for_all_spaces(struct space_manager *sm, int window_gap)
 {
     sm->window_gap = window_gap;

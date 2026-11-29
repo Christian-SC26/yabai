@@ -38,6 +38,8 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_ACTIVE_WINDOW_OPACITY "active_window_opacity"
 #define COMMAND_CONFIG_NORMAL_WINDOW_OPACITY "normal_window_opacity"
 #define COMMAND_CONFIG_INSERT_FEEDBACK_COLOR "insert_feedback_color"
+#define COMMAND_CONFIG_STACK_INDICATOR       "stack_indicator"
+#define COMMAND_CONFIG_STACK_INDICATOR_POS   "stack_indicator_position"
 #define COMMAND_CONFIG_TOP_PADDING           "top_padding"
 #define COMMAND_CONFIG_BOTTOM_PADDING        "bottom_padding"
 #define COMMAND_CONFIG_LEFT_PADDING          "left_padding"
@@ -1413,6 +1415,35 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 window_manager_set_normal_window_opacity(&g_window_manager, value.float_value);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_STACK_INDICATOR)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.stack_indicator]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.stack_indicator = false;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_window_manager.stack_indicator = true;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_STACK_INDICATOR_POS)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", stack_indicator_position_str[g_window_manager.stack_indicator_position]);
+            } else if (token_equals(value, "top")) {
+                g_window_manager.stack_indicator_position = STACK_INDICATOR_TOP;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else if (token_equals(value, "middle")) {
+                g_window_manager.stack_indicator_position = STACK_INDICATOR_MIDDLE;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else if (token_equals(value, "bottom")) {
+                g_window_manager.stack_indicator_position = STACK_INDICATOR_BOTTOM;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_INSERT_FEEDBACK_COLOR)) {
             struct token_value value = token_to_value(get_token(&message));
