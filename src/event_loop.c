@@ -100,6 +100,8 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     wm->focused_window_psn = window->application->psn;
     ms->ffm_window_id = 0;
 
+    window_manager_relayer_on_focus(wm, window);
+
     // NOTE: A stack that loses focus turns its indicator grey.
     if (focused_window && focused_window != window) {
         struct view *focused_view = window_manager_find_managed_window(wm, focused_window);

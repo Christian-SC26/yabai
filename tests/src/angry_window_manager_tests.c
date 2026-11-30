@@ -1047,3 +1047,96 @@ ANGRY_TEST(keepsOrderedInWindowOnSameSpaceDuringSpaceValidation)
                      still_managed,
                      root.window_count == 1);
 }
+
+ANGRY_TEST(keepsUnfocusedFloatAboveInDefaultMode)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_ABOVE, .focused_window_id = 1 };
+    struct window win = { .id = 9601 };
+    ANGRY_ASSERT(window_manager_auto_layer(&wm, &win, false) == LAYER_NORMAL,
+                 "expected an unfocused floating window to stay at the normal sub-layer with float_layer above");
+}
+
+ANGRY_TEST(dropsUnfocusedFloatBelowInFocusedMode)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED, .focused_window_id = 1 };
+    struct window win = { .id = 9602 };
+    ANGRY_ASSERT(window_manager_auto_layer(&wm, &win, false) == LAYER_BELOW,
+                 "expected an unfocused floating window to drop to the below sub-layer with float_layer focused");
+}
+
+ANGRY_TEST(liftsFocusedFloatToNormalInFocusedMode)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED, .focused_window_id = 9603 };
+    struct window win = { .id = 9603 };
+    ANGRY_ASSERT(window_manager_auto_layer(&wm, &win, false) == LAYER_NORMAL,
+                 "expected the focused floating window to sit at the normal sub-layer with float_layer focused");
+}
+
+ANGRY_TEST(keepsTiledWindowBelowInEveryMode)
+{
+    struct window_manager above = { .float_layer = FLOAT_LAYER_ABOVE, .focused_window_id = 9604 };
+    struct window_manager focused = { .float_layer = FLOAT_LAYER_FOCUSED, .focused_window_id = 9604 };
+    struct window win = { .id = 9604 };
+    ANGRY_ASSERT_ALL("expected a tiled window to stay at the below sub-layer in both float_layer modes",
+                     window_manager_auto_layer(&above, &win, true) == LAYER_BELOW,
+                     window_manager_auto_layer(&focused, &win, true) == LAYER_BELOW);
+}
+
+static struct window_manager angry_relayer_wm(void)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_init(&wm.managed_window, 16, hash_wm, compare_wm);
+    return wm;
+}
+
+ANGRY_TEST(demotesLiftedFloatAfterFocusWasCleared)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window float_win = { .id = 9630, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window tiled = { .id = 9631, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct view view = { .sid = 1 };
+    table_add(&wm.window, &float_win.id, &float_win);
+    table_add(&wm.window, &tiled.id, &tiled);
+    table_add(&wm.managed_window, &tiled.id, &view);
+
+    wm.focused_window_id = float_win.id;
+    window_manager_relayer_on_focus(&wm, &float_win);
+    uint32_t lifted = wm.float_front_wid;
+    wm.focused_window_id = 0;
+    wm.focused_window_id = tiled.id;
+    window_manager_relayer_on_focus(&wm, &tiled);
+    uint32_t after = wm.float_front_wid;
+
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT_ALL("expected the lifted float to be remembered and dropped once a tiled window gets focus, even after focus was cleared in between",
+                     lifted == float_win.id,
+                     after == 0);
+}
+
+ANGRY_TEST(liftsFloatAlreadyRecordedAsFocused)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window float_win = { .id = 9632, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    table_add(&wm.window, &float_win.id, &float_win);
+    wm.focused_window_id = float_win.id;
+    window_manager_relayer_on_focus(&wm, &float_win);
+    uint32_t lifted = wm.float_front_wid;
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT(lifted == float_win.id, "expected a float focused again after a direct focus change to be lifted");
+}
+
+ANGRY_TEST(leavesIneligibleWindowOutOfFloatLayering)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window child = { .id = 9633, .is_root = false };
+    table_add(&wm.window, &child.id, &child);
+    wm.focused_window_id = child.id;
+    window_manager_relayer_on_focus(&wm, &child);
+    uint32_t lifted = wm.float_front_wid;
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT(lifted == 0, "expected a window set_float_layer would skip to be left alone on focus too");
+}

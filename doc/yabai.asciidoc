@@ -169,6 +169,12 @@ Global Settings
 *window_placement* ['first_child|second_child']::
     Specify whether managed windows should become the first or second leaf-node.
 
+*float_layer* ['above|focused']::
+    Where floating windows with sub-layer 'auto' sit relative to managed windows. +
+    'above' (default) keeps every floating window in front of the managed windows. +
+    'focused' keeps only the focused floating window in front; the others go behind the window that has focus, and a managed window comes to the front when it gets focus, including focus from the keyboard or *focus_follows_mouse*. +
+    Windows given an explicit *--sub-layer* are not affected.
+
 *window_insertion_point* ['focused|first|last']::
     Specify where new managed windows will be inserted.
 

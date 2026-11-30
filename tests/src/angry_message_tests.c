@@ -218,6 +218,30 @@ ANGRY_TEST(configuresSpaceGestureNaturalScrollingMode) {
     ANGRY_ASSERT(g_space_manager.gesture_natural_scrolling == SPACE_GESTURE_NATURAL_SCROLL_OFF, "handle_domain_config failed setting natural scrolling");
 }
 
+ANGRY_TEST(setsFloatLayerToFocused) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "float_layer\0" "focused\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    enum float_layer_mode mode = g_window_manager.float_layer;
+    g_window_manager.float_layer = FLOAT_LAYER_ABOVE;
+    ANGRY_ASSERT(mode == FLOAT_LAYER_FOCUSED, "handle_domain_config failed setting float_layer to focused");
+}
+
+ANGRY_TEST(rejectsUnknownFloatLayerValue) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "float_layer\0" "sideways\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT_ALL("expected float_layer to refuse an unknown value and keep the default",
+                     strstr(buf, "unknown value 'sideways'") != NULL,
+                     g_window_manager.float_layer == FLOAT_LAYER_ABOVE);
+}
+
 ANGRY_TEST(rejectsFocusOfMissingDisplay) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

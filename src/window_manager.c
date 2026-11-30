@@ -854,7 +854,22 @@ void window_manager_adjust_layer(struct window *window, int layer)
 {
     if (window->layer != LAYER_AUTO) return;
 
+    // NOTE: a window leaving the layout floats; with float_layer focused it only stays in front while focused.
+    if (layer == LAYER_NORMAL) layer = window_manager_auto_layer(&g_window_manager, window, false);
+
     scripting_addition_set_layer(window->id, layer);
+}
+
+//
+// NOTE: tiled windows sit at the below sub-layer so that floating windows stay in front of them. With
+// float_layer focused only the focused floating window stays in front; the others share the below
+// sub-layer with the tiled windows, where the usual window order decides.
+//
+int window_manager_auto_layer(struct window_manager *wm, struct window *window, bool is_managed)
+{
+    if (is_managed) return LAYER_BELOW;
+    if (wm->float_layer == FLOAT_LAYER_ABOVE) return LAYER_NORMAL;
+    return window->id == wm->focused_window_id ? LAYER_NORMAL : LAYER_BELOW;
 }
 
 bool window_manager_set_window_layer(struct window *window, int layer)
@@ -863,7 +878,7 @@ bool window_manager_set_window_layer(struct window *window, int layer)
     int child_layer = layer;
 
     if (layer == LAYER_AUTO) {
-        parent_layer = window_manager_find_managed_window(&g_window_manager, window) ? LAYER_BELOW : LAYER_NORMAL;
+        parent_layer = window_manager_auto_layer(&g_window_manager, window, window_manager_find_managed_window(&g_window_manager, window) != NULL);
         child_layer = LAYER_NORMAL;
     }
 
@@ -905,6 +920,55 @@ bool window_manager_set_window_layer(struct window *window, int layer)
     CFRelease(window_list);
 
     return result;
+}
+
+static inline bool window_manager_is_auto_float(struct window_manager *wm, struct window *window)
+{
+    return window &&
+           window->layer == LAYER_AUTO &&
+           window_manager_is_window_eligible(window) &&
+           !window_manager_find_managed_window(wm, window);
+}
+
+void window_manager_set_float_layer(struct window_manager *wm, enum float_layer_mode mode)
+{
+    wm->float_layer = mode;
+    wm->float_front_wid = 0;
+
+    table_for (struct window *window, wm->window, {
+        if (!window_manager_is_auto_float(wm, window)) continue;
+        window_manager_set_window_layer(window, LAYER_AUTO);
+        if (mode == FLOAT_LAYER_FOCUSED && window->id == wm->focused_window_id) wm->float_front_wid = window->id;
+    })
+}
+
+//
+// NOTE: the float in front is tracked here instead of being read from focused_window_id, because focus is also
+// cleared or handed over without a focus event (Finder without a window, Mission Control, tab handover). The
+// float lifted last is the one to send back, whatever happened to focus in between.
+//
+void window_manager_relayer_on_focus(struct window_manager *wm, struct window *focused)
+{
+    if (wm->float_layer != FLOAT_LAYER_FOCUSED) return;
+
+    struct window *front = wm->float_front_wid ? window_manager_find_window(wm, wm->float_front_wid) : NULL;
+    bool focused_is_child_of_front = front && !focused->is_root && focused->application == front->application;
+
+    if (front && front != focused && !focused_is_child_of_front) {
+        if (window_manager_is_auto_float(wm, front)) window_manager_set_window_layer(front, LAYER_AUTO);
+        wm->float_front_wid = 0;
+    }
+
+    if (focused->layer != LAYER_AUTO || !window_manager_is_window_eligible(focused)) return;
+
+    if (window_manager_find_managed_window(wm, focused)) {
+        // NOTE: floating windows now share the below sub-layer with tiled windows, so a tiled window
+        // focused without a click (keyboard, focus_follows_mouse) has to be put in front of them.
+        scripting_addition_order_window(focused->id, 1, 0);
+    } else {
+        window_manager_set_window_layer(focused, LAYER_AUTO);
+        wm->float_front_wid = focused->id;
+    }
 }
 
 bool window_manager_purify_window(struct window_manager *wm, struct window *window)

@@ -65,6 +65,18 @@ static const char *window_origin_mode_str[] =
     "cursor"
 };
 
+enum float_layer_mode
+{
+    FLOAT_LAYER_ABOVE,
+    FLOAT_LAYER_FOCUSED
+};
+
+static const char *float_layer_mode_str[] =
+{
+    "above",
+    "focused"
+};
+
 struct scratchpad
 {
     char *label;
@@ -102,6 +114,8 @@ struct window_manager
     struct rgba_color insert_feedback_color;
     bool stack_indicator;
     int stack_indicator_position;
+    enum float_layer_mode float_layer;
+    uint32_t float_front_wid;
     struct scratchpad *scratchpad_window;
 };
 
@@ -204,6 +218,9 @@ void window_manager_make_window_floating(struct space_manager *sm, struct window
 void window_manager_make_window_sticky(struct space_manager *sm, struct window_manager *wm, struct window *window, bool should_sticky);
 void window_manager_adjust_layer(struct window *window, int layer);
 bool window_manager_set_window_layer(struct window *window, int layer);
+int window_manager_auto_layer(struct window_manager *wm, struct window *window, bool is_managed);
+void window_manager_set_float_layer(struct window_manager *wm, enum float_layer_mode mode);
+void window_manager_relayer_on_focus(struct window_manager *wm, struct window *focused);
 bool window_manager_toggle_window_shadow(struct window *window);
 void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct window *window);
 void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, struct window *window);

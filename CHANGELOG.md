@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Floating windows behind the focused window (`float_layer`)**: with `yabai -m config float_layer focused`, a floating window stays in front of the managed windows only while it has focus. When a managed window gets focus it comes to the front, and the floating windows go behind it, as they would without a window manager. `above` (the default) keeps the current behaviour, where floating windows always cover managed ones. Windows given an explicit `--sub-layer` are left alone. This replaces scripts that re-layer windows from a `window_focused` signal
 
 ## [7.4.0] - 2026-11-29
 ### Added
