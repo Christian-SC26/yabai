@@ -1299,7 +1299,17 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(liftsFloatAlreadyRecordedAsFocused)                             \
     ANGRY_ENTRY(leavesIneligibleWindowOutOfFloatLayering)                       \
     ANGRY_ENTRY(setsFloatLayerToFocused)                                        \
-    ANGRY_ENTRY(rejectsUnknownFloatLayerValue)
+    ANGRY_ENTRY(rejectsUnknownFloatLayerValue)                                  \
+    ANGRY_ENTRY(findsHomeSpaceFromLastMatchingRuleWithSpace)                    \
+    ANGRY_ENTRY(skipsExcludeRuleWhenFindingHomeSpace)                           \
+    ANGRY_ENTRY(skipsTitleRuleWhenFindingHomeSpace)                             \
+    ANGRY_ENTRY(findsApplicationByNameIgnoringCase)                             \
+    ANGRY_ENTRY(prefersFocusedWindowWhenSummoning)                              \
+    ANGRY_ENTRY(skipsHiddenTabAndMinimizedWhenSummoning)                        \
+    ANGRY_ENTRY(skipsOrderedOutWindowWhenSummoning)                             \
+    ANGRY_ENTRY(refusesToSummonApplicationWithoutWindow)                        \
+    ANGRY_ENTRY(refusesToReturnApplicationWithoutHomeSpace)                     \
+    ANGRY_ENTRY(requiresApplicationNameForSummon)
 
 static struct test {
     char *name;

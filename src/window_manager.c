@@ -922,6 +922,52 @@ bool window_manager_set_window_layer(struct window *window, int layer)
     return result;
 }
 
+struct application *window_manager_find_application_by_name(struct window_manager *wm, const char *name)
+{
+    table_for (struct application *application, wm->application, {
+        if (application->name && strcasecmp(application->name, name) == 0) return application;
+    })
+
+    return NULL;
+}
+
+static inline bool window_manager_is_summon_candidate(struct window *window, struct application *application)
+{
+    if (!window ||
+        window->application != application ||
+        !window_manager_is_window_eligible(window) ||
+        window_check_flag(window, WINDOW_MINIMIZE) ||
+        window_check_flag(window, WINDOW_FULLSCREEN) ||
+        window_check_flag(window, WINDOW_TAB_MEMBER)) {
+        return false;
+    }
+
+    // NOTE: without window_native_tabs a hidden tab is not flagged, but the application keeps it ordered out.
+    uint8_t ordered_in = 0;
+    SLSWindowIsOrderedIn(g_connection, window->id, &ordered_in);
+    return ordered_in;
+}
+
+struct window *window_manager_find_summon_window(struct window_manager *wm, struct application *application)
+{
+    if (application->ref) {
+        struct window *own = window_manager_find_window(wm, application_focused_window(application));
+        if (window_manager_is_summon_candidate(own, application)) return own;
+    }
+
+    struct window *focused = window_manager_find_window(wm, wm->focused_window_id);
+    if (window_manager_is_summon_candidate(focused, application)) return focused;
+
+    struct window *last = window_manager_find_window(wm, wm->last_window_id);
+    if (window_manager_is_summon_candidate(last, application)) return last;
+
+    table_for (struct window *window, wm->window, {
+        if (window_manager_is_summon_candidate(window, application)) return window;
+    })
+
+    return NULL;
+}
+
 static inline bool window_manager_is_auto_float(struct window_manager *wm, struct window *window)
 {
     return window &&

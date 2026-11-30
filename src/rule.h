@@ -75,5 +75,6 @@ void rule_add(struct rule *rule);
 bool rule_remove_by_index(int index);
 bool rule_remove_by_label(char *label);
 void rule_destroy(struct rule *rule);
+uint64_t rule_find_home_space(const char *app_name);
 
 #endif

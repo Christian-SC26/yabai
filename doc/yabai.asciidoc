@@ -510,6 +510,14 @@ COMMAND
     This can be useful if windows become inaccessible due to a restart or crash. +
     System Integrity Protection must be partially disabled.
 
+*--summon* '<APP>'::
+    Bring the window of application '<APP>' to the active space and focus it. If it is already on the active space, send it back to its home space instead. +
+    '<APP>' is the application name, matched exactly but ignoring case. The window is the application's focused window, else its previously focused window, else any other; hidden native tabs and minimized windows are skipped. +
+    The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role' or 'subrole' filter).
+
+*--return* '<APP>'::
+    Send the window of application '<APP>' to its home space (see *--summon*) and focus that space. If the application has no window, only the space is focused; the name is then matched against the rules as given, so its case matters. Fails if no rule gives the application a home space.
+
 Query
 ~~~~~~
 

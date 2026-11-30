@@ -1082,6 +1082,70 @@ ANGRY_TEST(keepsTiledWindowBelowInEveryMode)
                      window_manager_auto_layer(&focused, &win, true) == LAYER_BELOW);
 }
 
+ANGRY_TEST(findsApplicationByNameIgnoringCase)
+{
+    struct application app = { .pid = 9610, .name = "Ghostty" };
+    window_manager_add_application(&g_window_manager, &app);
+    struct application *lower = window_manager_find_application_by_name(&g_window_manager, "ghostty");
+    struct application *prefix = window_manager_find_application_by_name(&g_window_manager, "Ghost");
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected an exact, case-insensitive application name match",
+                     lower == &app,
+                     prefix == NULL);
+}
+
+ANGRY_TEST(prefersFocusedWindowWhenSummoning)
+{
+    struct application app = { .pid = 9611, .name = "Ghostty" };
+    struct window first = { .id = 9612, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window focused = { .id = 9613, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window_manager wm = {0};
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &first.id, &first);
+    table_add(&wm.window, &focused.id, &focused);
+    wm.focused_window_id = focused.id;
+    angry_set_window_ordered_in(first.id, 1);
+    angry_set_window_ordered_in(focused.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &focused, "expected summon to pick the application's focused window");
+}
+
+ANGRY_TEST(skipsHiddenTabAndMinimizedWhenSummoning)
+{
+    struct application app = { .pid = 9614, .name = "Ghostty" };
+    struct window tab = { .id = 9615, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window minimized = { .id = 9616, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window visible = { .id = 9617, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    window_set_flag(&tab, WINDOW_TAB_MEMBER);
+    window_set_flag(&minimized, WINDOW_MINIMIZE);
+    struct window_manager wm = { .last_window_id = tab.id };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &tab.id, &tab);
+    table_add(&wm.window, &minimized.id, &minimized);
+    table_add(&wm.window, &visible.id, &visible);
+    angry_set_window_ordered_in(visible.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &visible, "expected summon to skip hidden tabs and minimized windows");
+}
+
+ANGRY_TEST(skipsOrderedOutWindowWhenSummoning)
+{
+    struct application app = { .pid = 9620, .name = "Ghostty" };
+    struct window hidden = { .id = 9621, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window shown = { .id = 9622, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window_manager wm = { .last_window_id = hidden.id };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &hidden.id, &hidden);
+    table_add(&wm.window, &shown.id, &shown);
+    angry_set_window_ordered_in(hidden.id, 0);
+    angry_set_window_ordered_in(shown.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &shown, "expected summon to skip a window the application ordered out, such as a hidden tab without window_native_tabs");
+}
+
 static struct window_manager angry_relayer_wm(void)
 {
     struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED };

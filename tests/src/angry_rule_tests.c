@@ -298,3 +298,61 @@ ANGRY_TEST(clearsRuleEffectsFlagFromEffectsBitmask) {
                      !rule_effects_check_flag(&e, RULE_FOLLOW_SPACE),
                      rule_effects_check_flag(&e, RULE_OPACITY));
 }
+
+static struct rule angry_space_rule(const char *app, bool exclude, uint64_t sid)
+{
+    struct rule rule = { .effects = { .sid = sid } };
+    regcomp(&rule.app_regex, app, REG_EXTENDED);
+    rule_set_flag(&rule, RULE_APP_VALID);
+    if (exclude) rule_set_flag(&rule, RULE_APP_EXCLUDE);
+    return rule;
+}
+
+static void angry_free_space_rules(struct rule *rules)
+{
+    for (int i = 0; i < buf_len(rules); ++i) regfree(&rules[i].app_regex);
+    buf_free(rules);
+}
+
+ANGRY_TEST(findsHomeSpaceFromLastMatchingRuleWithSpace)
+{
+    struct rule *saved = g_window_manager.rules;
+    g_window_manager.rules = NULL;
+    buf_push(g_window_manager.rules, angry_space_rule("Ghostty", false, 44));
+    buf_push(g_window_manager.rules, angry_space_rule("Ghostty", false, 55));
+    buf_push(g_window_manager.rules, angry_space_rule("^Ghostty$", false, 0));
+    uint64_t sid = rule_find_home_space("Ghostty");
+    angry_free_space_rules(g_window_manager.rules);
+    g_window_manager.rules = saved;
+    ANGRY_ASSERT(sid == 55, "expected the home space of the last matching rule that assigns a space, as rule placement does");
+}
+
+ANGRY_TEST(skipsTitleRuleWhenFindingHomeSpace)
+{
+    struct rule *saved = g_window_manager.rules;
+    g_window_manager.rules = NULL;
+    buf_push(g_window_manager.rules, angry_space_rule("Firefox", false, 44));
+    struct rule pip = angry_space_rule("Firefox", false, 77);
+    regcomp(&pip.title_regex, "Picture-in-Picture", REG_EXTENDED);
+    rule_set_flag(&pip, RULE_TITLE_VALID);
+    buf_push(g_window_manager.rules, pip);
+    uint64_t sid = rule_find_home_space("Firefox");
+    regfree(&g_window_manager.rules[1].title_regex);
+    angry_free_space_rules(g_window_manager.rules);
+    g_window_manager.rules = saved;
+    ANGRY_ASSERT(sid == 44, "expected a rule limited to some window titles not to set the application's home space");
+}
+
+ANGRY_TEST(skipsExcludeRuleWhenFindingHomeSpace)
+{
+    struct rule *saved = g_window_manager.rules;
+    g_window_manager.rules = NULL;
+    buf_push(g_window_manager.rules, angry_space_rule("Ghostty", true, 66));
+    uint64_t ghostty = rule_find_home_space("Ghostty");
+    uint64_t safari = rule_find_home_space("Safari");
+    angry_free_space_rules(g_window_manager.rules);
+    g_window_manager.rules = saved;
+    ANGRY_ASSERT_ALL("expected an app!= rule to give a home space to every app but the excluded one",
+                     ghostty == 0,
+                     safari == 66);
+}

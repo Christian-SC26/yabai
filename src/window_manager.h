@@ -220,6 +220,8 @@ void window_manager_adjust_layer(struct window *window, int layer);
 bool window_manager_set_window_layer(struct window *window, int layer);
 int window_manager_auto_layer(struct window_manager *wm, struct window *window, bool is_managed);
 void window_manager_set_float_layer(struct window_manager *wm, enum float_layer_mode mode);
+struct application *window_manager_find_application_by_name(struct window_manager *wm, const char *name);
+struct window *window_manager_find_summon_window(struct window_manager *wm, struct application *application);
 void window_manager_relayer_on_focus(struct window_manager *wm, struct window *focused);
 bool window_manager_toggle_window_shadow(struct window *window);
 void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct window *window);

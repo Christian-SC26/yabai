@@ -242,6 +242,39 @@ ANGRY_TEST(rejectsUnknownFloatLayerValue) {
                      g_window_manager.float_layer == FLOAT_LAYER_ABOVE);
 }
 
+ANGRY_TEST(refusesToSummonApplicationWithoutWindow) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--summon\0" "NoSuchAngryApp\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "could not locate a window for application 'NoSuchAngryApp'") != NULL,
+                 "expected --summon to fail for an application with no window");
+}
+
+ANGRY_TEST(refusesToReturnApplicationWithoutHomeSpace) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--return\0" "NoSuchAngryApp\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "no rule assigns a space to application 'NoSuchAngryApp'") != NULL,
+                 "expected --return to fail for an application no rule places");
+}
+
+ANGRY_TEST(requiresApplicationNameForSummon) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--summon\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "must be an application name") != NULL,
+                 "expected --summon without an application name to fail");
+}
+
 ANGRY_TEST(rejectsFocusOfMissingDisplay) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
