@@ -1204,3 +1204,68 @@ ANGRY_TEST(leavesIneligibleWindowOutOfFloatLayering)
     table_free(&wm.window);
     ANGRY_ASSERT(lifted == 0, "expected a window set_float_layer would skip to be left alone on focus too");
 }
+
+ANGRY_TEST(tracksFocusedWindowFloatedViaAdjustLayer)
+{
+    enum float_layer_mode saved_mode = g_window_manager.float_layer;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    uint32_t saved_front = g_window_manager.float_front_wid;
+
+    struct window win = { .id = 9634, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    g_window_manager.float_layer = FLOAT_LAYER_FOCUSED;
+    g_window_manager.focused_window_id = win.id;
+    g_window_manager.float_front_wid = 0;
+
+    window_manager_adjust_layer(&win, LAYER_NORMAL);
+    uint32_t after_float = g_window_manager.float_front_wid;
+
+    window_manager_adjust_layer(&win, LAYER_BELOW);
+    uint32_t after_tile = g_window_manager.float_front_wid;
+
+    g_window_manager.float_layer = saved_mode;
+    g_window_manager.focused_window_id = saved_focused;
+    g_window_manager.float_front_wid = saved_front;
+
+    ANGRY_ASSERT_ALL("expected adjust_layer to track a newly floated focused window and clear it when tiled again",
+                     after_float == win.id,
+                     after_tile == 0);
+}
+
+ANGRY_TEST(updatesFloatFrontWhenExplicitSubLayerChanges)
+{
+    enum float_layer_mode saved_mode = g_window_manager.float_layer;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    uint32_t saved_front = g_window_manager.float_front_wid;
+
+    struct window win = { .id = 9635, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    g_window_manager.float_layer = FLOAT_LAYER_FOCUSED;
+    g_window_manager.focused_window_id = win.id;
+    g_window_manager.float_front_wid = win.id;
+
+    window_manager_set_window_layer(&win, LAYER_ABOVE);
+    uint32_t after_explicit = g_window_manager.float_front_wid;
+
+    window_manager_set_window_layer(&win, LAYER_AUTO);
+    uint32_t after_auto = g_window_manager.float_front_wid;
+
+    g_window_manager.float_layer = saved_mode;
+    g_window_manager.focused_window_id = saved_focused;
+    g_window_manager.float_front_wid = saved_front;
+
+    ANGRY_ASSERT_ALL("expected explicit sub-layer to clear float_front_wid and auto to restore it when focused",
+                     after_explicit == 0,
+                     after_auto == win.id);
+}
+
+ANGRY_TEST(clearsFloatFrontWhenWindowIsRemoved)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window win = { .id = 9636, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    table_add(&wm.window, &win.id, &win);
+    wm.float_front_wid = win.id;
+    window_manager_remove_window(&wm, win.id);
+    uint32_t after = wm.float_front_wid;
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT(after == 0, "expected removing the lifted floating window to clear float_front_wid");
+}

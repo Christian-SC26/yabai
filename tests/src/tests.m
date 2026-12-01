@@ -1298,6 +1298,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(demotesLiftedFloatAfterFocusWasCleared)                         \
     ANGRY_ENTRY(liftsFloatAlreadyRecordedAsFocused)                             \
     ANGRY_ENTRY(leavesIneligibleWindowOutOfFloatLayering)                       \
+    ANGRY_ENTRY(tracksFocusedWindowFloatedViaAdjustLayer)                       \
+    ANGRY_ENTRY(updatesFloatFrontWhenExplicitSubLayerChanges)                   \
+    ANGRY_ENTRY(clearsFloatFrontWhenWindowIsRemoved)                            \
     ANGRY_ENTRY(setsFloatLayerToFocused)                                        \
     ANGRY_ENTRY(rejectsUnknownFloatLayerValue)                                  \
     ANGRY_ENTRY(findsHomeSpaceFromLastMatchingRuleWithSpace)                    \
