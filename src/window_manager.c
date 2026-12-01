@@ -850,24 +850,36 @@ void window_manager_set_normal_window_opacity(struct window_manager *wm, float o
     })
 }
 
-void window_manager_adjust_layer(struct window *window, int layer)
+static inline bool window_manager_is_auto_float(struct window_manager *wm, struct window *window)
 {
-    if (window->layer != LAYER_AUTO) return;
-
-    scripting_addition_set_layer(window->id, layer);
+    return window &&
+           window->layer == LAYER_AUTO &&
+           window_manager_is_window_eligible(window) &&
+           !window_manager_find_managed_window(wm, window);
 }
 
-bool window_manager_set_window_layer(struct window *window, int layer)
+static bool window_manager_apply_window_layer(struct window_manager *wm, struct window *window, int layer)
 {
     int parent_layer = layer;
     int child_layer = layer;
+    bool is_managed = false;
 
     if (layer == LAYER_AUTO) {
-        parent_layer = window_manager_find_managed_window(&g_window_manager, window) ? LAYER_BELOW : LAYER_NORMAL;
+        is_managed = window_manager_find_managed_window(wm, window) != NULL;
+        parent_layer = window_manager_auto_layer(wm, window, is_managed);
         child_layer = LAYER_NORMAL;
     }
 
     window->layer = layer;
+
+    if (wm->float_layer == FLOAT_LAYER_FOCUSED) {
+        if (layer == LAYER_AUTO && !is_managed && parent_layer == LAYER_NORMAL && window_manager_is_window_eligible(window)) {
+            wm->float_front_wid = window->id;
+        } else if (wm->float_front_wid == window->id) {
+            wm->float_front_wid = 0;
+        }
+    }
+
     bool result = scripting_addition_set_layer(window->id, parent_layer);
     if (!result) return false;
 
@@ -905,6 +917,168 @@ bool window_manager_set_window_layer(struct window *window, int layer)
     CFRelease(window_list);
 
     return result;
+}
+
+void window_manager_adjust_layer(struct window *window, int layer)
+{
+    if (window->layer != LAYER_AUTO) return;
+
+    // NOTE: a window leaving the layout floats; with float_layer focused it only stays in front while focused.
+    if (layer == LAYER_NORMAL) layer = window_manager_auto_layer(&g_window_manager, window, false);
+
+    if (g_window_manager.float_layer == FLOAT_LAYER_FOCUSED) {
+        if (layer == LAYER_NORMAL && window_manager_is_window_eligible(window)) {
+            g_window_manager.float_front_wid = window->id;
+        } else if (g_window_manager.float_front_wid == window->id) {
+            g_window_manager.float_front_wid = 0;
+        }
+    }
+
+    scripting_addition_set_layer(window->id, layer);
+}
+
+//
+// NOTE: tiled windows sit at the below sub-layer so that floating windows stay in front of them. With
+// float_layer focused only the focused floating window stays in front; the others share the below
+// sub-layer with the tiled windows, where the usual window order decides.
+//
+int window_manager_auto_layer(struct window_manager *wm, struct window *window, bool is_managed)
+{
+    if (is_managed) return LAYER_BELOW;
+    if (wm->float_layer == FLOAT_LAYER_ABOVE) return LAYER_NORMAL;
+    return window->id == wm->focused_window_id ? LAYER_NORMAL : LAYER_BELOW;
+}
+
+bool window_manager_set_window_layer(struct window *window, int layer)
+{
+    return window_manager_apply_window_layer(&g_window_manager, window, layer);
+}
+
+struct application *window_manager_find_application_by_name(struct window_manager *wm, const char *name)
+{
+    table_for (struct application *application, wm->application, {
+        if (application->name && strcasecmp(application->name, name) == 0) return application;
+    })
+
+    return NULL;
+}
+
+static inline bool window_manager_is_summon_candidate(struct window *window, struct application *application)
+{
+    if (!window ||
+        window->application != application ||
+        !window_manager_is_window_eligible(window) ||
+        window_check_flag(window, WINDOW_MINIMIZE) ||
+        window_check_flag(window, WINDOW_FULLSCREEN) ||
+        window_check_flag(window, WINDOW_STICKY) ||
+        window_check_flag(window, WINDOW_TAB_MEMBER) ||
+        window_is_sticky(window->id)) {
+        return false;
+    }
+
+    // NOTE: without window_native_tabs a hidden tab is not flagged, but the application keeps it ordered out.
+    uint8_t ordered_in = 0;
+    SLSWindowIsOrderedIn(g_connection, window->id, &ordered_in);
+    return ordered_in;
+}
+
+struct window *window_manager_find_summon_window(struct window_manager *wm, struct application *application)
+{
+    if (application->ref) {
+        struct window *own = window_manager_find_window(wm, application_focused_window(application));
+        if (window_manager_is_summon_candidate(own, application)) return own;
+    }
+
+    struct window *focused = window_manager_find_window(wm, wm->focused_window_id);
+    if (window_manager_is_summon_candidate(focused, application)) return focused;
+
+    struct window *last = window_manager_find_window(wm, wm->last_window_id);
+    if (window_manager_is_summon_candidate(last, application)) return last;
+
+    table_for (struct window *window, wm->window, {
+        if (window_manager_is_summon_candidate(window, application)) return window;
+    })
+
+    return NULL;
+}
+
+struct window *window_manager_find_summon_window_by_name(struct window_manager *wm, const char *name, struct application **matched_application)
+{
+    struct application *fallback_app = NULL;
+    if (!name) goto out;
+
+    struct window *focused = window_manager_find_window(wm, wm->focused_window_id);
+    if (focused && focused->application && focused->application->name &&
+        strcasecmp(focused->application->name, name) == 0 &&
+        window_manager_is_summon_candidate(focused, focused->application)) {
+        if (matched_application) *matched_application = focused->application;
+        return focused;
+    }
+
+    struct window *last = window_manager_find_window(wm, wm->last_window_id);
+    if (last && last->application && last->application->name &&
+        strcasecmp(last->application->name, name) == 0) {
+        fallback_app = last->application;
+        struct window *window = window_manager_find_summon_window(wm, last->application);
+        if (window) {
+            if (matched_application) *matched_application = last->application;
+            return window;
+        }
+    }
+
+    table_for (struct application *application, wm->application, {
+        if (!application->name || strcasecmp(application->name, name) != 0) continue;
+        if (!fallback_app) fallback_app = application;
+
+        struct window *window = window_manager_find_summon_window(wm, application);
+        if (window) {
+            if (matched_application) *matched_application = application;
+            return window;
+        }
+    })
+
+out:
+    if (matched_application) *matched_application = fallback_app;
+    return NULL;
+}
+
+void window_manager_set_float_layer(struct window_manager *wm, enum float_layer_mode mode)
+{
+    wm->float_layer = mode;
+    wm->float_front_wid = 0;
+
+    table_for (struct window *window, wm->window, {
+        if (!window_manager_is_auto_float(wm, window)) continue;
+        window_manager_apply_window_layer(wm, window, LAYER_AUTO);
+    })
+}
+
+//
+// NOTE: the float in front is tracked here instead of being read from focused_window_id, because focus is also
+// cleared or handed over without a focus event (Finder without a window, Mission Control, tab handover). The
+// float lifted last is the one to send back, whatever happened to focus in between.
+//
+void window_manager_relayer_on_focus(struct window_manager *wm, struct window *focused)
+{
+    if (wm->float_layer != FLOAT_LAYER_FOCUSED) return;
+
+    struct window *front = wm->float_front_wid ? window_manager_find_window(wm, wm->float_front_wid) : NULL;
+    bool focused_is_child_of_front = front && !focused->is_root && focused->application == front->application;
+
+    if (front && front != focused && !focused_is_child_of_front) {
+        if (window_manager_is_auto_float(wm, front)) window_manager_apply_window_layer(wm, front, LAYER_AUTO);
+        wm->float_front_wid = 0;
+    }
+
+    if (focused->layer != LAYER_AUTO || !window_manager_is_window_eligible(focused)) return;
+
+    if (window_manager_find_managed_window(wm, focused)) {
+        // NOTE: floating windows now share the below sub-layer with tiled windows, so a tiled window
+        // focused without a click (keyboard, focus_follows_mouse) has to be put in front of them.
+        scripting_addition_order_window(focused->id, 1, 0);
+    } else {
+        window_manager_apply_window_layer(wm, focused, LAYER_AUTO);
+    }
 }
 
 bool window_manager_purify_window(struct window_manager *wm, struct window *window)
@@ -1478,6 +1652,7 @@ struct window *window_manager_find_window(struct window_manager *wm, uint32_t wi
 
 void window_manager_remove_window(struct window_manager *wm, uint32_t window_id)
 {
+    if (wm->float_front_wid == window_id) wm->float_front_wid = 0;
     table_remove(&wm->window, &window_id);
 }
 
@@ -3232,6 +3407,8 @@ void window_manager_init(struct window_manager *wm)
     wm->insert_feedback_color = rgba_color_from_hex(0xffd75f5f);
     wm->stack_indicator = false;
     wm->stack_indicator_position = STACK_INDICATOR_MIDDLE;
+    wm->float_layer = FLOAT_LAYER_ABOVE;
+    wm->float_front_wid = 0;
 
     table_init(&wm->application, 150, hash_wm, compare_wm);
     table_init(&wm->window, 150, hash_wm, compare_wm);

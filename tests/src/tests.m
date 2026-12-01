@@ -1290,7 +1290,33 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(ignoresSlsWindowHiddenOnInvisibleSpace)                         \
     ANGRY_ENTRY(ignoresSlsWindowHiddenWhileWindowIsStillOrderedIn)              \
     ANGRY_ENTRY(retilesOrderedInWindowOnSlsWindowVisible)                       \
-    ANGRY_ENTRY(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)
+    ANGRY_ENTRY(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)    \
+    ANGRY_ENTRY(keepsUnfocusedFloatAboveInDefaultMode)                          \
+    ANGRY_ENTRY(dropsUnfocusedFloatBelowInFocusedMode)                          \
+    ANGRY_ENTRY(liftsFocusedFloatToNormalInFocusedMode)                         \
+    ANGRY_ENTRY(keepsTiledWindowBelowInEveryMode)                               \
+    ANGRY_ENTRY(demotesLiftedFloatAfterFocusWasCleared)                         \
+    ANGRY_ENTRY(liftsFloatAlreadyRecordedAsFocused)                             \
+    ANGRY_ENTRY(leavesIneligibleWindowOutOfFloatLayering)                       \
+    ANGRY_ENTRY(tracksFocusedWindowFloatedViaAdjustLayer)                       \
+    ANGRY_ENTRY(updatesFloatFrontWhenExplicitSubLayerChanges)                   \
+    ANGRY_ENTRY(clearsFloatFrontWhenWindowIsRemoved)                            \
+    ANGRY_ENTRY(setsFloatLayerToFocused)                                        \
+    ANGRY_ENTRY(rejectsUnknownFloatLayerValue)                                  \
+    ANGRY_ENTRY(findsHomeSpaceFromLastMatchingRuleWithSpace)                    \
+    ANGRY_ENTRY(skipsExcludeRuleWhenFindingHomeSpace)                           \
+    ANGRY_ENTRY(skipsTitleRuleWhenFindingHomeSpace)                             \
+    ANGRY_ENTRY(returnsZeroHomeSpaceForNullAppName)                             \
+    ANGRY_ENTRY(findsApplicationByNameIgnoringCase)                             \
+    ANGRY_ENTRY(prefersFocusedWindowWhenSummoning)                              \
+    ANGRY_ENTRY(skipsHiddenTabAndMinimizedWhenSummoning)                        \
+    ANGRY_ENTRY(skipsOrderedOutWindowWhenSummoning)                             \
+    ANGRY_ENTRY(skipsStickyWindowWhenSummoning)                                 \
+    ANGRY_ENTRY(findsSummonWindowAcrossSameNameProcesses)                       \
+    ANGRY_ENTRY(refusesToSummonApplicationWithoutWindow)                        \
+    ANGRY_ENTRY(refusesToReturnApplicationWithoutHomeSpace)                     \
+    ANGRY_ENTRY(refusesToReturnWhenHomeSpaceNoLongerExists)                     \
+    ANGRY_ENTRY(requiresApplicationNameForSummon)
 
 static struct test {
     char *name;

@@ -1047,3 +1047,265 @@ ANGRY_TEST(keepsOrderedInWindowOnSameSpaceDuringSpaceValidation)
                      still_managed,
                      root.window_count == 1);
 }
+
+ANGRY_TEST(keepsUnfocusedFloatAboveInDefaultMode)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_ABOVE, .focused_window_id = 1 };
+    struct window win = { .id = 9601 };
+    ANGRY_ASSERT(window_manager_auto_layer(&wm, &win, false) == LAYER_NORMAL,
+                 "expected an unfocused floating window to stay at the normal sub-layer with float_layer above");
+}
+
+ANGRY_TEST(dropsUnfocusedFloatBelowInFocusedMode)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED, .focused_window_id = 1 };
+    struct window win = { .id = 9602 };
+    ANGRY_ASSERT(window_manager_auto_layer(&wm, &win, false) == LAYER_BELOW,
+                 "expected an unfocused floating window to drop to the below sub-layer with float_layer focused");
+}
+
+ANGRY_TEST(liftsFocusedFloatToNormalInFocusedMode)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED, .focused_window_id = 9603 };
+    struct window win = { .id = 9603 };
+    ANGRY_ASSERT(window_manager_auto_layer(&wm, &win, false) == LAYER_NORMAL,
+                 "expected the focused floating window to sit at the normal sub-layer with float_layer focused");
+}
+
+ANGRY_TEST(keepsTiledWindowBelowInEveryMode)
+{
+    struct window_manager above = { .float_layer = FLOAT_LAYER_ABOVE, .focused_window_id = 9604 };
+    struct window_manager focused = { .float_layer = FLOAT_LAYER_FOCUSED, .focused_window_id = 9604 };
+    struct window win = { .id = 9604 };
+    ANGRY_ASSERT_ALL("expected a tiled window to stay at the below sub-layer in both float_layer modes",
+                     window_manager_auto_layer(&above, &win, true) == LAYER_BELOW,
+                     window_manager_auto_layer(&focused, &win, true) == LAYER_BELOW);
+}
+
+ANGRY_TEST(findsApplicationByNameIgnoringCase)
+{
+    struct application app = { .pid = 9610, .name = "Ghostty" };
+    window_manager_add_application(&g_window_manager, &app);
+    struct application *lower = window_manager_find_application_by_name(&g_window_manager, "ghostty");
+    struct application *prefix = window_manager_find_application_by_name(&g_window_manager, "Ghost");
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected an exact, case-insensitive application name match",
+                     lower == &app,
+                     prefix == NULL);
+}
+
+ANGRY_TEST(prefersFocusedWindowWhenSummoning)
+{
+    struct application app = { .pid = 9611, .name = "Ghostty" };
+    struct window first = { .id = 9612, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window focused = { .id = 9613, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window_manager wm = {0};
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &first.id, &first);
+    table_add(&wm.window, &focused.id, &focused);
+    wm.focused_window_id = focused.id;
+    angry_set_window_ordered_in(first.id, 1);
+    angry_set_window_ordered_in(focused.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &focused, "expected summon to pick the application's focused window");
+}
+
+ANGRY_TEST(skipsHiddenTabAndMinimizedWhenSummoning)
+{
+    struct application app = { .pid = 9614, .name = "Ghostty" };
+    struct window tab = { .id = 9615, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window minimized = { .id = 9616, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window visible = { .id = 9617, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    window_set_flag(&tab, WINDOW_TAB_MEMBER);
+    window_set_flag(&minimized, WINDOW_MINIMIZE);
+    struct window_manager wm = { .last_window_id = tab.id };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &tab.id, &tab);
+    table_add(&wm.window, &minimized.id, &minimized);
+    table_add(&wm.window, &visible.id, &visible);
+    angry_set_window_ordered_in(visible.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &visible, "expected summon to skip hidden tabs and minimized windows");
+}
+
+ANGRY_TEST(skipsOrderedOutWindowWhenSummoning)
+{
+    struct application app = { .pid = 9620, .name = "Ghostty" };
+    struct window hidden = { .id = 9621, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window shown = { .id = 9622, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window_manager wm = { .last_window_id = hidden.id };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &hidden.id, &hidden);
+    table_add(&wm.window, &shown.id, &shown);
+    angry_set_window_ordered_in(hidden.id, 0);
+    angry_set_window_ordered_in(shown.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &shown, "expected summon to skip a window the application ordered out, such as a hidden tab without window_native_tabs");
+}
+
+static struct window_manager angry_relayer_wm(void)
+{
+    struct window_manager wm = { .float_layer = FLOAT_LAYER_FOCUSED };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_init(&wm.managed_window, 16, hash_wm, compare_wm);
+    return wm;
+}
+
+ANGRY_TEST(demotesLiftedFloatAfterFocusWasCleared)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window float_win = { .id = 9630, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window tiled = { .id = 9631, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct view view = { .sid = 1 };
+    table_add(&wm.window, &float_win.id, &float_win);
+    table_add(&wm.window, &tiled.id, &tiled);
+    table_add(&wm.managed_window, &tiled.id, &view);
+
+    wm.focused_window_id = float_win.id;
+    window_manager_relayer_on_focus(&wm, &float_win);
+    uint32_t lifted = wm.float_front_wid;
+    wm.focused_window_id = 0;
+    wm.focused_window_id = tiled.id;
+    window_manager_relayer_on_focus(&wm, &tiled);
+    uint32_t after = wm.float_front_wid;
+
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT_ALL("expected the lifted float to be remembered and dropped once a tiled window gets focus, even after focus was cleared in between",
+                     lifted == float_win.id,
+                     after == 0);
+}
+
+ANGRY_TEST(liftsFloatAlreadyRecordedAsFocused)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window float_win = { .id = 9632, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    table_add(&wm.window, &float_win.id, &float_win);
+    wm.focused_window_id = float_win.id;
+    window_manager_relayer_on_focus(&wm, &float_win);
+    uint32_t lifted = wm.float_front_wid;
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT(lifted == float_win.id, "expected a float focused again after a direct focus change to be lifted");
+}
+
+ANGRY_TEST(leavesIneligibleWindowOutOfFloatLayering)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window child = { .id = 9633, .is_root = false };
+    table_add(&wm.window, &child.id, &child);
+    wm.focused_window_id = child.id;
+    window_manager_relayer_on_focus(&wm, &child);
+    uint32_t lifted = wm.float_front_wid;
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT(lifted == 0, "expected a window set_float_layer would skip to be left alone on focus too");
+}
+
+ANGRY_TEST(tracksFocusedWindowFloatedViaAdjustLayer)
+{
+    enum float_layer_mode saved_mode = g_window_manager.float_layer;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    uint32_t saved_front = g_window_manager.float_front_wid;
+
+    struct window win = { .id = 9634, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    g_window_manager.float_layer = FLOAT_LAYER_FOCUSED;
+    g_window_manager.focused_window_id = win.id;
+    g_window_manager.float_front_wid = 0;
+
+    window_manager_adjust_layer(&win, LAYER_NORMAL);
+    uint32_t after_float = g_window_manager.float_front_wid;
+
+    window_manager_adjust_layer(&win, LAYER_BELOW);
+    uint32_t after_tile = g_window_manager.float_front_wid;
+
+    g_window_manager.float_layer = saved_mode;
+    g_window_manager.focused_window_id = saved_focused;
+    g_window_manager.float_front_wid = saved_front;
+
+    ANGRY_ASSERT_ALL("expected adjust_layer to track a newly floated focused window and clear it when tiled again",
+                     after_float == win.id,
+                     after_tile == 0);
+}
+
+ANGRY_TEST(updatesFloatFrontWhenExplicitSubLayerChanges)
+{
+    enum float_layer_mode saved_mode = g_window_manager.float_layer;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    uint32_t saved_front = g_window_manager.float_front_wid;
+
+    struct window win = { .id = 9635, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    g_window_manager.float_layer = FLOAT_LAYER_FOCUSED;
+    g_window_manager.focused_window_id = win.id;
+    g_window_manager.float_front_wid = win.id;
+
+    window_manager_set_window_layer(&win, LAYER_ABOVE);
+    uint32_t after_explicit = g_window_manager.float_front_wid;
+
+    window_manager_set_window_layer(&win, LAYER_AUTO);
+    uint32_t after_auto = g_window_manager.float_front_wid;
+
+    g_window_manager.float_layer = saved_mode;
+    g_window_manager.focused_window_id = saved_focused;
+    g_window_manager.float_front_wid = saved_front;
+
+    ANGRY_ASSERT_ALL("expected explicit sub-layer to clear float_front_wid and auto to restore it when focused",
+                     after_explicit == 0,
+                     after_auto == win.id);
+}
+
+ANGRY_TEST(clearsFloatFrontWhenWindowIsRemoved)
+{
+    struct window_manager wm = angry_relayer_wm();
+    struct window win = { .id = 9636, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    table_add(&wm.window, &win.id, &win);
+    wm.float_front_wid = win.id;
+    window_manager_remove_window(&wm, win.id);
+    uint32_t after = wm.float_front_wid;
+    table_free(&wm.managed_window);
+    table_free(&wm.window);
+    ANGRY_ASSERT(after == 0, "expected removing the lifted floating window to clear float_front_wid");
+}
+
+ANGRY_TEST(skipsStickyWindowWhenSummoning)
+{
+    struct application app = { .pid = 9637, .name = "Ghostty" };
+    struct window sticky = { .id = 9638, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window normal = { .id = 9639, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    window_set_flag(&sticky, WINDOW_STICKY);
+    struct window_manager wm = { .focused_window_id = sticky.id };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &sticky.id, &sticky);
+    table_add(&wm.window, &normal.id, &normal);
+    angry_set_window_ordered_in(sticky.id, 1);
+    angry_set_window_ordered_in(normal.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &normal, "expected summon to skip a sticky window");
+}
+
+ANGRY_TEST(findsSummonWindowAcrossSameNameProcesses)
+{
+    struct application empty_app = { .pid = 9640, .name = "Ghostty" };
+    struct application windowed_app = { .pid = 9641, .name = "Ghostty" };
+    struct window win = { .id = 9642, .application = &windowed_app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window_manager wm = {0};
+    table_init(&wm.application, 16, hash_wm, compare_wm);
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.application, &empty_app.pid, &empty_app);
+    table_add(&wm.application, &windowed_app.pid, &windowed_app);
+    table_add(&wm.window, &win.id, &win);
+    angry_set_window_ordered_in(win.id, 1);
+
+    struct application *matched = NULL;
+    struct window *found = window_manager_find_summon_window_by_name(&wm, "ghostty", &matched);
+
+    table_free(&wm.window);
+    table_free(&wm.application);
+    ANGRY_ASSERT_ALL("expected summon lookup to skip a windowless process sharing the same app name",
+                     found == &win,
+                     matched == &windowed_app);
+}

@@ -218,6 +218,86 @@ ANGRY_TEST(configuresSpaceGestureNaturalScrollingMode) {
     ANGRY_ASSERT(g_space_manager.gesture_natural_scrolling == SPACE_GESTURE_NATURAL_SCROLL_OFF, "handle_domain_config failed setting natural scrolling");
 }
 
+ANGRY_TEST(setsFloatLayerToFocused) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "float_layer\0" "focused\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    enum float_layer_mode mode = g_window_manager.float_layer;
+    g_window_manager.float_layer = FLOAT_LAYER_ABOVE;
+    ANGRY_ASSERT(mode == FLOAT_LAYER_FOCUSED, "handle_domain_config failed setting float_layer to focused");
+}
+
+ANGRY_TEST(rejectsUnknownFloatLayerValue) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "float_layer\0" "sideways\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT_ALL("expected float_layer to refuse an unknown value and keep the default",
+                     strstr(buf, "unknown value 'sideways'") != NULL,
+                     g_window_manager.float_layer == FLOAT_LAYER_ABOVE);
+}
+
+ANGRY_TEST(refusesToSummonApplicationWithoutWindow) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--summon\0" "NoSuchAngryApp\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "could not locate a window for application 'NoSuchAngryApp'") != NULL,
+                 "expected --summon to fail for an application with no window");
+}
+
+ANGRY_TEST(refusesToReturnApplicationWithoutHomeSpace) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--return\0" "NoSuchAngryApp\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "no rule assigns a space to application 'NoSuchAngryApp'") != NULL,
+                 "expected --return to fail for an application no rule places");
+}
+
+ANGRY_TEST(requiresApplicationNameForSummon) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--summon\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "must be an application name") != NULL,
+                 "expected --summon without an application name to fail");
+}
+
+ANGRY_TEST(refusesToReturnWhenHomeSpaceNoLongerExists) {
+    struct rule *saved = g_window_manager.rules;
+    g_window_manager.rules = NULL;
+    struct rule rule = { .effects = { .sid = 999999999ULL } };
+    regcomp(&rule.app_regex, "^StaleSpaceApp$", REG_EXTENDED);
+    rule_set_flag(&rule, RULE_APP_VALID);
+    buf_push(g_window_manager.rules, rule);
+
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--return\0" "StaleSpaceApp\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    regfree(&g_window_manager.rules[0].app_regex);
+    buf_free(g_window_manager.rules);
+    g_window_manager.rules = saved;
+
+    ANGRY_ASSERT(strstr(buf, "could not locate the home space for application 'StaleSpaceApp'") != NULL,
+                 "expected --return to fail cleanly when the rule's home space no longer exists");
+}
+
 ANGRY_TEST(rejectsFocusOfMissingDisplay) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

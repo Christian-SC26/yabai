@@ -100,6 +100,8 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     wm->focused_window_psn = window->application->psn;
     ms->ffm_window_id = 0;
 
+    window_manager_relayer_on_focus(wm, window);
+
     // NOTE: A stack that loses focus turns its indicator grey.
     if (focused_window && focused_window != window) {
         struct view *focused_view = window_manager_find_managed_window(wm, focused_window);
@@ -559,6 +561,7 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = restore_win->id;
                 g_window_manager.focused_window_psn = restore_win->application->psn;
+                window_manager_relayer_on_focus(&g_window_manager, restore_win);
             } else {
                 _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
             }
@@ -691,6 +694,7 @@ allow:
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = curr_win->id;
                 g_window_manager.focused_window_psn = curr_win->application->psn;
+                window_manager_relayer_on_focus(&g_window_manager, curr_win);
                 return;
             } else {
                 _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
@@ -966,6 +970,9 @@ static void tabbed_window_hand_over_float(struct window *from, struct window *to
 
     // NOTE: same as a swap -- the next tab pairs against the focused window.
     tabbed_window_hand_over_focus(from, to);
+    if (g_window_manager.focused_window_id == to->id) {
+        window_manager_relayer_on_focus(&g_window_manager, to);
+    }
 }
 
 static EVENT_HANDLER(WINDOW_CREATED)
@@ -2700,6 +2707,7 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = restore_window->id;
                 g_window_manager.focused_window_psn = restore_window->application->psn;
+                window_manager_relayer_on_focus(&g_window_manager, restore_window);
                 event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
             } else {
                 _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);

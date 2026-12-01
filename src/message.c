@@ -26,6 +26,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_DISPLAY_ORDER         "display_arrangement_order"
 #define COMMAND_CONFIG_WINDOW_ORIGIN         "window_origin_display"
 #define COMMAND_CONFIG_WINDOW_PLACEMENT      "window_placement"
+#define COMMAND_CONFIG_FLOAT_LAYER           "float_layer"
 #define COMMAND_CONFIG_WINDOW_INSERT_POINT   "window_insertion_point"
 #define COMMAND_CONFIG_WINDOW_ZOOM_PERSIST   "window_zoom_persist"
 #define COMMAND_CONFIG_WINDOW_NATIVE_TABS    "window_native_tabs"
@@ -73,6 +74,8 @@ extern bool g_verbose;
 #define ARGUMENT_CONFIG_WINDOW_ORIGIN_CURSOR  "cursor"
 #define ARGUMENT_CONFIG_WINDOW_PLACEMENT_FST  "first_child"
 #define ARGUMENT_CONFIG_WINDOW_PLACEMENT_SND  "second_child"
+#define ARGUMENT_CONFIG_FLOAT_LAYER_ABOVE     "above"
+#define ARGUMENT_CONFIG_FLOAT_LAYER_FOCUSED   "focused"
 #define ARGUMENT_CONFIG_WINDOW_INSERT_FOCUSED "focused"
 #define ARGUMENT_CONFIG_WINDOW_INSERT_FIRST   "first"
 #define ARGUMENT_CONFIG_WINDOW_INSERT_LAST    "last"
@@ -162,6 +165,8 @@ extern bool g_verbose;
 #define COMMAND_WINDOW_LOWER      "--lower"
 #define COMMAND_WINDOW_TOGGLE     "--toggle"
 #define COMMAND_WINDOW_SCRATCHPAD "--scratchpad"
+#define COMMAND_WINDOW_SUMMON     "--summon"
+#define COMMAND_WINDOW_RETURN     "--return"
 
 #define ARGUMENT_WINDOW_SEL_LARGEST     "largest"
 #define ARGUMENT_WINDOW_SEL_SMALLEST    "smallest"
@@ -1254,6 +1259,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
+        } else if (token_equals(command, COMMAND_CONFIG_FLOAT_LAYER)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", float_layer_mode_str[g_window_manager.float_layer]);
+            } else if (token_equals(value, ARGUMENT_CONFIG_FLOAT_LAYER_ABOVE)) {
+                window_manager_set_float_layer(&g_window_manager, FLOAT_LAYER_ABOVE);
+            } else if (token_equals(value, ARGUMENT_CONFIG_FLOAT_LAYER_FOCUSED)) {
+                window_manager_set_float_layer(&g_window_manager, FLOAT_LAYER_FOCUSED);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
         } else if (token_equals(command, COMMAND_CONFIG_WINDOW_INSERT_POINT)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
@@ -2198,6 +2214,98 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
     }
 }
 
+static void window_move_to_space_for_summon(struct window *window, uint64_t sid)
+{
+    if (window_space(window->id) == sid) return;
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, window, sid, false);
+}
+
+//
+// NOTE: --summon brings the application's window to the active space, or sends it to its home space when it
+// is already here. The home space is the space= of the last matching app rule for the application.
+//
+static void window_summon(FILE *rsp, char *app_name)
+{
+    struct application *application = NULL;
+    struct window *window = window_manager_find_summon_window_by_name(&g_window_manager, app_name, &application);
+    if (!window) {
+        daemon_fail(rsp, "could not locate a window for application '%s'.\n", app_name);
+        return;
+    }
+
+    uint64_t active_sid = space_manager_active_space();
+    if (!active_sid) {
+        daemon_fail(rsp, "could not locate the active space!\n");
+        return;
+    }
+
+    uint64_t home_sid = rule_find_home_space(application->name);
+
+    if (window_space(window->id) == active_sid && home_sid && home_sid != active_sid) {
+        if (!space_manager_mission_control_index(home_sid)) {
+            daemon_fail(rsp, "could not locate the home space for application '%s'.\n", app_name);
+            return;
+        }
+
+        if (space_is_fullscreen(home_sid)) {
+            daemon_fail(rsp, "can not move window to a macOS fullscreen space!\n");
+            return;
+        }
+
+        window_move_to_space_for_summon(window, home_sid);
+        return;
+    }
+
+    if (space_is_fullscreen(active_sid)) {
+        daemon_fail(rsp, "can not move window to a macOS fullscreen space!\n");
+        return;
+    }
+
+    window_move_to_space_for_summon(window, active_sid);
+    window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
+}
+
+//
+// NOTE: --return sends the application's window back to its home space and goes there. Without a window it
+// still goes to the home space, so the binding works before the application has opened one.
+//
+static void window_return(FILE *rsp, char *app_name)
+{
+    struct application *application = NULL;
+    struct window *window = window_manager_find_summon_window_by_name(&g_window_manager, app_name, &application);
+    uint64_t home_sid = rule_find_home_space(application ? application->name : app_name);
+    if (!home_sid) {
+        daemon_fail(rsp, "no rule assigns a space to application '%s'.\n", app_name);
+        return;
+    }
+
+    if (!space_manager_mission_control_index(home_sid)) {
+        daemon_fail(rsp, "could not locate the home space for application '%s'.\n", app_name);
+        return;
+    }
+
+    if (window && space_is_fullscreen(home_sid)) {
+        daemon_fail(rsp, "can not move window to a macOS fullscreen space!\n");
+        return;
+    }
+
+    if (window) window_move_to_space_for_summon(window, home_sid);
+
+    if (home_sid == space_manager_active_space()) {
+        if (window) window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
+        return;
+    }
+
+    enum space_op_error result = space_manager_focus_space_by_user(home_sid);
+    if (result == SPACE_OP_ERROR_DISPLAY_IS_ANIMATING) {
+        daemon_fail(rsp, "cannot focus space because the display is in the middle of an animation.\n");
+    } else if (result == SPACE_OP_ERROR_IN_MISSION_CONTROL) {
+        daemon_fail(rsp, "cannot focus space because mission-control is active.\n");
+    } else if (result == SPACE_OP_ERROR_SCRIPTING_ADDITION) {
+        daemon_fail(rsp, "cannot focus space due to an error with the scripting-addition.\n");
+    }
+}
+
 static void handle_domain_window(FILE *rsp, struct token domain, char *message)
 {
     TIME_FUNCTION;
@@ -2219,12 +2327,27 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             !token_equals(command, COMMAND_WINDOW_CLOSE) &&
             !token_equals(command, COMMAND_WINDOW_MINIMIZE) &&
             !token_equals(command, COMMAND_WINDOW_DEMINIMIZE) &&
-            !token_equals(command, COMMAND_WINDOW_TOGGLE)) {
+            !token_equals(command, COMMAND_WINDOW_TOGGLE) &&
+            !token_equals(command, COMMAND_WINDOW_SUMMON) &&
+            !token_equals(command, COMMAND_WINDOW_RETURN)) {
             daemon_fail(rsp, "could not locate the window to act on!\n");
             return;
         }
 
-        if (token_equals(command, COMMAND_WINDOW_FOCUS)) {
+        if (token_equals(command, COMMAND_WINDOW_SUMMON) || token_equals(command, COMMAND_WINDOW_RETURN)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                daemon_fail(rsp, "value for '%.*s' must be an application name.\n", command.length, command.text);
+                return;
+            }
+
+            // NOTE: arguments arrive NUL-separated, so the token text is a complete C string.
+            if (token_equals(command, COMMAND_WINDOW_SUMMON)) {
+                window_summon(rsp, value.text);
+            } else {
+                window_return(rsp, value.text);
+            }
+        } else if (token_equals(command, COMMAND_WINDOW_FOCUS)) {
             struct selector selector = parse_window_selector(rsp, &message, acting_window, true);
 
             if (token_is_valid(selector.token)) {

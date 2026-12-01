@@ -222,3 +222,29 @@ void rule_destroy(struct rule *rule)
 
     if (rule->effects.scratchpad) free(rule->effects.scratchpad);
 }
+
+//
+// NOTE: the home space of an application is where rules place its windows: the space= of the last matching
+// rule wins, as when rules are applied. Only rules that pick applications by app= or app!= alone count; a
+// rule without app=, or one limited to some titles or roles, does not say where the application lives.
+//
+uint64_t rule_find_home_space(const char *app_name)
+{
+    if (!app_name) return 0;
+
+    uint64_t sid = 0;
+
+    for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {
+        struct rule *rule = &g_window_manager.rules[i];
+        if (!rule->effects.sid) continue;
+        if (!rule_check_flag(rule, RULE_APP_VALID)) continue;
+        if (rule_check_flag(rule, RULE_TITLE_VALID) ||
+            rule_check_flag(rule, RULE_ROLE_VALID) ||
+            rule_check_flag(rule, RULE_SUBROLE_VALID)) continue;
+
+        int expected = rule_check_flag(rule, RULE_APP_EXCLUDE) ? REGEX_MATCH_NO : REGEX_MATCH_YES;
+        if (regex_match(true, &rule->app_regex, app_name) == expected) sid = rule->effects.sid;
+    }
+
+    return sid;
+}

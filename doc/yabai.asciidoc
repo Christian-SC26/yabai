@@ -169,6 +169,13 @@ Global Settings
 *window_placement* ['first_child|second_child']::
     Specify whether managed windows should become the first or second leaf-node.
 
+*float_layer* ['above|focused']::
+    Where floating windows with sub-layer 'auto' sit relative to managed windows. +
+    'above' (default) keeps every floating window in front of the managed windows. +
+    'focused' keeps only the focused floating window in front; the others go behind the window that has focus, and a managed window comes to the front when it gets focus, including focus from the keyboard or *focus_follows_mouse*. +
+    Windows given an explicit *--sub-layer* are not affected. +
+    System Integrity Protection must be partially disabled.
+
 *window_insertion_point* ['focused|first|last']::
     Specify where new managed windows will be inserted.
 
@@ -503,6 +510,14 @@ COMMAND
     The special value 'recover' can be used to forcefully bring all scratchpad windows to the front. +
     This can be useful if windows become inaccessible due to a restart or crash. +
     System Integrity Protection must be partially disabled.
+
+*--summon* '<APP>'::
+    Bring the window of application '<APP>' to the active space and focus it. If it is already on the active space, send it back to its home space instead. +
+    '<APP>' is the application name, matched exactly but ignoring case. The window is the application's focused window, else its previously focused window, else any other; hidden native tabs, sticky, minimized and native fullscreen windows are skipped. +
+    The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role' or 'subrole' filter).
+
+*--return* '<APP>'::
+    Send the window of application '<APP>' to its home space (see *--summon*) and focus that space. If the application has no window, only the space is focused; the name is then matched against the rules as given, so its case matters. Fails if no rule gives the application a home space.
 
 Query
 ~~~~~~
