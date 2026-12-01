@@ -2,12 +2,12 @@
 .\"     Title: yabai
 .\"    Author: [see the "AUTHOR(S)" section]
 .\" Generator: Asciidoctor 2.0.26
-.\"      Date: 2026-11-29
+.\"      Date: 2026-12-01
 .\"    Manual: Yabai Manual
 .\"    Source: Yabai
 .\"  Language: English
 .\"
-.TH "YABAI" "1" "2026-11-29" "Yabai" "Yabai Manual"
+.TH "YABAI" "1" "2026-12-01" "Yabai" "Yabai Manual"
 .ie \n(.g .ds Aq \(aq
 .el       .ds Aq '
 .ss \n[.ss] 0
@@ -231,6 +231,19 @@ Specify which display a newly created window should be managed in.
 \fBwindow_placement\fP [\fIfirst_child|second_child\fP]
 .RS 4
 Specify whether managed windows should become the first or second leaf\-node.
+.RE
+.sp
+\fBfloat_layer\fP [\fIabove|focused\fP]
+.RS 4
+Where floating windows with sub\-layer \fIauto\fP sit relative to managed windows.
+.br
+\fIabove\fP (default) keeps every floating window in front of the managed windows.
+.br
+\fIfocused\fP keeps only the focused floating window in front; the others go behind the window that has focus, and a managed window comes to the front when it gets focus, including focus from the keyboard or \fBfocus_follows_mouse\fP.
+.br
+Windows given an explicit \fB\-\-sub\-layer\fP are not affected.
+.br
+System Integrity Protection must be partially disabled.
 .RE
 .sp
 \fBwindow_insertion_point\fP [\fIfocused|first|last\fP]
@@ -773,6 +786,20 @@ The special value \fIrecover\fP can be used to forcefully bring all scratchpad w
 This can be useful if windows become inaccessible due to a restart or crash.
 .br
 System Integrity Protection must be partially disabled.
+.RE
+.sp
+\fB\-\-summon\fP \fI<APP>\fP
+.RS 4
+Bring the window of application \fI<APP>\fP to the active space and focus it. If it is already on the active space, send it back to its home space instead.
+.br
+\fI<APP>\fP is the application name, matched exactly but ignoring case. The window is the application\(cqs focused window, else its previously focused window, else any other; hidden native tabs, sticky, minimized and native fullscreen windows are skipped.
+.br
+The home space is where rules place the application: the \fIspace\fP of the last matching rule that selects windows by \fIapp\fP alone (no \fItitle\fP, \fIrole\fP or \fIsubrole\fP filter).
+.RE
+.sp
+\fB\-\-return\fP \fI<APP>\fP
+.RS 4
+Send the window of application \fI<APP>\fP to its home space (see \fB\-\-summon\fP) and focus that space. If the application has no window, only the space is focused; the name is then matched against the rules as given, so its case matters. Fails if no rule gives the application a home space.
 .RE
 .SS "Query"
 .SS "General Syntax"

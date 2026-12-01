@@ -173,7 +173,8 @@ Global Settings
     Where floating windows with sub-layer 'auto' sit relative to managed windows. +
     'above' (default) keeps every floating window in front of the managed windows. +
     'focused' keeps only the focused floating window in front; the others go behind the window that has focus, and a managed window comes to the front when it gets focus, including focus from the keyboard or *focus_follows_mouse*. +
-    Windows given an explicit *--sub-layer* are not affected.
+    Windows given an explicit *--sub-layer* are not affected. +
+    System Integrity Protection must be partially disabled.
 
 *window_insertion_point* ['focused|first|last']::
     Specify where new managed windows will be inserted.
@@ -512,7 +513,7 @@ COMMAND
 
 *--summon* '<APP>'::
     Bring the window of application '<APP>' to the active space and focus it. If it is already on the active space, send it back to its home space instead. +
-    '<APP>' is the application name, matched exactly but ignoring case. The window is the application's focused window, else its previously focused window, else any other; hidden native tabs and minimized windows are skipped. +
+    '<APP>' is the application name, matched exactly but ignoring case. The window is the application's focused window, else its previously focused window, else any other; hidden native tabs, sticky, minimized and native fullscreen windows are skipped. +
     The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role' or 'subrole' filter).
 
 *--return* '<APP>'::
