@@ -5,9 +5,11 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [7.5.0] - 2026-12-01
 ### Added
-- **Floating windows behind the focused window (`float_layer`)**: with `yabai -m config float_layer focused`, a floating window stays in front of the managed windows only while it has focus. When a managed window gets focus it comes to the front, and the floating windows go behind it, as they would without a window manager. `above` (the default) keeps the current behaviour, where floating windows always cover managed ones. Windows given an explicit `--sub-layer` are left alone. This replaces scripts that re-layer windows from a `window_focused` signal
-- **Summon an application (`window --summon`, `window --return`)**: `yabai -m window --summon Ghostty` brings the application's window to the active space and focuses it, and sends it back to its home space when it is already there. `yabai -m window --return Ghostty` sends it home and focuses that space, or only focuses the space when the application has no window. The home space is where rules put the application: the `space=` of the last matching rule that selects by `app` alone, so rules such as `yabai -m rule --add app="^Ghostty$" space=4` are all it needs. The application name is matched exactly, ignoring case, and the window picked is the one the application last focused, never a hidden tab, a sticky window, a minimized window or a native fullscreen window
+- **Floating windows behind the focused window (`float_layer`)**: with `yabai -m config float_layer focused`, a floating window stays in front of the managed windows only while it has focus. When a managed window gets focus it comes to the front, and the floating windows go behind it, as they would without a window manager. `above` (the default) keeps the current behaviour, where floating windows always cover managed ones. Windows given an explicit `--sub-layer` are left alone. This replaces scripts that re-layer windows from a `window_focused` signal ([#17](https://github.com/Christian-SC26/yabai/pull/17) by @farhantamzid)
+- **Summon an application (`window --summon`, `window --return`)**: `yabai -m window --summon Ghostty` brings the application's window to the active space and focuses it, and sends it back to its home space when it is already there. `yabai -m window --return Ghostty` sends it home and focuses that space, or only focuses the space when the application has no window. The home space is where rules put the application: the `space=` of the last matching rule that selects by `app` alone, so rules such as `yabai -m rule --add app="^Ghostty$" space=4` are all it needs. The application name is matched exactly, ignoring case, and the window picked is the one the application last focused, never a hidden tab, a sticky window, a minimized window or a native fullscreen window ([#17](https://github.com/Christian-SC26/yabai/pull/17) by @farhantamzid)
 
 ## [7.4.0] - 2026-11-29
 ### Added
@@ -1050,7 +1052,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.4.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.5.0...HEAD
+[7.5.0]: https://github.com/Christian-SC26/yabai/compare/v7.4.0...v7.5.0
 [7.4.0]: https://github.com/Christian-SC26/yabai/compare/v7.3.7...v7.4.0
 [7.3.7]: https://github.com/Christian-SC26/yabai/compare/v7.3.6...v7.3.7
 [7.3.6]: https://github.com/Christian-SC26/yabai/compare/v7.3.5...v7.3.6

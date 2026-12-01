@@ -21,7 +21,7 @@
 #define HELP_OPT_SHRT           "-h"
 
 #define MAJOR  7
-#define MINOR  4
+#define MINOR  5
 #define PATCH  0
 
 struct signal *g_signal_event[SIGNAL_TYPE_COUNT];
