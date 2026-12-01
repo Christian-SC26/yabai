@@ -275,6 +275,29 @@ ANGRY_TEST(requiresApplicationNameForSummon) {
                  "expected --summon without an application name to fail");
 }
 
+ANGRY_TEST(refusesToReturnWhenHomeSpaceNoLongerExists) {
+    struct rule *saved = g_window_manager.rules;
+    g_window_manager.rules = NULL;
+    struct rule rule = { .effects = { .sid = 999999999ULL } };
+    regcomp(&rule.app_regex, "^StaleSpaceApp$", REG_EXTENDED);
+    rule_set_flag(&rule, RULE_APP_VALID);
+    buf_push(g_window_manager.rules, rule);
+
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--return\0" "StaleSpaceApp\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    regfree(&g_window_manager.rules[0].app_regex);
+    buf_free(g_window_manager.rules);
+    g_window_manager.rules = saved;
+
+    ANGRY_ASSERT(strstr(buf, "could not locate the home space for application 'StaleSpaceApp'") != NULL,
+                 "expected --return to fail cleanly when the rule's home space no longer exists");
+}
+
 ANGRY_TEST(rejectsFocusOfMissingDisplay) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

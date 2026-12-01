@@ -970,7 +970,9 @@ static inline bool window_manager_is_summon_candidate(struct window *window, str
         !window_manager_is_window_eligible(window) ||
         window_check_flag(window, WINDOW_MINIMIZE) ||
         window_check_flag(window, WINDOW_FULLSCREEN) ||
-        window_check_flag(window, WINDOW_TAB_MEMBER)) {
+        window_check_flag(window, WINDOW_STICKY) ||
+        window_check_flag(window, WINDOW_TAB_MEMBER) ||
+        window_is_sticky(window->id)) {
         return false;
     }
 
@@ -997,6 +999,46 @@ struct window *window_manager_find_summon_window(struct window_manager *wm, stru
         if (window_manager_is_summon_candidate(window, application)) return window;
     })
 
+    return NULL;
+}
+
+struct window *window_manager_find_summon_window_by_name(struct window_manager *wm, const char *name, struct application **matched_application)
+{
+    struct application *fallback_app = NULL;
+    if (!name) goto out;
+
+    struct window *focused = window_manager_find_window(wm, wm->focused_window_id);
+    if (focused && focused->application && focused->application->name &&
+        strcasecmp(focused->application->name, name) == 0 &&
+        window_manager_is_summon_candidate(focused, focused->application)) {
+        if (matched_application) *matched_application = focused->application;
+        return focused;
+    }
+
+    struct window *last = window_manager_find_window(wm, wm->last_window_id);
+    if (last && last->application && last->application->name &&
+        strcasecmp(last->application->name, name) == 0) {
+        fallback_app = last->application;
+        struct window *window = window_manager_find_summon_window(wm, last->application);
+        if (window) {
+            if (matched_application) *matched_application = last->application;
+            return window;
+        }
+    }
+
+    table_for (struct application *application, wm->application, {
+        if (!application->name || strcasecmp(application->name, name) != 0) continue;
+        if (!fallback_app) fallback_app = application;
+
+        struct window *window = window_manager_find_summon_window(wm, application);
+        if (window) {
+            if (matched_application) *matched_application = application;
+            return window;
+        }
+    })
+
+out:
+    if (matched_application) *matched_application = fallback_app;
     return NULL;
 }
 

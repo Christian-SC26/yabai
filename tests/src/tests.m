@@ -1306,12 +1306,16 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(findsHomeSpaceFromLastMatchingRuleWithSpace)                    \
     ANGRY_ENTRY(skipsExcludeRuleWhenFindingHomeSpace)                           \
     ANGRY_ENTRY(skipsTitleRuleWhenFindingHomeSpace)                             \
+    ANGRY_ENTRY(returnsZeroHomeSpaceForNullAppName)                             \
     ANGRY_ENTRY(findsApplicationByNameIgnoringCase)                             \
     ANGRY_ENTRY(prefersFocusedWindowWhenSummoning)                              \
     ANGRY_ENTRY(skipsHiddenTabAndMinimizedWhenSummoning)                        \
     ANGRY_ENTRY(skipsOrderedOutWindowWhenSummoning)                             \
+    ANGRY_ENTRY(skipsStickyWindowWhenSummoning)                                 \
+    ANGRY_ENTRY(findsSummonWindowAcrossSameNameProcesses)                       \
     ANGRY_ENTRY(refusesToSummonApplicationWithoutWindow)                        \
     ANGRY_ENTRY(refusesToReturnApplicationWithoutHomeSpace)                     \
+    ANGRY_ENTRY(refusesToReturnWhenHomeSpaceNoLongerExists)                     \
     ANGRY_ENTRY(requiresApplicationNameForSummon)
 
 static struct test {

@@ -1269,3 +1269,43 @@ ANGRY_TEST(clearsFloatFrontWhenWindowIsRemoved)
     table_free(&wm.window);
     ANGRY_ASSERT(after == 0, "expected removing the lifted floating window to clear float_front_wid");
 }
+
+ANGRY_TEST(skipsStickyWindowWhenSummoning)
+{
+    struct application app = { .pid = 9637, .name = "Ghostty" };
+    struct window sticky = { .id = 9638, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window normal = { .id = 9639, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    window_set_flag(&sticky, WINDOW_STICKY);
+    struct window_manager wm = { .focused_window_id = sticky.id };
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.window, &sticky.id, &sticky);
+    table_add(&wm.window, &normal.id, &normal);
+    angry_set_window_ordered_in(sticky.id, 1);
+    angry_set_window_ordered_in(normal.id, 1);
+    struct window *found = window_manager_find_summon_window(&wm, &app);
+    table_free(&wm.window);
+    ANGRY_ASSERT(found == &normal, "expected summon to skip a sticky window");
+}
+
+ANGRY_TEST(findsSummonWindowAcrossSameNameProcesses)
+{
+    struct application empty_app = { .pid = 9640, .name = "Ghostty" };
+    struct application windowed_app = { .pid = 9641, .name = "Ghostty" };
+    struct window win = { .id = 9642, .application = &windowed_app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct window_manager wm = {0};
+    table_init(&wm.application, 16, hash_wm, compare_wm);
+    table_init(&wm.window, 16, hash_wm, compare_wm);
+    table_add(&wm.application, &empty_app.pid, &empty_app);
+    table_add(&wm.application, &windowed_app.pid, &windowed_app);
+    table_add(&wm.window, &win.id, &win);
+    angry_set_window_ordered_in(win.id, 1);
+
+    struct application *matched = NULL;
+    struct window *found = window_manager_find_summon_window_by_name(&wm, "ghostty", &matched);
+
+    table_free(&wm.window);
+    table_free(&wm.application);
+    ANGRY_ASSERT_ALL("expected summon lookup to skip a windowless process sharing the same app name",
+                     found == &win,
+                     matched == &windowed_app);
+}

@@ -356,3 +356,8 @@ ANGRY_TEST(skipsExcludeRuleWhenFindingHomeSpace)
                      ghostty == 0,
                      safari == 66);
 }
+
+ANGRY_TEST(returnsZeroHomeSpaceForNullAppName)
+{
+    ANGRY_ASSERT(rule_find_home_space(NULL) == 0, "expected NULL application name to resolve to no home space");
+}

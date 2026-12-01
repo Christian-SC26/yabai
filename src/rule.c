@@ -230,6 +230,8 @@ void rule_destroy(struct rule *rule)
 //
 uint64_t rule_find_home_space(const char *app_name)
 {
+    if (!app_name) return 0;
+
     uint64_t sid = 0;
 
     for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {

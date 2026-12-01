@@ -2222,21 +2222,31 @@ static void window_move_to_space_for_summon(struct window *window, uint64_t sid)
 
 //
 // NOTE: --summon brings the application's window to the active space, or sends it to its home space when it
-// is already here. The home space is the space= of the first app rule that matches the application.
+// is already here. The home space is the space= of the last matching app rule for the application.
 //
 static void window_summon(FILE *rsp, char *app_name)
 {
-    struct application *application = window_manager_find_application_by_name(&g_window_manager, app_name);
-    struct window *window = application ? window_manager_find_summon_window(&g_window_manager, application) : NULL;
+    struct application *application = NULL;
+    struct window *window = window_manager_find_summon_window_by_name(&g_window_manager, app_name, &application);
     if (!window) {
         daemon_fail(rsp, "could not locate a window for application '%s'.\n", app_name);
         return;
     }
 
     uint64_t active_sid = space_manager_active_space();
+    if (!active_sid) {
+        daemon_fail(rsp, "could not locate the active space!\n");
+        return;
+    }
+
     uint64_t home_sid = rule_find_home_space(application->name);
 
     if (window_space(window->id) == active_sid && home_sid && home_sid != active_sid) {
+        if (!space_manager_mission_control_index(home_sid)) {
+            daemon_fail(rsp, "could not locate the home space for application '%s'.\n", app_name);
+            return;
+        }
+
         if (space_is_fullscreen(home_sid)) {
             daemon_fail(rsp, "can not move window to a macOS fullscreen space!\n");
             return;
@@ -2261,19 +2271,24 @@ static void window_summon(FILE *rsp, char *app_name)
 //
 static void window_return(FILE *rsp, char *app_name)
 {
-    struct application *application = window_manager_find_application_by_name(&g_window_manager, app_name);
+    struct application *application = NULL;
+    struct window *window = window_manager_find_summon_window_by_name(&g_window_manager, app_name, &application);
     uint64_t home_sid = rule_find_home_space(application ? application->name : app_name);
     if (!home_sid) {
         daemon_fail(rsp, "no rule assigns a space to application '%s'.\n", app_name);
         return;
     }
 
-    if (space_is_fullscreen(home_sid)) {
+    if (!space_manager_mission_control_index(home_sid)) {
+        daemon_fail(rsp, "could not locate the home space for application '%s'.\n", app_name);
+        return;
+    }
+
+    if (window && space_is_fullscreen(home_sid)) {
         daemon_fail(rsp, "can not move window to a macOS fullscreen space!\n");
         return;
     }
 
-    struct window *window = application ? window_manager_find_summon_window(&g_window_manager, application) : NULL;
     if (window) window_move_to_space_for_summon(window, home_sid);
 
     if (home_sid == space_manager_active_space()) {
