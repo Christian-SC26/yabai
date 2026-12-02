@@ -2487,6 +2487,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
             struct window_capture *window_list = NULL;
             if (a_node_add) window_node_capture_windows(a_node_add, &window_list);
             window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+            view_update_stack_indicators(b_view);
         } else {
             if (window_node_contains_window(a_node, a_view->insertion_point)) {
                 a_view->insertion_point = b->id;
@@ -2498,6 +2499,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
             window_node_capture_windows(a_node, &window_list);
             window_node_capture_windows(b_node, &window_list);
             window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+            view_update_stack_indicators(a_view);
         }
     } else {
         if (a_view->sid == b_view->sid) {
@@ -2539,6 +2541,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
             }
 
             window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+            view_update_stack_indicators(a_view);
         } else {
             if (wm->focused_window_id == a->id) {
                 struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, a_view->sid, 1, a->id);
@@ -2673,6 +2676,8 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
     }
 
     window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+    if (a_visible) view_update_stack_indicators(a_view);
+    if (b_visible && b_view != a_view) view_update_stack_indicators(b_view);
     return WINDOW_OP_ERROR_SUCCESS;
 }
 

@@ -233,6 +233,8 @@ void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, st
     window_node_capture_windows(src_node, &window_list);
     window_node_capture_windows(dst_node, &window_list);
     window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+    view_update_stack_indicators(src_view);
+    if (dst_view != src_view) view_update_stack_indicators(dst_view);
 }
 
 void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, struct window_node *src_node, struct window *src_window, struct view *dst_view, struct window_node *dst_node, struct window *dst_window, enum window_node_split split, enum window_node_child child)
@@ -270,6 +272,8 @@ void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, st
     }
 
     window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+    view_update_stack_indicators(src_view);
+    if (dst_view != src_view) view_update_stack_indicators(dst_view);
 }
 
 void mouse_drop_no_target(struct space_manager *sm, struct window_manager *wm, struct view *src_view, struct view *dst_view, struct window *window, struct window_node *node)

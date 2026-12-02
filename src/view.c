@@ -524,13 +524,14 @@ static inline bool window_node_is_right_child(struct window_node *node)
 }
 
 //
-// NOTE: A stack indicator is a thin vertical bar drawn in the left padding next to
-// a node that holds more than one window: one short segment per window, in stack
-// order, white for the focused window and grey for the others. It sits at the top,
-// middle or bottom of the node (stack_indicator_position). It is shown only when
-// stack_indicator is on, the node touches the left edge of the space and the left
-// padding has room for it. It sits just above ordinary windows, so their shadows
-// do not darken it; only a window placed over the padding goes under it.
+// NOTE: A stack indicator is a thin vertical bar drawn in the left or right padding
+// next to a node that holds more than one window: one short segment per window, in
+// stack order, white for the focused window and grey for the others. It sits at the
+// top, middle or bottom of the node (stack_indicator_position). It follows the
+// stack's side: left padding when the node touches the left edge, right padding when
+// it touches the right edge (preferring left when it touches both), provided that
+// side's padding has room for it. It sits just above ordinary windows, so their
+// shadows do not darken it; only a window placed over the padding goes under it.
 //
 
 #define STACK_INDICATOR_WIDTH 6.0f
@@ -538,6 +539,22 @@ static inline bool window_node_is_right_child(struct window_node *node)
 #define STACK_INDICATOR_SEGMENT 24.0f
 #define STACK_INDICATOR_GAP 4.0f
 #define STACK_INDICATOR_MIN_PADDING 8
+
+static bool window_node_touches_left(struct window_node *node)
+{
+    for (struct window_node *p = node; p->parent; p = p->parent) {
+        if (p->parent->split == SPLIT_Y && p == p->parent->right) return false;
+    }
+    return true;
+}
+
+static bool window_node_touches_right(struct window_node *node)
+{
+    for (struct window_node *p = node; p->parent; p = p->parent) {
+        if (p->parent->split == SPLIT_Y && p == p->parent->left) return false;
+    }
+    return true;
+}
 
 static struct view *window_node_find_view(struct window_node *node)
 {
@@ -579,12 +596,16 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE) return false;
     if (!view || view->layout == VIEW_FLOAT) return false;
     if (!view_check_flag(view, VIEW_ENABLE_PADDING)) return false;
-    if (view->left_padding < STACK_INDICATOR_MIN_PADDING) return false;
     if (node->window_count < 2) return false;
 
-    struct area area = node->zoom ? node->zoom->area : node->area;
-    if (area.x != view->root->area.x || area.h <= 0) return false;
+    struct window_node *target = node->zoom ? node->zoom : node;
+    struct area area = target->area;
+    if (area.h <= 0) return false;
     if (window_node_is_covered_by_zoom(view, node)) return false;
+
+    bool on_left  = window_node_touches_left(target)  && view->left_padding  >= STACK_INDICATOR_MIN_PADDING;
+    bool on_right = window_node_touches_right(target) && view->right_padding >= STACK_INDICATOR_MIN_PADDING;
+    if (!on_left && !on_right) return false;
 
     float h = node->window_count * STACK_INDICATOR_SEGMENT + (node->window_count - 1) * STACK_INDICATOR_GAP;
     if (h > area.h) h = area.h;
@@ -601,7 +622,9 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     // left over in the middle position, say) a stray line shows along its edge.
     //
 
-    float x = area.x - 0.5f * view->left_padding - 0.5f * STACK_INDICATOR_WIDTH;
+    float x = on_left
+            ? view->root->area.x - 0.5f * view->left_padding - 0.5f * STACK_INDICATOR_WIDTH
+            : view->root->area.x + view->root->area.w + 0.5f * view->right_padding - 0.5f * STACK_INDICATOR_WIDTH;
     *frame = (CGRect) {{ roundf(x), roundf(y) }, { STACK_INDICATOR_WIDTH, floorf(h) }};
     return true;
 }

@@ -1335,7 +1335,13 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(refusesToSummonApplicationWithoutWindow)                        \
     ANGRY_ENTRY(refusesToReturnApplicationWithoutHomeSpace)                     \
     ANGRY_ENTRY(refusesToReturnWhenHomeSpaceNoLongerExists)                     \
-    ANGRY_ENTRY(requiresApplicationNameForSummon)
+    ANGRY_ENTRY(requiresApplicationNameForSummon)                               \
+    ANGRY_ENTRY(placesStackIndicatorInLeftPaddingForLeftSideBspStack)           \
+    ANGRY_ENTRY(placesStackIndicatorInRightPaddingForRightSideBspStack)         \
+    ANGRY_ENTRY(fallsBackToRightPaddingWhenFullWidthStackLacksLeftPadding)      \
+    ANGRY_ENTRY(prefersLeftPaddingWhenFullWidthStackHasBothPaddings)            \
+    ANGRY_ENTRY(hidesStackIndicatorForMiddleColumnBspStack)                     \
+    ANGRY_ENTRY(hidesRightSideStackIndicatorWhenRightPaddingIsTooSmall)
 
 static struct test {
     char *name;

@@ -308,3 +308,173 @@ ANGRY_TEST(leavesLargeRefusalToMinSizeLearning) {
     ANGRY_ASSERT(requested.width == 0.0f && settled.width == 0.0f,
                  "window_settle_size took a min size refusal for a step");
 }
+
+static void stack_indicator_test_view_init(struct view *view, struct window_node *root, int left_padding, int right_padding) {
+    memset(view, 0, sizeof(*view));
+    memset(root, 0, sizeof(*root));
+    view->layout = VIEW_BSP;
+    view->flags = VIEW_ENABLE_PADDING;
+    view->left_padding = left_padding;
+    view->right_padding = right_padding;
+    view->root = root;
+    root->area = (struct area) { .x = 24.0f, .y = 40.0f, .w = 952.0f, .h = 600.0f };
+}
+
+ANGRY_TEST(placesStackIndicatorInLeftPaddingForLeftSideBspStack) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    int saved_pos = g_window_manager.stack_indicator_position;
+    g_window_manager.stack_indicator = true;
+    g_window_manager.stack_indicator_position = STACK_INDICATOR_MIDDLE;
+
+    struct view view;
+    struct window_node root, left = {0}, right = {0};
+    stack_indicator_test_view_init(&view, &root, 24, 24);
+    root.split = SPLIT_Y;
+    root.left = &left;
+    root.right = &right;
+    left.parent = &root;
+    right.parent = &root;
+    left.area = (struct area) { .x = 24.0f, .y = 40.0f, .w = 472.0f, .h = 600.0f };
+    right.area = (struct area) { .x = 504.0f, .y = 40.0f, .w = 472.0f, .h = 600.0f };
+    left.window_count = 2;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &left, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+    g_window_manager.stack_indicator_position = saved_pos;
+
+    ANGRY_ASSERT_ALL("left-side BSP stack indicator must sit centered in left_padding",
+                     shown,
+                     frame.origin.x == 9.0f,
+                     frame.size.width == STACK_INDICATOR_WIDTH);
+}
+
+ANGRY_TEST(placesStackIndicatorInRightPaddingForRightSideBspStack) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    int saved_pos = g_window_manager.stack_indicator_position;
+    g_window_manager.stack_indicator = true;
+    g_window_manager.stack_indicator_position = STACK_INDICATOR_MIDDLE;
+
+    struct view view;
+    struct window_node root, left = {0}, right = {0};
+    stack_indicator_test_view_init(&view, &root, 0, 24);
+    root.split = SPLIT_Y;
+    root.left = &left;
+    root.right = &right;
+    left.parent = &root;
+    right.parent = &root;
+    left.area = (struct area) { .x = 24.0f, .y = 40.0f, .w = 472.0f, .h = 600.0f };
+    right.area = (struct area) { .x = 504.0f, .y = 40.0f, .w = 471.0f, .h = 600.0f };
+    right.window_count = 2;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &right, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+    g_window_manager.stack_indicator_position = saved_pos;
+
+    // root right edge = 24 + 952 = 976; centered in 24px right padding = 976 + 12 - 3 = 985
+    ANGRY_ASSERT_ALL("right-side BSP stack indicator must sit centered in right_padding",
+                     shown,
+                     frame.origin.x == 985.0f,
+                     frame.size.width == STACK_INDICATOR_WIDTH);
+}
+
+ANGRY_TEST(fallsBackToRightPaddingWhenFullWidthStackLacksLeftPadding) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    int saved_pos = g_window_manager.stack_indicator_position;
+    g_window_manager.stack_indicator = true;
+    g_window_manager.stack_indicator_position = STACK_INDICATOR_TOP;
+
+    struct view view;
+    struct window_node root;
+    stack_indicator_test_view_init(&view, &root, 0, 24);
+    view.layout = VIEW_STACK;
+    root.window_count = 3;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &root, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+    g_window_manager.stack_indicator_position = saved_pos;
+
+    ANGRY_ASSERT_ALL("full-width stack without left_padding must fall back to right_padding",
+                     shown,
+                     frame.origin.x == 985.0f,
+                     frame.origin.y == 40.0f);
+}
+
+ANGRY_TEST(prefersLeftPaddingWhenFullWidthStackHasBothPaddings) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    int saved_pos = g_window_manager.stack_indicator_position;
+    g_window_manager.stack_indicator = true;
+    g_window_manager.stack_indicator_position = STACK_INDICATOR_TOP;
+
+    struct view view;
+    struct window_node root;
+    stack_indicator_test_view_init(&view, &root, 24, 24);
+    view.layout = VIEW_STACK;
+    root.window_count = 2;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &root, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+    g_window_manager.stack_indicator_position = saved_pos;
+
+    ANGRY_ASSERT_ALL("full-width stack with both paddings must prefer left_padding",
+                     shown,
+                     frame.origin.x == 9.0f);
+}
+
+ANGRY_TEST(hidesStackIndicatorForMiddleColumnBspStack) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    g_window_manager.stack_indicator = true;
+
+    struct view view;
+    struct window_node root, left = {0}, right_branch = {0}, middle = {0}, right = {0};
+    stack_indicator_test_view_init(&view, &root, 24, 24);
+    root.split = SPLIT_Y;
+    root.left = &left;
+    root.right = &right_branch;
+    left.parent = &root;
+    right_branch.parent = &root;
+    right_branch.split = SPLIT_Y;
+    right_branch.left = &middle;
+    right_branch.right = &right;
+    middle.parent = &right_branch;
+    right.parent = &right_branch;
+    middle.area = (struct area) { .x = 340.0f, .y = 40.0f, .w = 300.0f, .h = 600.0f };
+    middle.window_count = 2;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &middle, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+
+    ANGRY_ASSERT(!shown, "middle-column BSP stack touching neither edge must not show an indicator");
+}
+
+ANGRY_TEST(hidesRightSideStackIndicatorWhenRightPaddingIsTooSmall) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    g_window_manager.stack_indicator = true;
+
+    struct view view;
+    struct window_node root, left = {0}, right = {0};
+    stack_indicator_test_view_init(&view, &root, 24, 4);
+    root.split = SPLIT_Y;
+    root.left = &left;
+    root.right = &right;
+    left.parent = &root;
+    right.parent = &root;
+    right.area = (struct area) { .x = 504.0f, .y = 40.0f, .w = 472.0f, .h = 600.0f };
+    right.window_count = 2;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &right, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+
+    ANGRY_ASSERT(!shown, "right-side BSP stack must stay hidden when right_padding is below minimum");
+}
