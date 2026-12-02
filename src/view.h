@@ -262,6 +262,7 @@ struct window_node *view_find_window_node(struct view *view, uint32_t window_id)
 float window_node_constrain_first_length(float available, float wanted, float min1, float max1, float min2, float max2);
 CGSize window_learn_min_size(CGSize learned, float area_w, float area_h, CGSize actual);
 bool view_size_overflows(struct view *view);
+bool window_settle_size(CGSize *requested, CGSize *settled, float area_w, float area_h, CGSize actual);
 bool view_swap_node_window(struct view *view, uint32_t old_wid, uint32_t new_wid);
 void view_stack_window_node(struct window_node *node, struct window *window);
 struct window_node *view_add_window_node_with_insertion_point(struct view *view, struct window *window, uint32_t insertion_point);

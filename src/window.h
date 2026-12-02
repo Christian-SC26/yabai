@@ -98,6 +98,8 @@ struct window
     CGRect frame;
     CGRect windowed_frame;
     CGSize learned_min_size;
+    CGSize step_requested_size;
+    CGSize step_actual_size;
     bool is_root;
     bool is_eligible;
     uint8_t notification;

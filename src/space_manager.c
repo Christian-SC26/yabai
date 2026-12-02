@@ -1545,6 +1545,7 @@ void space_manager_begin(struct space_manager *sm)
     sm->window_zoom_persist = true;
     sm->window_size_constraints = false;
     sm->window_size_learning = false;
+    sm->window_size_steps = false;
     sm->window_size_overflow = WINDOW_SIZE_OVERFLOW_OVERLAP;
     sm->labels = NULL;
     sm->skip_window_focus_animation = false;

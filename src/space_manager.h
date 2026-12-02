@@ -46,6 +46,7 @@ struct space_manager
     bool window_zoom_persist;
     bool window_size_constraints;
     bool window_size_learning;
+    bool window_size_steps;
     enum window_size_overflow window_size_overflow;
     uint32_t auto_balance;
     struct space_label *labels;

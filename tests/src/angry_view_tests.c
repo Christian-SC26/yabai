@@ -280,3 +280,31 @@ ANGRY_TEST(followsWindowThatGrowsPastItsLearnedMinSizeInSmallSteps) {
     CGSize learned = window_learn_min_size(CGSizeMake(839.0f, 0.0f), 839.0f, 534.0f, CGSizeMake(862.0f, 534.0f));
     ANGRY_ASSERT(learned.width == 862.0f, "window_learn_min_size ignored a window growing past its learned min size by less than the tolerance");
 }
+
+ANGRY_TEST(remembersSizeWindowSettlesAtWhenItRoundsToItsSteps) {
+    CGSize requested = CGSizeZero, settled = CGSizeZero;
+    bool changed = window_settle_size(&requested, &settled, 874.0f, 534.0f, CGSizeMake(874.0f, 539.0f));
+    ANGRY_ASSERT(changed && requested.height == 534.0f && settled.height == 539.0f && requested.width == 0.0f,
+                 "window_settle_size did not remember the height a terminal rounded its tile to");
+}
+
+ANGRY_TEST(keepsSettledSizeOnceWindowIsGivenIt) {
+    CGSize requested = CGSizeMake(0.0f, 534.0f), settled = CGSizeMake(0.0f, 539.0f);
+    bool changed = window_settle_size(&requested, &settled, 874.0f, 539.0f, CGSizeMake(874.0f, 539.0f));
+    ANGRY_ASSERT(!changed && requested.height == 534.0f && settled.height == 539.0f,
+                 "window_settle_size forgot the settled size of a window that now has exactly that size");
+}
+
+ANGRY_TEST(forgetsSettledSizeWhenWindowTakesAnotherSizeExactly) {
+    CGSize requested = CGSizeMake(0.0f, 534.0f), settled = CGSizeMake(0.0f, 539.0f);
+    window_settle_size(&requested, &settled, 874.0f, 700.0f, CGSizeMake(874.0f, 700.0f));
+    ANGRY_ASSERT(requested.height == 0.0f && settled.height == 0.0f,
+                 "window_settle_size kept a settled size for a window that took a new size exactly");
+}
+
+ANGRY_TEST(leavesLargeRefusalToMinSizeLearning) {
+    CGSize requested = CGSizeZero, settled = CGSizeZero;
+    window_settle_size(&requested, &settled, 433.0f, 534.0f, CGSizeMake(862.0f, 534.0f));
+    ANGRY_ASSERT(requested.width == 0.0f && settled.width == 0.0f,
+                 "window_settle_size took a min size refusal for a step");
+}

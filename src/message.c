@@ -32,6 +32,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_WINDOW_SIZE_CONSTRAINTS "window_size_constraints"
 #define COMMAND_CONFIG_WINDOW_SIZE_LEARNING  "window_size_learning"
 #define COMMAND_CONFIG_WINDOW_SIZE_OVERFLOW  "window_size_overflow"
+#define COMMAND_CONFIG_WINDOW_SIZE_STEPS     "window_size_steps"
 #define ARGUMENT_CONFIG_SIZE_OVERFLOW_OVERLAP "overlap"
 #define ARGUMENT_CONFIG_SIZE_OVERFLOW_FLOAT   "float"
 #define COMMAND_CONFIG_WINDOW_NATIVE_TABS    "window_native_tabs"
@@ -1324,6 +1325,23 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 space_manager_mark_spaces_invalid(&g_space_manager);
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 g_space_manager.window_size_learning = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_WINDOW_SIZE_STEPS)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_space_manager.window_size_steps]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_space_manager.window_size_steps = false;
+                table_for (struct window *window, g_window_manager.window, {
+                    window->step_requested_size = CGSizeZero;
+                    window->step_actual_size    = CGSizeZero;
+                })
+                space_manager_mark_spaces_invalid(&g_space_manager);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_space_manager.window_size_steps = true;
+                space_manager_mark_spaces_invalid(&g_space_manager);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

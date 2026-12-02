@@ -302,7 +302,11 @@ void window_manager_remove_managed_window(struct window_manager *wm, uint32_t wi
 
     // NOTE: a min size learned from a tile only holds while the window is tiled (window_size_learning).
     struct window *window = window_manager_find_window(wm, wid);
-    if (window) window->learned_min_size = CGSizeZero;
+    if (window) {
+        window->learned_min_size    = CGSizeZero;
+        window->step_requested_size = CGSizeZero;
+        window->step_actual_size    = CGSizeZero;
+    }
 }
 
 void window_manager_add_managed_window(struct window_manager *wm, struct window *window, struct view *view)

@@ -190,6 +190,10 @@ Global Settings
     Together with *window_size_constraints*, learn the min size of windows that enforce one without reporting it, such as Mail with its sidebar shown. Disabled by default. +
     A window that stays more than 24 points larger than its tile is taken to need that size, and the layout makes room for it. The learned size is kept while the window stays tiled, and forgotten when it fits in less on its own, when it stops being tiled, or when this setting is turned off. As it is learned from what the window did, a window that needs less room later (Mail after its sidebar is hidden) keeps the larger tile until then.
 
+*window_size_steps* ['<BOOL_SEL>']::
+    Follow windows that resize in steps, such as the character grid of a terminal, in bsp layouts. Disabled by default. +
+    Such a window rounds the size of its tile to its own steps, a few points off, which leaves a gap or overlaps its neighbour. The size it settles at is remembered, and the next layout gives it that size right away while its neighbour takes up the difference. The steps themselves are never needed, so this follows changes of font size and tab bars. When both windows of a split resize in steps, that split is left as it is. A window that settles more than 24 points off its tile is left to *window_size_learning*.
+
 *window_size_overflow* ['overlap|float']::
     With *window_size_constraints*, what happens when the min sizes of the windows on a bsp space do not fit together. +
     `overlap` (the default) keeps every window tiled; the windows fall short in proportion to their min sizes and overlap. `float` takes the window tiled last out of the layout and floats it, so the others fit without overlapping. +

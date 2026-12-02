@@ -350,10 +350,87 @@ bool view_size_overflows(struct view *view)
     return limits.min_w > view->root->area.w + 0.5f || limits.min_h > view->root->area.h + 0.5f;
 }
 
+//
+// NOTE: window_size_steps. Terminals resize in steps of their character grid and round any size they are given
+// to the nearest step, a few points off their tile. The size a window settled at for the size it was asked to
+// take is remembered, and the next time the layout would ask the same of it, it is given the size it settles
+// at right away and its neighbour takes up the difference, so no gap is left and no window overlaps another.
+// The step itself is never needed, so this follows font and tab bar changes. A window that later takes the
+// size it is given has no step for it, and forgets the pair.
+//
+static void settle_length(float *requested, float *actual_out, float area, float actual)
+{
+    float diff = actual - area;
+
+    if (fabsf(diff) <= 0.5f) {
+        bool asked_before  = fabsf(area - *requested) <= 1.0f;
+        bool given_settled = fabsf(area - *actual_out) <= 1.0f;
+        if (*requested > 0.0f && !asked_before && !given_settled) *requested = *actual_out = 0.0f;
+        return;
+    }
+
+    if (fabsf(diff) <= WINDOW_SIZE_LEARNING_TOLERANCE) {
+        *requested  = area;
+        *actual_out = actual;
+        return;
+    }
+
+    *requested = *actual_out = 0.0f;
+}
+
+bool window_settle_size(CGSize *requested, CGSize *settled, float area_w, float area_h, CGSize actual)
+{
+    CGSize old_requested = *requested, old_settled = *settled;
+
+    float rw = requested->width,  aw = settled->width;
+    float rh = requested->height, ah = settled->height;
+    settle_length(&rw, &aw, area_w, actual.width);
+    settle_length(&rh, &ah, area_h, actual.height);
+
+    *requested = (CGSize) { rw, rh };
+    *settled   = (CGSize) { aw, ah };
+    return !CGSizeEqualToSize(old_requested, *requested) || !CGSizeEqualToSize(old_settled, *settled);
+}
+
+static float window_node_settled_length(struct view *view, struct window_node *node, bool vertical, float length)
+{
+    if (!g_space_manager.window_size_steps) return 0.0f;
+
+    //
+    // NOTE: the children of a node split across this axis share its length, as two terminals side by side share
+    // their height: the branch settles where the tallest of them does, and a window without steps takes that too.
+    //
+    if (!window_node_is_leaf(node)) {
+        enum window_node_split split = window_node_get_split(view, node);
+        bool shared = vertical ? split == SPLIT_X : split == SPLIT_Y;
+        if (!shared) return 0.0f;
+
+        float a = window_node_settled_length(view, node->left,  vertical, length);
+        float b = window_node_settled_length(view, node->right, vertical, length);
+        return max(a, b);
+    }
+
+    if (node->window_count != 1) return 0.0f;
+
+    struct window *window = window_manager_find_window(&g_window_manager, node->window_list[0]);
+    if (!window) return 0.0f;
+
+    float requested = vertical ? window->step_requested_size.width : window->step_requested_size.height;
+    float settled   = vertical ? window->step_actual_size.width    : window->step_actual_size.height;
+    if (requested <= 0.0f || fabsf(requested - (int) length) > 1.0f) return 0.0f;
+
+    return settled;
+}
+
 static bool area_make_constrained_pair(struct view *view, struct window_node *node, enum window_node_split split, int gap, float ratio)
 {
-    struct size_limits l = window_node_size_limits(view, node->left);
-    struct size_limits r = window_node_size_limits(view, node->right);
+    struct size_limits l = { 0.0f, 0.0f, INFINITY, INFINITY };
+    struct size_limits r = { 0.0f, 0.0f, INFINITY, INFINITY };
+
+    if (g_space_manager.window_size_constraints) {
+        l = window_node_size_limits(view, node->left);
+        r = window_node_size_limits(view, node->right);
+    }
 
     bool vertical  = split == SPLIT_Y;
     float extent   = vertical ? node->area.w : node->area.h;
@@ -364,6 +441,21 @@ static bool area_make_constrained_pair(struct view *view, struct window_node *no
     float length = vertical
                  ? window_node_constrain_first_length(available, wanted, l.min_w, l.max_w, r.min_w, r.max_w)
                  : window_node_constrain_first_length(available, wanted, l.min_h, l.max_h, r.min_h, r.max_h);
+
+    //
+    // NOTE: only one child of the pair may be held to the size it settles at; with both, each would move the
+    // split for the other on every pass. Its neighbour must still get its own min size.
+    //
+    float settled_first  = window_node_settled_length(view, node->left,  vertical, length);
+    float settled_second = window_node_settled_length(view, node->right, vertical, available - length);
+    float min_first      = vertical ? l.min_w : l.min_h;
+    float min_second     = vertical ? r.min_w : r.min_h;
+
+    if (settled_first > 0.0f && settled_second <= 0.0f && available - settled_first >= min_second) {
+        length = settled_first;
+    } else if (settled_second > 0.0f && settled_first <= 0.0f && available - settled_second >= min_first) {
+        length = available - settled_second;
+    }
 
     // NOTE: keep the layout of unconstrained windows exactly as it was, rounding included.
     if (fabsf(length - wanted) < 0.5f) return false;
@@ -397,7 +489,8 @@ static void area_make_pair_for_node(struct view *view, struct window_node *node)
     // NOTE: the ratio of the node is kept as it is, so the layout goes back to it once the window that
     // needed more (or less) room is gone, and a resize starts from what the user asked for.
     //
-    if (!g_space_manager.window_size_constraints || !area_make_constrained_pair(view, node, split, gap, ratio)) {
+    bool constrained = g_space_manager.window_size_constraints || g_space_manager.window_size_steps;
+    if (!constrained || !area_make_constrained_pair(view, node, split, gap, ratio)) {
         area_make_pair(split, gap, ratio, &node->area, &node->left->area, &node->right->area);
     }
 
@@ -832,6 +925,15 @@ static void window_node_learn_min_sizes(struct view *view, struct window_capture
         CGRect frame = window_ax_frame(window);
         if (CGRectIsEmpty(frame)) continue;
 
+        if (g_space_manager.window_size_steps &&
+            window_settle_size(&window->step_requested_size, &window->step_actual_size, window_list[i].w, window_list[i].h, frame.size)) {
+            debug("%s: %s %d settles at %.0fx%.0f when asked for %.0fx%.0f\n", __FUNCTION__, window->application->name, window->id,
+                  window->step_actual_size.width, window->step_actual_size.height, window->step_requested_size.width, window->step_requested_size.height);
+            learned_wid = window->id;
+        }
+
+        if (!g_space_manager.window_size_constraints || !g_space_manager.window_size_learning) continue;
+
         CGSize learned = window_learn_min_size(window->learned_min_size, window_list[i].w, window_list[i].h, frame.size);
         if (CGSizeEqualToSize(learned, window->learned_min_size)) continue;
 
@@ -854,7 +956,8 @@ void window_node_flush(struct window_node *node)
     if (window_list) {
         window_manager_animate_window_list(window_list, ts_buf_len(window_list));
 
-        if (g_space_manager.window_size_constraints && g_space_manager.window_size_learning && !g_window_manager.window_animation_duration) {
+        bool read_back = (g_space_manager.window_size_constraints && g_space_manager.window_size_learning) || g_space_manager.window_size_steps;
+        if (read_back && !g_window_manager.window_animation_duration) {
             window_node_learn_min_sizes(window_node_find_view(node), window_list, ts_buf_len(window_list));
         }
     }
