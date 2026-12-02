@@ -5,11 +5,13 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [7.6.0] - 2026-12-02
 ### Added
 - **Size-aware tiling (`window_size_constraints`)**: with `yabai -m config window_size_constraints on`, bsp layouts respect the smallest and largest size that applications allow for their windows. A window that needs more room takes it from its neighbour instead of overlapping it, and the room that a window of a fixed or limited size can not use (System Settings is 754 points wide) goes to its neighbour instead of being left empty. The split ratio is kept, so the layout returns to it once the window with the limit is gone. Disabled by default ([#18](https://github.com/Christian-SC26/yabai/issues/18))
+- **Learn unreported min sizes (`window_size_learning`)**: some applications enforce a min size that they never report, such as Mail with its sidebar shown, so `window_size_constraints` alone can not make room for them. With `yabai -m config window_size_learning on` as well, a window that stays more than 24 points larger than its tile has that size learned as its min, and its neighbour gives way instead of being covered. The learned size is forgotten when the window stops being tiled or the setting is turned off. Disabled by default ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 - **Windows that resize in steps (`window_size_steps`)**: terminals such as Terminal round the size of their tile to their character grid, a few points off, which left a gap or overlapped their neighbour (and shifted their grid when a tab bar was shown). With `yabai -m config window_size_steps on`, the size a window settles at is remembered and given to it right away on the next layout, while its neighbour takes up the difference. Two terminals side by side settle together. Disabled by default ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 - **Windows that do not fit (`window_size_overflow`)**: with `window_size_constraints`, when the min sizes of the windows on a bsp space no longer fit together, `yabai -m config window_size_overflow float` floats the window tiled last so that the others fit without overlapping, while `overlap` (the default) keeps it tiled. Either way the new `window_size_overflow` signal is triggered once for that window, for scripts that want to handle it themselves ([#18](https://github.com/Christian-SC26/yabai/issues/18))
-- **Learn unreported min sizes (`window_size_learning`)**: some applications enforce a min size that they never report, such as Mail with its sidebar shown, so `window_size_constraints` alone can not make room for them. With `yabai -m config window_size_learning on` as well, a window that stays more than 24 points larger than its tile has that size learned as its min, and its neighbour gives way instead of being covered. The learned size is forgotten when the window stops being tiled or the setting is turned off. Disabled by default ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 - **Window size limits in queries (`min-size`, `max-size`)**: `yabai -m query --windows` now reports the smallest and largest size the application allows for each window, read from the WindowServer, so scripts can tell a window of a fixed size (System Settings has a fixed width) or a large minimum size (Activity Monitor) before tiling it. A `null` dimension has no limit. This is the groundwork for size-aware tiling ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 
 ## [7.5.1] - 2026-12-02
@@ -1063,7 +1065,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.5.1...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.6.0...HEAD
+[7.6.0]: https://github.com/Christian-SC26/yabai/compare/v7.5.1...v7.6.0
 [7.5.1]: https://github.com/Christian-SC26/yabai/compare/v7.5.0...v7.5.1
 [7.5.0]: https://github.com/Christian-SC26/yabai/compare/v7.4.0...v7.5.0
 [7.4.0]: https://github.com/Christian-SC26/yabai/compare/v7.3.7...v7.4.0
