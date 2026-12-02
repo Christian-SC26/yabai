@@ -212,13 +212,142 @@ static void area_make_pair(enum window_node_split split, int gap, float ratio, s
     }
 }
 
+//
+// NOTE: window_size_constraints. A subtree can not be made smaller than the sum of the min sizes along its
+// split, nor use more than the sum of the max sizes; across the split it needs the largest min, and can use
+// up to the largest max, as the child that can not grow simply does not fill its area. The limits come from
+// the WindowServer (window_size_constraints), and a stack needs what every one of its windows needs.
+//
+static inline bool window_node_is_leaf(struct window_node *node);
+
+struct size_limits
+{
+    float min_w;
+    float min_h;
+    float max_w;
+    float max_h;
+};
+
+static inline float size_limit_max(CGFloat value)
+{
+    return window_size_is_unlimited(value) ? INFINITY : value;
+}
+
+static struct size_limits window_node_size_limits(struct view *view, struct window_node *node)
+{
+    struct size_limits result = { 0.0f, 0.0f, INFINITY, INFINITY };
+
+    if (window_node_is_leaf(node)) {
+        for (int i = 0; i < node->window_count; ++i) {
+            CGSize min_size, max_size;
+            if (!window_size_constraints(node->window_list[i], &min_size, &max_size)) continue;
+
+            result.min_w = max(result.min_w, min_size.width);
+            result.min_h = max(result.min_h, min_size.height);
+            result.max_w = min(result.max_w, size_limit_max(max_size.width));
+            result.max_h = min(result.max_h, size_limit_max(max_size.height));
+        }
+
+        // NOTE: an application can report a max below its min; the min is what it enforces.
+        result.max_w = max(result.max_w, result.min_w);
+        result.max_h = max(result.max_h, result.min_h);
+        return result;
+    }
+
+    struct size_limits l = window_node_size_limits(view, node->left);
+    struct size_limits r = window_node_size_limits(view, node->right);
+    int gap = window_node_get_gap(view);
+
+    if (window_node_get_split(view, node) == SPLIT_Y) {
+        result.min_w = l.min_w + r.min_w + gap;
+        result.max_w = l.max_w + r.max_w + gap;
+        result.min_h = max(l.min_h, r.min_h);
+        result.max_h = max(l.max_h, r.max_h);
+    } else {
+        result.min_h = l.min_h + r.min_h + gap;
+        result.max_h = l.max_h + r.max_h + gap;
+        result.min_w = max(l.min_w, r.min_w);
+        result.max_w = max(l.max_w, r.max_w);
+    }
+
+    return result;
+}
+
+//
+// NOTE: returns the length of the first child along the split, moved as little as needed from what the ratio
+// asks for, so that both children get at least their min and, when the other child can take the rest, no more
+// than their max. When the mins do not fit together, both children fall short in proportion to their mins.
+//
+float window_node_constrain_first_length(float available, float wanted, float min1, float max1, float min2, float max2)
+{
+    if (min1 + min2 > available) {
+        return min1 + min2 > 0.0f ? available * min1 / (min1 + min2) : wanted;
+    }
+
+    float lo = max(min1, available - max2);
+    float hi = min(max1, available - min2);
+
+    if (lo <= hi) {
+        return wanted < lo ? lo : wanted > hi ? hi : wanted;
+    }
+
+    //
+    // NOTE: both children have a max and together they can not fill the area. Respect the max of the first,
+    // the second keeps the rest of the area and its window stays at its own max inside it.
+    //
+    return wanted < min1 ? min1 : wanted > max1 ? max1 : wanted;
+}
+
+static bool area_make_constrained_pair(struct view *view, struct window_node *node, enum window_node_split split, int gap, float ratio)
+{
+    struct size_limits l = window_node_size_limits(view, node->left);
+    struct size_limits r = window_node_size_limits(view, node->right);
+
+    bool vertical  = split == SPLIT_Y;
+    float extent   = vertical ? node->area.w : node->area.h;
+    float available = extent - gap;
+    if (available <= 0.0f) return false;
+
+    float wanted = available * ratio;
+    float length = vertical
+                 ? window_node_constrain_first_length(available, wanted, l.min_w, l.max_w, r.min_w, r.max_w)
+                 : window_node_constrain_first_length(available, wanted, l.min_h, l.max_h, r.min_h, r.max_h);
+
+    // NOTE: keep the layout of unconstrained windows exactly as it was, rounding included.
+    if (fabsf(length - wanted) < 0.5f) return false;
+
+    int first  = (int) roundf(length);
+    int second = (int) available - first;
+
+    node->left->area  = node->area;
+    node->right->area = node->area;
+
+    if (vertical) {
+        node->left->area.w   = first;
+        node->right->area.w  = second;
+        node->right->area.x += first + gap;
+    } else {
+        node->left->area.h   = first;
+        node->right->area.h  = second;
+        node->right->area.y += first + gap;
+    }
+
+    return true;
+}
+
 static void area_make_pair_for_node(struct view *view, struct window_node *node)
 {
     enum window_node_split split = window_node_get_split(view, node);
     float ratio = window_node_get_ratio(node);
     int gap     = window_node_get_gap(view);
 
-    area_make_pair(split, gap, ratio, &node->area, &node->left->area, &node->right->area);
+    //
+    // NOTE: the ratio of the node is kept as it is, so the layout goes back to it once the window that
+    // needed more (or less) room is gone, and a resize starts from what the user asked for.
+    //
+    if (!g_space_manager.window_size_constraints || !area_make_constrained_pair(view, node, split, gap, ratio)) {
+        area_make_pair(split, gap, ratio, &node->area, &node->left->area, &node->right->area);
+    }
 
     node->split = split;
     node->ratio = ratio;
@@ -559,18 +688,40 @@ static void window_node_split(struct view *view, struct window_node *node, struc
     node->right = right;
     node->zoom  = NULL;
 
-    area_make_pair_for_node(view, node);
+    if (g_space_manager.window_size_constraints) {
+        window_node_update(view, node);
+    } else {
+        area_make_pair_for_node(view, node);
+    }
 }
 
-void window_node_update(struct view *view, struct window_node *node)
+//
+// NOTE: with window_size_constraints, the limits of a window move splits above its own node: a window added
+// next to one with a large min size needs room from the whole branch. Updating or flushing only the node that
+// changed would leave the rest of the tree laid out for the old limits, so both start from the root instead.
+//
+static struct window_node *window_node_layout_root(struct window_node *node)
+{
+    if (!g_space_manager.window_size_constraints) return node;
+
+    while (node->parent) node = node->parent;
+    return node;
+}
+
+static void window_node_update_tree(struct view *view, struct window_node *node)
 {
     if (window_node_is_leaf(node)) {
         if (node->insert_dir) insert_feedback_show(node);
     } else {
         area_make_pair_for_node(view, node);
-        window_node_update(view, node->left);
-        window_node_update(view, node->right);
+        window_node_update_tree(view, node->left);
+        window_node_update_tree(view, node->right);
     }
+}
+
+void window_node_update(struct view *view, struct window_node *node)
+{
+    window_node_update_tree(view, window_node_layout_root(node));
 }
 
 static void window_node_destroy(struct window_node *node)
@@ -616,6 +767,8 @@ void window_node_capture_windows(struct window_node *node, struct window_capture
 
 void window_node_flush(struct window_node *node)
 {
+    node = window_node_layout_root(node);
+
     struct window_capture *window_list = NULL;
     window_node_capture_windows(node, &window_list);
     if (window_list) window_manager_animate_window_list(window_list, ts_buf_len(window_list));
@@ -624,6 +777,8 @@ void window_node_flush(struct window_node *node)
 
 void window_node_flush_direct(struct window_node *node)
 {
+    node = window_node_layout_root(node);
+
     struct window_capture *window_list = NULL;
     window_node_capture_windows(node, &window_list);
     if (window_list) {

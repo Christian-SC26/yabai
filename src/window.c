@@ -970,6 +970,13 @@ err1:
 err2:
     CFRelease(window_ref);
 
+    //
+    // NOTE: a window that was just created reports 0x0 for both sizes until the application sets them. A max of
+    // zero is no limit that anything could honor, so it is reported as unlimited instead of squeezing the window.
+    //
+    if (max.width  <= 0.0f) max.width  = CGFLOAT_MAX;
+    if (max.height <= 0.0f) max.height = CGFLOAT_MAX;
+
     if (min_size) *min_size = min;
     if (max_size) *max_size = max;
     return result;

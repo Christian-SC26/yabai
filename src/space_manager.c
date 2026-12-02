@@ -1449,6 +1449,7 @@ void space_manager_begin(struct space_manager *sm)
     sm->window_placement = CHILD_SECOND;
     sm->window_insertion_point = INSERT_FOCUSED;
     sm->window_zoom_persist = true;
+    sm->window_size_constraints = false;
     sm->labels = NULL;
     sm->skip_window_focus_animation = false;
     sm->gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_AUTO;

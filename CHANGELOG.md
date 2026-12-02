@@ -6,6 +6,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 ### Added
+- **Size-aware tiling (`window_size_constraints`)**: with `yabai -m config window_size_constraints on`, bsp layouts respect the smallest and largest size that applications allow for their windows. A window that needs more room takes it from its neighbour instead of overlapping it, and the room that a window of a fixed or limited size can not use (System Settings is 754 points wide) goes to its neighbour instead of being left empty. The split ratio is kept, so the layout returns to it once the window with the limit is gone. Disabled by default ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 - **Window size limits in queries (`min-size`, `max-size`)**: `yabai -m query --windows` now reports the smallest and largest size the application allows for each window, read from the WindowServer, so scripts can tell a window of a fixed size (System Settings has a fixed width) or a large minimum size (Activity Monitor) before tiling it. A `null` dimension has no limit. This is the groundwork for size-aware tiling ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 
 ## [7.5.1] - 2026-12-02

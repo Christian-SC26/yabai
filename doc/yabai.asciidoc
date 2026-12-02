@@ -182,6 +182,10 @@ Global Settings
 *window_zoom_persist* ['<BOOL_SEL>']::
     Windows will keep their zoom-state through layout changes.
 
+*window_size_constraints* ['<BOOL_SEL>']::
+    Respect the smallest and largest size that applications allow for their windows (`min-size` and `max-size` in window queries) when laying out a bsp space. Disabled by default. +
+    A split moves as little as needed: a window that needs more room takes it from its neighbour, and the room that a window of a limited size can not use goes to its neighbour, so no window overlaps another and no tile is left half empty. The split ratio is kept, so the layout returns to it once the window with the limit is gone. When the min sizes of two windows do not fit together, both fall short in proportion to their min sizes. The steps that some windows resize in, such as the character grid of a terminal, are not taken into account.
+
 *window_native_tabs* ['<BOOL_SEL>']::
     Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default. +
     Only the selected tab takes part in the layout, so opening, switching and closing tabs leaves it alone. A tab dragged out of the tab bar becomes its own tile, and a tab dragged into another window joins that group.

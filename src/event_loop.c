@@ -1507,6 +1507,12 @@ static EVENT_HANDLER(WINDOW_RESIZED)
                                        AX_DIFF(node->zoom->area.y, new_frame.origin.y)   ||
                                        AX_DIFF(node->zoom->area.w, new_frame.size.width) ||
                                        AX_DIFF(node->zoom->area.h, new_frame.size.height))) {
+                        //
+                        // NOTE: with window_size_constraints, a window that left its area on its own may have new
+                        // limits (a new window applying its min size, a tab bar shown), so lay the tree out again.
+                        //
+                        if (g_space_manager.window_size_constraints) window_node_update(view, node);
+
                         if (space_is_visible(view->sid)) {
                             window_node_flush(node);
                         } else {

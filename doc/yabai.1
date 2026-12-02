@@ -256,6 +256,13 @@ Specify where new managed windows will be inserted.
 Windows will keep their zoom\-state through layout changes.
 .RE
 .sp
+\fBwindow_size_constraints\fP [\fI<BOOL_SEL>\fP]
+.RS 4
+Respect the smallest and largest size that applications allow for their windows (\f(CRmin\-size\fP and \f(CRmax\-size\fP in window queries) when laying out a bsp space. Disabled by default.
+.br
+A split moves as little as needed: a window that needs more room takes it from its neighbour, and the room that a window of a limited size can not use goes to its neighbour, so no window overlaps another and no tile is left half empty. The split ratio is kept, so the layout returns to it once the window with the limit is gone. When the min sizes of two windows do not fit together, both fall short in proportion to their min sizes. The steps that some windows resize in, such as the character grid of a terminal, are not taken into account.
+.RE
+.sp
 \fBwindow_native_tabs\fP [\fI<BOOL_SEL>\fP]
 .RS 4
 Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default.

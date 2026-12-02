@@ -220,3 +220,38 @@ ANGRY_TEST(keepsWholeWindowListOfFullStackOutOfNextTemporaryAllocation) {
     view_destroy(view);
     ANGRY_ASSERT(intact, "the next temporary allocation overwrote the window list of a full stack");
 }
+
+ANGRY_TEST(keepsWantedSplitLengthWhenNeitherChildHasLimits) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 0.0f, INFINITY, 0.0f, INFINITY);
+    ANGRY_ASSERT(length == 500.0f, "window_node_constrain_first_length moved a split that no limit asked to move");
+}
+
+ANGRY_TEST(growsFirstChildToItsMinSize) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 740.0f, INFINITY, 0.0f, INFINITY);
+    ANGRY_ASSERT(length == 740.0f, "window_node_constrain_first_length did not give the first child its min size");
+}
+
+ANGRY_TEST(shrinksFirstChildToLeaveSecondItsMinSize) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 0.0f, INFINITY, 754.0f, INFINITY);
+    ANGRY_ASSERT(length == 246.0f, "window_node_constrain_first_length did not leave the second child its min size");
+}
+
+ANGRY_TEST(shrinksFirstChildToItsMaxSize) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 0.0f, 300.0f, 0.0f, INFINITY);
+    ANGRY_ASSERT(length == 300.0f, "window_node_constrain_first_length let the first child grow past its max size");
+}
+
+ANGRY_TEST(growsFirstChildWhenSecondReachesItsMaxSize) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 0.0f, INFINITY, 0.0f, 300.0f);
+    ANGRY_ASSERT(length == 700.0f, "window_node_constrain_first_length did not give the room the second child can not use to the first");
+}
+
+ANGRY_TEST(splitsShortfallInProportionToMinSizesWhenTheyDoNotFit) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 900.0f, INFINITY, 600.0f, INFINITY);
+    ANGRY_ASSERT(length == 600.0f, "window_node_constrain_first_length did not share the shortfall in proportion to the min sizes");
+}
+
+ANGRY_TEST(keepsFirstChildMaxWhenBothMaxSizesCanNotFillTheArea) {
+    float length = window_node_constrain_first_length(1000.0f, 500.0f, 0.0f, 300.0f, 0.0f, 300.0f);
+    ANGRY_ASSERT(length == 300.0f, "window_node_constrain_first_length let the first child pass its max size when neither child can fill the area");
+}

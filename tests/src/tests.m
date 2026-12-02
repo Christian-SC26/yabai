@@ -984,6 +984,13 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(identifiesSystemSpaceAccurately)                                 \
     ANGRY_ENTRY(evaluatesSpaceVisibilityForActiveSpace)                          \
     ANGRY_ENTRY(identifiesLeftChildInBinaryTreeHierarchy)                       \
+    ANGRY_ENTRY(keepsWantedSplitLengthWhenNeitherChildHasLimits)            \
+    ANGRY_ENTRY(growsFirstChildToItsMinSize)                                \
+    ANGRY_ENTRY(shrinksFirstChildToLeaveSecondItsMinSize)                   \
+    ANGRY_ENTRY(shrinksFirstChildToItsMaxSize)                              \
+    ANGRY_ENTRY(growsFirstChildWhenSecondReachesItsMaxSize)                 \
+    ANGRY_ENTRY(splitsShortfallInProportionToMinSizesWhenTheyDoNotFit)      \
+    ANGRY_ENTRY(keepsFirstChildMaxWhenBothMaxSizesCanNotFillTheArea)        \
     ANGRY_ENTRY(equalizesBspNodeRatioAcrossSpecifiedSplitAxis)                  \
     ANGRY_ENTRY(locatesIndexOfWindowInWindowNodeList)                           \
     ANGRY_ENTRY(clearsZoomNodeRecursivelyFromBspSubtree)                       \
