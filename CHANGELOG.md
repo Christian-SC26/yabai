@@ -6,6 +6,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [7.7.0] - 2026-12-03
+### Added
+- **Right-side stack indicators**: `stack_indicator` now follows the stack's side in BSP layouts — stacks touching the left edge use `left_padding`, stacks touching the right edge use `right_padding`, and full-width stacks (such as in a `stack` space) prefer `left_padding` and fall back to `right_padding`. Swapping or warping a stack between sides updates the indicator immediately ([#20](https://github.com/Christian-SC26/yabai/issues/20))
+- **Application icon stack indicators (`stack_indicator_style`)**: with `yabai -m config stack_indicator_style icons`, the stack indicator draws each window's application icon instead of plain segments (`bar`, the default). Icons size to fit the available padding (requires at least 16 points, capped at 28pt), highlight the focused window with a frosted pill at full opacity, and dim unfocused windows ([#20](https://github.com/Christian-SC26/yabai/issues/20))
+
 ## [7.6.0] - 2026-12-02
 ### Added
 - **Size-aware tiling (`window_size_constraints`)**: with `yabai -m config window_size_constraints on`, bsp layouts respect the smallest and largest size that applications allow for their windows. A window that needs more room takes it from its neighbour instead of overlapping it, and the room that a window of a fixed or limited size can not use (System Settings is 754 points wide) goes to its neighbour instead of being left empty. The split ratio is kept, so the layout returns to it once the window with the limit is gone. Disabled by default ([#18](https://github.com/Christian-SC26/yabai/issues/18))
@@ -1065,7 +1070,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.6.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.7.0...HEAD
+[7.7.0]: https://github.com/Christian-SC26/yabai/compare/v7.6.0...v7.7.0
 [7.6.0]: https://github.com/Christian-SC26/yabai/compare/v7.5.1...v7.6.0
 [7.5.1]: https://github.com/Christian-SC26/yabai/compare/v7.5.0...v7.5.1
 [7.5.0]: https://github.com/Christian-SC26/yabai/compare/v7.4.0...v7.5.0
