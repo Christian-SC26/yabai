@@ -21,6 +21,12 @@ static const char *space_gesture_natural_scrolling_str[] =
     "off",
 };
 
+enum window_size_overflow
+{
+    WINDOW_SIZE_OVERFLOW_OVERLAP,
+    WINDOW_SIZE_OVERFLOW_FLOAT
+};
+
 struct space_manager
 {
     struct table view;
@@ -40,6 +46,7 @@ struct space_manager
     bool window_zoom_persist;
     bool window_size_constraints;
     bool window_size_learning;
+    enum window_size_overflow window_size_overflow;
     uint32_t auto_balance;
     struct space_label *labels;
     bool skip_window_focus_animation;
@@ -77,6 +84,7 @@ void space_manager_mark_view_dirty(struct space_manager *sm,  uint64_t sid);
 void space_manager_untile_window(struct view *view, struct window *window);
 struct view *space_manager_tile_window_on_space_with_insertion_point(struct space_manager *sm, struct window *window, uint64_t sid, uint32_t insertion_point);
 void space_manager_check_size_limits(struct space_manager *sm, uint32_t wid, int attempt);
+void space_manager_check_size_overflow(struct space_manager *sm, struct view *view, struct window *window);
 void space_manager_schedule_size_limits_check(uint32_t wid, int attempt);
 struct view *space_manager_tile_window_on_space(struct space_manager *sm, struct window *window, uint64_t sid);
 bool space_manager_equalize_space(struct space_manager *sm, uint64_t sid, uint32_t axis_flag);

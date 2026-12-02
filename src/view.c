@@ -337,6 +337,19 @@ CGSize window_learn_min_size(CGSize learned, float area_w, float area_h, CGSize 
     };
 }
 
+//
+// NOTE: the tree fits when its root needs no more than the area of the space: every split can then give both
+// of its children their min size, as the limits of a subtree already add up those of its windows.
+//
+bool view_size_overflows(struct view *view)
+{
+    if (!view || view->layout != VIEW_BSP || !view->root) return false;
+    if (window_node_is_leaf(view->root) && view->root->window_count == 0) return false;
+
+    struct size_limits limits = window_node_size_limits(view, view->root);
+    return limits.min_w > view->root->area.w + 0.5f || limits.min_h > view->root->area.h + 0.5f;
+}
+
 static bool area_make_constrained_pair(struct view *view, struct window_node *node, enum window_node_split split, int gap, float ratio)
 {
     struct size_limits l = window_node_size_limits(view, node->left);
@@ -813,7 +826,7 @@ static void window_node_learn_min_sizes(struct view *view, struct window_capture
 {
     if (!view || view->layout != VIEW_BSP) return;
 
-    bool learned_any = false;
+    uint32_t learned_wid = 0;
     for (int i = 0; i < window_count; ++i) {
         struct window *window = window_list[i].window;
         CGRect frame = window_ax_frame(window);
@@ -826,10 +839,10 @@ static void window_node_learn_min_sizes(struct view *view, struct window_capture
               window->application->name, window->id, learned.width, learned.height,
               window_list[i].w, window_list[i].h, frame.size.width, frame.size.height);
         window->learned_min_size = learned;
-        learned_any = true;
+        learned_wid = window->id;
     }
 
-    if (learned_any) event_loop_post(&g_event_loop, WINDOW_SIZE_LEARNED, (void *)(intptr_t) view->sid, 0);
+    if (learned_wid) event_loop_post(&g_event_loop, WINDOW_SIZE_LEARNED, (void *)(intptr_t) learned_wid, 0);
 }
 
 void window_node_flush(struct window_node *node)

@@ -486,8 +486,17 @@ struct view *space_manager_tile_window_on_space_with_insertion_point(struct spac
         view_set_flag(view, VIEW_IS_DIRTY);
     }
 
-    if (sm->window_size_constraints && view->layout == VIEW_BSP && window_size_limits_are_unknown(window->id)) {
-        space_manager_schedule_size_limits_check(window->id, 1);
+    view->last_tiled_wid = window->id;
+
+    if (sm->window_size_constraints && view->layout == VIEW_BSP) {
+        //
+        // NOTE: checked through the event loop, after the caller has registered the window as managed.
+        //
+        if (window_size_limits_are_unknown(window->id)) {
+            space_manager_schedule_size_limits_check(window->id, 1);
+        } else {
+            event_loop_post(&g_event_loop, WINDOW_SIZE_LIMITS_CHECK, (void *)(intptr_t) window->id, 8);
+        }
     }
 
     return view;
@@ -503,8 +512,12 @@ void space_manager_check_size_limits(struct space_manager *sm, uint32_t wid, int
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
     if (!view || view->layout != VIEW_BSP) return;
 
-    if (window_size_limits_are_unknown(wid)) {
-        if (attempt < 8) space_manager_schedule_size_limits_check(wid, attempt + 1);
+    //
+    // NOTE: some applications never report limits (Mail), so after the last attempt the window is laid out
+    // and checked with what is known, which includes a min size learned from it in the meantime.
+    //
+    if (window_size_limits_are_unknown(wid) && attempt < 8) {
+        space_manager_schedule_size_limits_check(wid, attempt + 1);
         return;
     }
 
@@ -514,6 +527,39 @@ void space_manager_check_size_limits(struct space_manager *sm, uint32_t wid, int
         view_clear_flag(view, VIEW_IS_DIRTY);
     } else {
         view_set_flag(view, VIEW_IS_DIRTY);
+    }
+
+    space_manager_check_size_overflow(sm, view, window);
+}
+
+//
+// NOTE: when the min sizes on a space no longer fit, the window tiled last is the one that does not fit, even
+// when the overflow shows up as an older window that refuses the smaller tile the newcomer left it (a min size
+// learned from Mail), so the space keeps the windows it had. Report it, and with window_size_overflow float,
+// take it out of the layout so that the rest can be laid out without overlapping.
+//
+void space_manager_check_size_overflow(struct space_manager *sm, struct view *view, struct window *window)
+{
+    if (!sm->window_size_constraints || !view || !window) return;
+    if (window_manager_find_managed_window(&g_window_manager, window) != view) return;
+
+    if (!view_size_overflows(view)) {
+        view->overflow_wid = 0;
+        return;
+    }
+
+    struct window *newest = view->last_tiled_wid ? window_manager_find_window(&g_window_manager, view->last_tiled_wid) : NULL;
+    if (newest && window_manager_find_managed_window(&g_window_manager, newest) == view) window = newest;
+
+    // NOTE: report a window once, not on every layout pass that finds the space still overflowing.
+    if (view->overflow_wid == window->id) return;
+    view->overflow_wid = window->id;
+
+    debug("%s: %s %d does not fit on space %lld\n", __FUNCTION__, window->application->name, window->id, view->sid);
+    event_signal_push(SIGNAL_WINDOW_SIZE_OVERFLOW, window);
+
+    if (sm->window_size_overflow == WINDOW_SIZE_OVERFLOW_FLOAT) {
+        window_manager_make_window_floating(sm, &g_window_manager, window, true, true);
     }
 }
 
@@ -1499,6 +1545,7 @@ void space_manager_begin(struct space_manager *sm)
     sm->window_zoom_persist = true;
     sm->window_size_constraints = false;
     sm->window_size_learning = false;
+    sm->window_size_overflow = WINDOW_SIZE_OVERFLOW_OVERLAP;
     sm->labels = NULL;
     sm->skip_window_focus_animation = false;
     sm->gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_AUTO;

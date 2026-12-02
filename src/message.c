@@ -31,6 +31,9 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_WINDOW_ZOOM_PERSIST   "window_zoom_persist"
 #define COMMAND_CONFIG_WINDOW_SIZE_CONSTRAINTS "window_size_constraints"
 #define COMMAND_CONFIG_WINDOW_SIZE_LEARNING  "window_size_learning"
+#define COMMAND_CONFIG_WINDOW_SIZE_OVERFLOW  "window_size_overflow"
+#define ARGUMENT_CONFIG_SIZE_OVERFLOW_OVERLAP "overlap"
+#define ARGUMENT_CONFIG_SIZE_OVERFLOW_FLOAT   "float"
 #define COMMAND_CONFIG_WINDOW_NATIVE_TABS    "window_native_tabs"
 #define COMMAND_CONFIG_OPACITY               "window_opacity"
 #define COMMAND_CONFIG_OPACITY_DURATION      "window_opacity_duration"
@@ -1321,6 +1324,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 space_manager_mark_spaces_invalid(&g_space_manager);
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 g_space_manager.window_size_learning = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_WINDOW_SIZE_OVERFLOW)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", g_space_manager.window_size_overflow == WINDOW_SIZE_OVERFLOW_FLOAT ? ARGUMENT_CONFIG_SIZE_OVERFLOW_FLOAT : ARGUMENT_CONFIG_SIZE_OVERFLOW_OVERLAP);
+            } else if (token_equals(value, ARGUMENT_CONFIG_SIZE_OVERFLOW_OVERLAP)) {
+                g_space_manager.window_size_overflow = WINDOW_SIZE_OVERFLOW_OVERLAP;
+            } else if (token_equals(value, ARGUMENT_CONFIG_SIZE_OVERFLOW_FLOAT)) {
+                g_space_manager.window_size_overflow = WINDOW_SIZE_OVERFLOW_FLOAT;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

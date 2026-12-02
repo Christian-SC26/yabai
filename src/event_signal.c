@@ -42,7 +42,8 @@ static bool event_signal_filter(struct event_signal *es, struct signal *signal)
     case SIGNAL_WINDOW_MOVED:
     case SIGNAL_WINDOW_RESIZED:
     case SIGNAL_WINDOW_MINIMIZED:
-    case SIGNAL_WINDOW_TITLE_CHANGED: {
+    case SIGNAL_WINDOW_TITLE_CHANGED:
+    case SIGNAL_WINDOW_SIZE_OVERFLOW: {
         int regex_match_app = signal->app_regex_exclude ? REGEX_MATCH_YES : REGEX_MATCH_NO;
         bool app_no_match = regex_match(signal->app_regex_valid, &signal->app_regex, es->app) == regex_match_app;
 
@@ -223,7 +224,8 @@ void event_signal_push(enum signal_type type, void *context)
     case SIGNAL_WINDOW_MOVED:
     case SIGNAL_WINDOW_RESIZED:
     case SIGNAL_WINDOW_MINIMIZED:
-    case SIGNAL_WINDOW_TITLE_CHANGED: {
+    case SIGNAL_WINDOW_TITLE_CHANGED:
+    case SIGNAL_WINDOW_SIZE_OVERFLOW: {
         struct window *window = context;
 
         es->arg_name[0]  = ts_alloc_unaligned(arg_size);

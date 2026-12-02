@@ -270,6 +270,15 @@ Together with \fBwindow_size_constraints\fP, learn the min size of windows that 
 A window that stays more than 24 points larger than its tile is taken to need that size, and the layout makes room for it. The learned size is kept while the window stays tiled, and forgotten when it fits in less on its own, when it stops being tiled, or when this setting is turned off. As it is learned from what the window did, a window that needs less room later (Mail after its sidebar is hidden) keeps the larger tile until then.
 .RE
 .sp
+\fBwindow_size_overflow\fP [\fIoverlap|float\fP]
+.RS 4
+With \fBwindow_size_constraints\fP, what happens when the min sizes of the windows on a bsp space do not fit together.
+.br
+\f(CRoverlap\fP (the default) keeps every window tiled; the windows fall short in proportion to their min sizes and overlap. \f(CRfloat\fP takes the window tiled last out of the layout and floats it, so the others fit without overlapping.
+.br
+Either way, the \fBwindow_size_overflow\fP signal is triggered once for that window.
+.RE
+.sp
 \fBwindow_native_tabs\fP [\fI<BOOL_SEL>\fP]
 .RS 4
 Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default.
@@ -1313,6 +1322,17 @@ Passes one argument: $YABAI_WINDOW_ID
 \fBwindow_resized\fP
 .RS 4
 Triggered when a window changes dimensions.
+.br
+Eligible for \fBapp\fP, \fBtitle\fP and \fBactive\fP filter.
+.br
+Passes one argument: $YABAI_WINDOW_ID
+.RE
+.sp
+\fBwindow_size_overflow\fP
+.RS 4
+Triggered when the min sizes of the windows on a bsp space no longer fit together, with \fBwindow_size_constraints\fP enabled.
+.br
+The window passed is the one tiled last, which is floated when \fBwindow_size_overflow\fP is set to \f(CRfloat\fP.
 .br
 Eligible for \fBapp\fP, \fBtitle\fP and \fBactive\fP filter.
 .br

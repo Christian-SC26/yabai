@@ -1519,6 +1519,7 @@ static EVENT_HANDLER(WINDOW_RESIZED)
                                       window->application->name, window->id, learned.width, learned.height,
                                       node->area.w, node->area.h, new_frame.size.width, new_frame.size.height);
                                 window->learned_min_size = learned;
+                                event_loop_post(&g_event_loop, WINDOW_SIZE_LEARNED, (void *)(intptr_t) window->id, 0);
                             }
                         }
 
@@ -2486,9 +2487,12 @@ static EVENT_HANDLER(MISSION_CONTROL_ENTER)
 
 static EVENT_HANDLER(WINDOW_SIZE_LEARNED)
 {
-    uint64_t sid = (uint64_t)(intptr_t) context;
+    uint32_t wid = (uint32_t)(intptr_t) context;
 
-    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    struct window *window = window_manager_find_window(&g_window_manager, wid);
+    if (!window) return;
+
+    struct view *view = window_manager_find_managed_window(&g_window_manager, window);
     if (!view || view->layout != VIEW_BSP) return;
 
     view_update(view);
@@ -2498,6 +2502,8 @@ static EVENT_HANDLER(WINDOW_SIZE_LEARNED)
     } else {
         view_set_flag(view, VIEW_IS_DIRTY);
     }
+
+    space_manager_check_size_overflow(&g_space_manager, view, window);
 }
 
 static EVENT_HANDLER(WINDOW_SIZE_LIMITS_CHECK)

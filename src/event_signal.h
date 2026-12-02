@@ -21,6 +21,7 @@ enum signal_type
     SIGNAL_WINDOW_MINIMIZED,
     SIGNAL_WINDOW_DEMINIMIZED,
     SIGNAL_WINDOW_TITLE_CHANGED,
+    SIGNAL_WINDOW_SIZE_OVERFLOW,
 
     SIGNAL_SPACE_CREATED,
     SIGNAL_SPACE_DESTROYED,
@@ -64,6 +65,7 @@ static const char *signal_type_str[] =
     [SIGNAL_WINDOW_MINIMIZED]               = "window_minimized",
     [SIGNAL_WINDOW_DEMINIMIZED]             = "window_deminimized",
     [SIGNAL_WINDOW_TITLE_CHANGED]           = "window_title_changed",
+    [SIGNAL_WINDOW_SIZE_OVERFLOW]           = "window_size_overflow",
 
     [SIGNAL_SPACE_CREATED]                  = "space_created",
     [SIGNAL_SPACE_DESTROYED]                = "space_destroyed",

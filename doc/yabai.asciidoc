@@ -190,6 +190,11 @@ Global Settings
     Together with *window_size_constraints*, learn the min size of windows that enforce one without reporting it, such as Mail with its sidebar shown. Disabled by default. +
     A window that stays more than 24 points larger than its tile is taken to need that size, and the layout makes room for it. The learned size is kept while the window stays tiled, and forgotten when it fits in less on its own, when it stops being tiled, or when this setting is turned off. As it is learned from what the window did, a window that needs less room later (Mail after its sidebar is hidden) keeps the larger tile until then.
 
+*window_size_overflow* ['overlap|float']::
+    With *window_size_constraints*, what happens when the min sizes of the windows on a bsp space do not fit together. +
+    `overlap` (the default) keeps every window tiled; the windows fall short in proportion to their min sizes and overlap. `float` takes the window tiled last out of the layout and floats it, so the others fit without overlapping. +
+    Either way, the *window_size_overflow* signal is triggered once for that window.
+
 *window_native_tabs* ['<BOOL_SEL>']::
     Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default. +
     Only the selected tab takes part in the layout, so opening, switching and closing tabs leaves it alone. A tab dragged out of the tab bar becomes its own tile, and a tab dragged into another window joins that group.
@@ -893,6 +898,12 @@ EVENT
 
 *window_resized*::
     Triggered when a window changes dimensions. +
+    Eligible for *app*, *title* and *active* filter. +
+    Passes one argument: $YABAI_WINDOW_ID
+
+*window_size_overflow*::
+    Triggered when the min sizes of the windows on a bsp space no longer fit together, with *window_size_constraints* enabled. +
+    The window passed is the one tiled last, which is floated when *window_size_overflow* is set to `float`. +
     Eligible for *app*, *title* and *active* filter. +
     Passes one argument: $YABAI_WINDOW_ID
 
