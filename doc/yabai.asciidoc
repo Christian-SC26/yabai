@@ -628,6 +628,14 @@ WINDOW
     "stack-index": number,
     "can-move": bool,
     "can-resize": bool,
+    "min-size": object {
+        "w": number | null,
+        "h": number | null,
+    } | null,
+    "max-size": object {
+        "w": number | null,
+        "h": number | null,
+    } | null,
     "has-focus": bool,
     "has-shadow": bool,
     "has-parent-zoom": bool,
@@ -642,6 +650,10 @@ WINDOW
     "is-grabbed": bool
 }
 ----
+
+`min-size` and `max-size` are the smallest and largest size the application allows for the window, as reported by the WindowServer. +
+A `null` dimension has no limit, and a window with equal `min-size` and `max-size` has a fixed size. +
+The steps that some windows resize in, such as the character grid of a terminal, are not included. +
 
 Some window properties are only accessible when yabai has a valid AX-reference for that window. +
 This AX-reference can only be retrieved when the space that the window is visible on, is active. +

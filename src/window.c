@@ -118,6 +118,8 @@ static inline const char *window_layer(int level)
     return "unknown";
 }
 
+static void window_serialize_size_constraints(FILE *rsp, uint32_t wid, uint64_t flags, bool *did_output);
+
 void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
 {
     TIME_FUNCTION;
@@ -317,6 +319,8 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         fprintf(rsp, "\t\"can-resize\":%s", json_bool(false));
         did_output = true;
     }
+
+    window_serialize_size_constraints(rsp, wid, flags, &did_output);
 
     if (flags & WINDOW_PROPERTY_HAS_FOCUS) {
         if (did_output) fprintf(rsp, ",\n");
@@ -616,6 +620,8 @@ void window_serialize(FILE *rsp, struct window *window, uint64_t flags)
         fprintf(rsp, "\t\"can-resize\":%s", json_bool(window_can_resize(window)));
         did_output = true;
     }
+
+    window_serialize_size_constraints(rsp, window->id, flags, &did_output);
 
     if (flags & WINDOW_PROPERTY_HAS_FOCUS) {
         if (did_output) fprintf(rsp, ",\n");
@@ -927,6 +933,80 @@ err2:
     CFRelease(window_ref);
 
     return parent_wid;
+}
+
+//
+// NOTE: an application that sets no limit reports 100000 or DBL_MAX (and an unlimited height can come with
+// a limited width, as with a window of a fixed width), so any value from 100000 up means "no limit".
+//
+#define WINDOW_SIZE_UNLIMITED 100000.0f
+
+bool window_size_is_unlimited(CGFloat value)
+{
+    return !(value < WINDOW_SIZE_UNLIMITED);
+}
+
+bool window_size_constraints(uint32_t wid, CGSize *min_size, CGSize *max_size)
+{
+    bool result = false;
+    CGSize min = {}, max = {}, third = {}, fourth = {};
+
+    CFArrayRef window_ref = cfarray_of_cfnumbers(&wid, sizeof(uint32_t), 1, kCFNumberSInt32Type);
+
+    CFTypeRef query = SLSWindowQueryWindows(g_connection, window_ref, 1);
+    if (!query) goto err2;
+
+    CFTypeRef iterator = SLSWindowQueryResultCopyWindows(query);
+    if (!iterator) goto err1;
+
+    if (SLSWindowIteratorGetCount(iterator) == 1 && SLSWindowIteratorAdvance(iterator)) {
+        SLSWindowIteratorGetConstraints(iterator, &min, &max, &third, &fourth);
+        result = true;
+    }
+
+    CFRelease(iterator);
+err1:
+    CFRelease(query);
+err2:
+    CFRelease(window_ref);
+
+    if (min_size) *min_size = min;
+    if (max_size) *max_size = max;
+    return result;
+}
+
+static void window_serialize_size_property(FILE *rsp, const char *name, bool valid, CGSize size)
+{
+    if (!valid) {
+        fprintf(rsp, "\t\"%s\":null", name);
+        return;
+    }
+
+    fprintf(rsp, "\t\"%s\":{\n", name);
+    if (window_size_is_unlimited(size.width))  fprintf(rsp, "\t\t\"w\":null,\n");
+    else                                       fprintf(rsp, "\t\t\"w\":%.4f,\n", size.width);
+    if (window_size_is_unlimited(size.height)) fprintf(rsp, "\t\t\"h\":null\n\t}");
+    else                                       fprintf(rsp, "\t\t\"h\":%.4f\n\t}", size.height);
+}
+
+static void window_serialize_size_constraints(FILE *rsp, uint32_t wid, uint64_t flags, bool *did_output)
+{
+    if (!(flags & (WINDOW_PROPERTY_MIN_SIZE | WINDOW_PROPERTY_MAX_SIZE))) return;
+
+    CGSize min_size, max_size;
+    bool valid = window_size_constraints(wid, &min_size, &max_size);
+
+    if (flags & WINDOW_PROPERTY_MIN_SIZE) {
+        if (*did_output) fprintf(rsp, ",\n");
+        window_serialize_size_property(rsp, "min-size", valid, min_size);
+        *did_output = true;
+    }
+
+    if (flags & WINDOW_PROPERTY_MAX_SIZE) {
+        if (*did_output) fprintf(rsp, ",\n");
+        window_serialize_size_property(rsp, "max-size", valid, max_size);
+        *did_output = true;
+    }
 }
 
 int window_level(uint32_t wid)

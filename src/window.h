@@ -61,7 +61,9 @@ static CFStringRef ax_window_notification[] =
     WINDOW_PROPERTY_ENTRY("is-hidden",            WINDOW_PROPERTY_IS_HIDDEN,           0x020000000) \
     WINDOW_PROPERTY_ENTRY("is-floating",          WINDOW_PROPERTY_IS_FLOATING,         0x040000000) \
     WINDOW_PROPERTY_ENTRY("is-sticky",            WINDOW_PROPERTY_IS_STICKY,           0x080000000) \
-    WINDOW_PROPERTY_ENTRY("is-grabbed",           WINDOW_PROPERTY_IS_GRABBED,          0x100000000)
+    WINDOW_PROPERTY_ENTRY("is-grabbed",           WINDOW_PROPERTY_IS_GRABBED,          0x100000000) \
+    WINDOW_PROPERTY_ENTRY("min-size",             WINDOW_PROPERTY_MIN_SIZE,            0x200000000) \
+    WINDOW_PROPERTY_ENTRY("max-size",             WINDOW_PROPERTY_MAX_SIZE,            0x400000000)
 
 enum window_property
 {
@@ -165,6 +167,8 @@ char *window_subrole_ts(struct window *window);
 bool window_ax_can_move(struct window *window);
 bool window_can_move(struct window *window);
 bool window_ax_can_resize(struct window *window);
+bool window_size_constraints(uint32_t wid, CGSize *min_size, CGSize *max_size);
+bool window_size_is_unlimited(CGFloat value);
 int window_ax_tab_count(struct window *window);
 bool window_can_resize(struct window *window);
 bool window_can_minimize(struct window *window);

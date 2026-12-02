@@ -74,6 +74,10 @@ extern uint32_t SLSWindowIteratorGetWindowID(CFTypeRef iterator);
 extern uint64_t SLSWindowIteratorGetTags(CFTypeRef iterator);
 extern uint64_t SLSWindowIteratorGetAttributes(CFTypeRef iterator);
 extern int SLSWindowIteratorGetLevel(CFTypeRef iterator);
+// NOTE: writes the min and max size the application set on the window (AppKit contentMinSize/maxSize in frame
+// terms), then a third size that matched the current frame size in every window checked. The fourth pointer is
+// only written when the iterator has not been advanced, so pass a valid one anyway.
+extern void SLSWindowIteratorGetConstraints(CFTypeRef iterator, CGSize *min_size, CGSize *max_size, CGSize *third, CGSize *fourth);
 extern OSStatus _SLPSGetFrontProcess(ProcessSerialNumber *psn);
 extern CGError SLSGetWindowOwner(int cid, uint32_t wid, int *wcid);
 extern CGError SLSGetConnectionPSN(int cid, ProcessSerialNumber *psn);

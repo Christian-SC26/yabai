@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Window size limits in queries (`min-size`, `max-size`)**: `yabai -m query --windows` now reports the smallest and largest size the application allows for each window, read from the WindowServer, so scripts can tell a window of a fixed size (System Settings has a fixed width) or a large minimum size (Activity Monitor) before tiling it. A `null` dimension has no limit. This is the groundwork for size-aware tiling ([#18](https://github.com/Christian-SC26/yabai/issues/18))
 
 ## [7.5.1] - 2026-12-02
 ### Fixed
