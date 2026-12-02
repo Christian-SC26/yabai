@@ -1341,7 +1341,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(fallsBackToRightPaddingWhenFullWidthStackLacksLeftPadding)      \
     ANGRY_ENTRY(prefersLeftPaddingWhenFullWidthStackHasBothPaddings)            \
     ANGRY_ENTRY(hidesStackIndicatorForMiddleColumnBspStack)                     \
-    ANGRY_ENTRY(hidesRightSideStackIndicatorWhenRightPaddingIsTooSmall)
+    ANGRY_ENTRY(hidesRightSideStackIndicatorWhenRightPaddingIsTooSmall)         \
+    ANGRY_ENTRY(returnsNullIconForNullOrInvalidApplicationPid)                  \
+    ANGRY_ENTRY(loadsAndCachesApplicationIconForRunningGuiProcess)
 
 static struct test {
     char *name;

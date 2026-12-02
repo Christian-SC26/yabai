@@ -197,3 +197,33 @@ ANGRY_TEST(dispatchesNotificationHandlerForWindowDestroyedNotification) {
     application_destroy(app);
     ANGRY_ASSERT(win.id_ptr == NULL, "application_notification_handler failed to nullify window id pointer");
 }
+
+ANGRY_TEST(returnsNullIconForNullOrInvalidApplicationPid) {
+    struct application app = { .pid = -1 };
+    CGImageRef null_icon = application_icon(NULL);
+    CGImageRef invalid_icon = application_icon(&app);
+    ANGRY_ASSERT_ALL("application_icon must return NULL and mark loaded for invalid pids",
+                     null_icon == NULL,
+                     invalid_icon == NULL,
+                     app.icon_loaded);
+}
+
+ANGRY_TEST(loadsAndCachesApplicationIconForRunningGuiProcess) {
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSArray *finders = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"];
+    pid_t finder_pid = [finders count] > 0 ? [finders[0] processIdentifier] : 0;
+    [pool drain];
+
+    struct process proc = { .pid = finder_pid, .name = "Finder" };
+    struct application *app = application_create(&proc);
+    CGImageRef first = application_icon(app);
+    CGImageRef second = application_icon(app);
+    bool ok = ANGRY_ALL(finder_pid > 0,
+                        first != NULL,
+                        first == second,
+                        app->icon_loaded,
+                        CGImageGetWidth(first) > 0,
+                        CGImageGetHeight(first) > 0);
+    application_destroy(app);
+    ANGRY_ASSERT(ok, "application_icon must load and cache a non-empty CGImage for a running GUI application");
+}

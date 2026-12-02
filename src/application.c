@@ -139,8 +139,30 @@ struct application *application_create(struct process *process)
     return application;
 }
 
+CGImageRef application_icon(struct application *application)
+{
+    if (!application) return NULL;
+    if (application->icon_loaded) return application->icon;
+
+    application->icon_loaded = true;
+    if (application->pid <= 0) return NULL;
+
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSRunningApplication *running = [NSRunningApplication runningApplicationWithProcessIdentifier:application->pid];
+    NSImage *image = running ? [running icon] : nil;
+    if (image) {
+        NSRect rect = NSMakeRect(0, 0, 64, 64);
+        CGImageRef cg = [image CGImageForProposedRect:&rect context:nil hints:nil];
+        if (cg) application->icon = CGImageRetain(cg);
+    }
+    [pool drain];
+
+    return application->icon;
+}
+
 void application_destroy(struct application *application)
 {
+    if (application->icon) CGImageRelease(application->icon);
     CFRelease(application->ref);
     free(application);
 }

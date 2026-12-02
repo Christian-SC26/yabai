@@ -83,8 +83,11 @@ struct application
     bool is_hidden;
     bool ax_retry;
     int open_menus;
+    CGImageRef icon;
+    bool icon_loaded;
 };
 
+CGImageRef application_icon(struct application *application);
 bool application_is_frontmost(struct application *application);
 bool application_is_hidden(struct application *application);
 uint32_t application_main_window(struct application *application);
