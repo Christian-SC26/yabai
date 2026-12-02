@@ -402,6 +402,91 @@ ANGRY_TEST(untilesOrderedOutWindowOnSlsWindowHidden)
                      root.window_count == 0);
 }
 
+ANGRY_TEST(defersSlsWindowHiddenWithNativeTabsSoTheNewTabCanTakeTheNode)
+{
+    uint64_t sid = 0x7E578016ULL;
+    g_mock_active_space = sid;
+    struct application app = { .pid = 4426 };
+    struct window win = { .id = 94026, .application = &app, .is_root = true };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    bool native_tabs = g_window_manager.window_native_tabs;
+    g_window_manager.window_native_tabs = true;
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    angry_set_window_ordered_in(win.id, 0);
+
+    EVENT_HANDLER_SLS_WINDOW_HIDDEN((void *)(intptr_t) win.id, 0);
+
+    bool still_managed = window_manager_find_managed_window(&g_window_manager, &win) == &view;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    g_window_manager.window_native_tabs = native_tabs;
+
+    ANGRY_ASSERT_ALL("expected the first SLS_WINDOW_HIDDEN with window_native_tabs to keep the node for the incoming tab",
+                     still_managed,
+                     root.window_count == 1);
+}
+
+ANGRY_TEST(untilesOrderedOutWindowOnDeferredSlsWindowHiddenWithNativeTabs)
+{
+    uint64_t sid = 0x7E578017ULL;
+    g_mock_active_space = sid;
+    struct application app = { .pid = 4427 };
+    struct window win = { .id = 94027, .application = &app, .is_root = true };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    bool native_tabs = g_window_manager.window_native_tabs;
+    g_window_manager.window_native_tabs = true;
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    angry_set_window_ordered_in(win.id, 0);
+
+    EVENT_HANDLER_SLS_WINDOW_HIDDEN((void *)(intptr_t) win.id, 1);
+
+    bool still_managed = window_manager_find_managed_window(&g_window_manager, &win) != NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    g_window_manager.window_native_tabs = native_tabs;
+
+    ANGRY_ASSERT_ALL("expected the deferred SLS_WINDOW_HIDDEN to untile a window that is still ordered out",
+                     !still_managed,
+                     root.window_count == 0);
+}
+
+ANGRY_TEST(ignoresSlsWindowHiddenForHiddenTab)
+{
+    uint64_t sid = 0x7E578018ULL;
+    g_mock_active_space = sid;
+    struct application app = { .pid = 4428 };
+    struct window win = { .id = 94028, .application = &app, .is_root = true };
+    win.id_ptr = &win.id;
+    window_set_flag(&win, WINDOW_TAB_MEMBER);
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    angry_set_window_ordered_in(win.id, 0);
+
+    EVENT_HANDLER_SLS_WINDOW_HIDDEN((void *)(intptr_t) win.id, 1);
+
+    bool still_managed = window_manager_find_managed_window(&g_window_manager, &win) == &view;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected SLS_WINDOW_HIDDEN to leave a hidden tab to the tab handover",
+                     still_managed,
+                     root.window_count == 1);
+}
+
 ANGRY_TEST(ignoresSlsWindowHiddenOnInvisibleSpace)
 {
     uint64_t sid = 0x7E578014ULL;

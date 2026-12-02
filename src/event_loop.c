@@ -1709,9 +1709,26 @@ static EVENT_HANDLER(SLS_WINDOW_HIDDEN)
         return;
     }
 
+    if (window_check_flag(window, WINDOW_TAB_MEMBER)) return;
+
     uint8_t ordered_in = 0;
     SLSWindowIsOrderedIn(g_connection, window->id, &ordered_in);
     if (ordered_in) return;
+
+    //
+    // NOTE: with window_native_tabs, the outgoing tab of cmd + t or of a tab switch is ordered out before the
+    // AX event of the incoming tab arrives, and WINDOW_CREATED hands the node of that predecessor to the new
+    // tab. Untiling the predecessor here first leaves no node to hand over: the new tab is tiled as a new
+    // window and the layout reflows twice, which flickers. The tab group can not be told apart yet either,
+    // as yabai may not know the second tab. Decide once the handover had its chance: by then the outgoing
+    // tab is a WINDOW_TAB_MEMBER, and a window that is still managed and ordered out was really hidden.
+    //
+    if (g_window_manager.window_native_tabs && !param1) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.3f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            event_loop_post(&g_event_loop, SLS_WINDOW_HIDDEN, (void *)(intptr_t) wid, 1);
+        });
+        return;
+    }
 
     if (window_has_native_tab_group(window)) return;
 

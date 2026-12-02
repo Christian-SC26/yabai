@@ -6,6 +6,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 ### Fixed
+- **Native tabs flicker again on a new tab or a tab switch**: since 7.3.6, with `window_native_tabs on`, the tab that was hidden by `cmd + t` or by a tab switch was taken out of the layout at once, before the new tab could take its tile. The new tab was then tiled as a separate window and the layout reflowed twice, so the window flickered and switching tabs with the mouse could shuffle the layout. yabai now leaves hidden tabs to the tab handover and only untiles a window that is still hidden a moment later
 - **yabai no longer aborts when the mouse event tap cannot be created**: when macOS refuses Input Monitoring access (seen on the macOS 27.3 beta with yabai started as a launchd agent), yabai used to exit with `could not start mouse handler! abort..`, and `KeepAlive` restarted it in an endless loop. It now prints a warning once, keeps tiling without the mouse features (`focus_follows_mouse`, `mouse_modifier` actions), and retries every 5 seconds, enabling them as soon as access is granted ([#19](https://github.com/Christian-SC26/yabai/issues/19))
 
 ## [7.5.0] - 2026-12-01
