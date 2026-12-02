@@ -118,5 +118,6 @@ void mouse_drop_try_adjust_bsp_grid(struct window_manager *wm, struct view *view
 void mouse_state_init(struct mouse_state *mouse_state);
 bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask);
 void mouse_handler_end(struct mouse_state *mouse_state);
+void mouse_handler_retry(struct mouse_state *mouse_state);
 
 #endif

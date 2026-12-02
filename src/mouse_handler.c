@@ -341,16 +341,28 @@ static void *mouse_handler_thread(void *context)
     return NULL;
 }
 
-bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask)
-{
-    if (mouse_state->handle) return true;
+//
+// NOTE: Creating the event tap fails when macOS refuses Input Monitoring access to the process. This has been
+// observed on macOS 27.3 beta for yabai started as a launchd agent, even with yabai enabled in Input Monitoring.
+// Instead of aborting (KeepAlive would then restart yabai forever), we run without the mouse features and keep
+// retrying in the background until access is granted. The last requested mask is remembered, so that a change
+// to focus_follows_mouse while the tap is missing is applied once it can be created.
+//
+#define MOUSE_HANDLER_RETRY_INTERVAL 5.0f
 
+static uint32_t mouse_handler_requested_mask;
+static bool mouse_handler_retry_scheduled;
+static bool mouse_handler_unavailable;
+
+static bool mouse_handler_create(struct mouse_state *mouse_state, uint32_t mask)
+{
     mouse_state->handle = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, mouse_handler, mouse_state);
     if (!mouse_state->handle) return false;
 
     if (!CGEventTapIsEnabled(mouse_state->handle)) {
         CFMachPortInvalidate(mouse_state->handle);
         CFRelease(mouse_state->handle);
+        mouse_state->handle = NULL;
         return false;
     }
 
@@ -361,6 +373,48 @@ bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask)
     dispatch_release(mouse_state->ready);
 
     return true;
+}
+
+static void mouse_handler_schedule_retry(void)
+{
+    if (mouse_handler_retry_scheduled) return;
+    mouse_handler_retry_scheduled = true;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, MOUSE_HANDLER_RETRY_INTERVAL * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        event_loop_post(&g_event_loop, MOUSE_HANDLER_RETRY, NULL, 0);
+    });
+}
+
+bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask)
+{
+    mouse_handler_requested_mask = mask;
+    if (mouse_state->handle) return true;
+
+    if (mouse_handler_create(mouse_state, mask)) {
+        if (mouse_handler_unavailable) {
+            mouse_handler_unavailable = false;
+            warn("yabai: mouse event tap created, mouse features are now enabled.\n");
+        }
+        return true;
+    }
+
+    if (!mouse_handler_unavailable) {
+        mouse_handler_unavailable = true;
+        warn("yabai: could not create the mouse event tap (Input Monitoring access was refused)! "
+             "running without mouse features (focus_follows_mouse, mouse_modifier actions); retrying every %.0fs..\n",
+             MOUSE_HANDLER_RETRY_INTERVAL);
+    }
+
+    mouse_handler_schedule_retry();
+    return false;
+}
+
+void mouse_handler_retry(struct mouse_state *mouse_state)
+{
+    mouse_handler_retry_scheduled = false;
+    if (mouse_state->handle) return;
+
+    mouse_handler_begin(mouse_state, mouse_handler_requested_mask);
 }
 
 void mouse_handler_end(struct mouse_state *mouse_state)

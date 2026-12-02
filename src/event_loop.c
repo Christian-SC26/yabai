@@ -2450,6 +2450,11 @@ static EVENT_HANDLER(MISSION_CONTROL_ENTER)
     event_signal_push(SIGNAL_MISSION_CONTROL_ENTER, (void*)(uintptr_t)g_mission_control_mode);
 }
 
+static EVENT_HANDLER(MOUSE_HANDLER_RETRY)
+{
+    mouse_handler_retry(&g_mouse_state);
+}
+
 static EVENT_HANDLER(MISSION_CONTROL_CHECK_FOR_EXIT)
 {
     if (workspace_is_macos_monterey() ||

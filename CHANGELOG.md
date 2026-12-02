@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **yabai no longer aborts when the mouse event tap cannot be created**: when macOS refuses Input Monitoring access (seen on the macOS 27.3 beta with yabai started as a launchd agent), yabai used to exit with `could not start mouse handler! abort..`, and `KeepAlive` restarted it in an endless loop. It now prints a warning once, keeps tiling without the mouse features (`focus_follows_mouse`, `mouse_modifier` actions), and retries every 5 seconds, enabling them as soon as access is granted ([#19](https://github.com/Christian-SC26/yabai/issues/19))
 
 ## [7.5.0] - 2026-12-01
 ### Added

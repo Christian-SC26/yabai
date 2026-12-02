@@ -314,9 +314,10 @@ int main(int argc, char **argv)
         error("yabai: could not start display manager! abort..\n");
     }
 
-    if (!mouse_handler_begin(&g_mouse_state, MOUSE_EVENT_MASK)) {
-        error("yabai: could not start mouse handler! abort..\n");
-    }
+    //
+    // NOTE: A failure here is not fatal. mouse_handler_begin warns once and keeps retrying in the background.
+    //
+    mouse_handler_begin(&g_mouse_state, MOUSE_EVENT_MASK);
 
     if (workspace_is_macos_monterey() ||
         workspace_is_macos_ventura() ||
