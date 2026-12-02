@@ -1,4 +1,5 @@
 extern struct window_manager g_window_manager;
+extern struct event_loop g_event_loop;
 extern int g_connection;
 
 static TABLE_HASH_FUNC(hash_view)
@@ -448,6 +449,25 @@ bool space_manager_balance_space(struct space_manager *sm, uint64_t sid, uint32_
     return true;
 }
 
+//
+// NOTE: a window that was just created reports no size limits until the application sets them, about half a
+// second later, and nothing tells us when they arrive. With window_size_constraints, check every 250ms for two seconds
+// so that the layout makes room for its min size once it is known.
+//
+void space_manager_schedule_size_limits_check(uint32_t wid, int attempt)
+{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.25f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        event_loop_post(&g_event_loop, WINDOW_SIZE_LIMITS_CHECK, (void *)(intptr_t) wid, attempt);
+    });
+}
+
+static bool window_size_limits_are_unknown(uint32_t wid)
+{
+    CGSize min_size, max_size;
+    if (!window_size_constraints(wid, &min_size, &max_size)) return true;
+    return min_size.width <= 0.0f && min_size.height <= 0.0f;
+}
+
 struct view *space_manager_tile_window_on_space_with_insertion_point(struct space_manager *sm, struct window *window, uint64_t sid, uint32_t insertion_point)
 {
     struct view *view = space_manager_find_view(sm, sid);
@@ -466,7 +486,35 @@ struct view *space_manager_tile_window_on_space_with_insertion_point(struct spac
         view_set_flag(view, VIEW_IS_DIRTY);
     }
 
+    if (sm->window_size_constraints && view->layout == VIEW_BSP && window_size_limits_are_unknown(window->id)) {
+        space_manager_schedule_size_limits_check(window->id, 1);
+    }
+
     return view;
+}
+
+void space_manager_check_size_limits(struct space_manager *sm, uint32_t wid, int attempt)
+{
+    if (!sm->window_size_constraints) return;
+
+    struct window *window = window_manager_find_window(&g_window_manager, wid);
+    if (!window) return;
+
+    struct view *view = window_manager_find_managed_window(&g_window_manager, window);
+    if (!view || view->layout != VIEW_BSP) return;
+
+    if (window_size_limits_are_unknown(wid)) {
+        if (attempt < 8) space_manager_schedule_size_limits_check(wid, attempt + 1);
+        return;
+    }
+
+    view_update(view);
+    if (space_is_visible(view->sid)) {
+        window_node_flush(view->root);
+        view_clear_flag(view, VIEW_IS_DIRTY);
+    } else {
+        view_set_flag(view, VIEW_IS_DIRTY);
+    }
 }
 
 struct view *space_manager_tile_window_on_space(struct space_manager *sm, struct window *window, uint64_t sid)

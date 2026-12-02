@@ -2473,6 +2473,11 @@ static EVENT_HANDLER(MISSION_CONTROL_ENTER)
     event_signal_push(SIGNAL_MISSION_CONTROL_ENTER, (void*)(uintptr_t)g_mission_control_mode);
 }
 
+static EVENT_HANDLER(WINDOW_SIZE_LIMITS_CHECK)
+{
+    space_manager_check_size_limits(&g_space_manager, (uint32_t)(intptr_t) context, param1);
+}
+
 static EVENT_HANDLER(MOUSE_HANDLER_RETRY)
 {
     mouse_handler_retry(&g_mouse_state);

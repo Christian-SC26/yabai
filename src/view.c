@@ -1171,6 +1171,9 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
         }
 
         window_node_update(view, parent);
+    } else if (g_space_manager.window_size_constraints) {
+        // NOTE: the limits of the window that is gone may have moved splits anywhere above it.
+        window_node_update(view, parent);
     }
 
     insert_feedback_destroy(node);
