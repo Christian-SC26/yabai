@@ -39,6 +39,7 @@ struct space_manager
     enum window_insertion_point window_insertion_point;
     bool window_zoom_persist;
     bool window_size_constraints;
+    bool window_size_learning;
     uint32_t auto_balance;
     struct space_label *labels;
     bool skip_window_focus_animation;

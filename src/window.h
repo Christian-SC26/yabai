@@ -97,6 +97,7 @@ struct window
     CFStringRef title;
     CGRect frame;
     CGRect windowed_frame;
+    CGSize learned_min_size;
     bool is_root;
     bool is_eligible;
     uint8_t notification;

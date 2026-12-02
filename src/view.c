@@ -3,6 +3,7 @@ extern struct display_manager g_display_manager;
 extern struct space_manager g_space_manager;
 extern struct window_manager g_window_manager;
 extern struct mouse_state g_mouse_state;
+extern struct event_loop g_event_loop;
 extern enum mission_control_mode g_mission_control_mode;
 
 #define INSERT_FEEDBACK_WIDTH 2
@@ -244,6 +245,14 @@ static struct size_limits window_node_size_limits(struct view *view, struct wind
 
             result.min_w = max(result.min_w, min_size.width);
             result.min_h = max(result.min_h, min_size.height);
+
+            if (g_space_manager.window_size_learning) {
+                struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+                if (window) {
+                    result.min_w = max(result.min_w, window->learned_min_size.width);
+                    result.min_h = max(result.min_h, window->learned_min_size.height);
+                }
+            }
             result.max_w = min(result.max_w, size_limit_max(max_size.width));
             result.max_h = min(result.max_h, size_limit_max(max_size.height));
         }
@@ -296,6 +305,36 @@ float window_node_constrain_first_length(float available, float wanted, float mi
     // the second keeps the rest of the area and its window stays at its own max inside it.
     //
     return wanted < min1 ? min1 : wanted > max1 ? max1 : wanted;
+}
+
+//
+// NOTE: window_size_learning. Some applications enforce a min size that they never report (Mail lays out its
+// sidebar with Auto Layout and reports 0x0), so the only sign of it is a window that stays larger than the area
+// it was given. That size is learned as its min. A small overshoot is the window rounding to its own steps (the
+// character grid of a terminal), not a min size, so it is ignored. A window that later fits in less than it
+// learned has lost that need, and forgets it.
+//
+#define WINDOW_SIZE_LEARNING_TOLERANCE 24.0f
+
+static float learn_min_length(float learned, float area, float actual)
+{
+    if (actual > area + WINDOW_SIZE_LEARNING_TOLERANCE) return actual;
+
+    //
+    // NOTE: a window that already has a min size can grow past it in small steps, as Mail does while it
+    // shows its sidebar; the tolerance would ignore the last of them and leave the window overlapping.
+    //
+    if (learned > 0.0f && actual > learned + 0.5f && actual > area + 0.5f) return actual;
+    if (learned > 0.0f && actual < learned - 0.5f)                         return 0.0f;
+    return learned;
+}
+
+CGSize window_learn_min_size(CGSize learned, float area_w, float area_h, CGSize actual)
+{
+    return (CGSize) {
+        learn_min_length(learned.width,  area_w, actual.width),
+        learn_min_length(learned.height, area_h, actual.height)
+    };
 }
 
 static bool area_make_constrained_pair(struct view *view, struct window_node *node, enum window_node_split split, int gap, float ratio)
@@ -765,13 +804,47 @@ void window_node_capture_windows(struct window_node *node, struct window_capture
     }
 }
 
+//
+// NOTE: window_size_learning. A window that is already at its min size and refuses a smaller tile does not
+// change size, so no resize event tells us; read the frames back right after they were set instead. The
+// layout is redone through an event, as this runs in the middle of whatever is flushing the view.
+//
+static void window_node_learn_min_sizes(struct view *view, struct window_capture *window_list, int window_count)
+{
+    if (!view || view->layout != VIEW_BSP) return;
+
+    bool learned_any = false;
+    for (int i = 0; i < window_count; ++i) {
+        struct window *window = window_list[i].window;
+        CGRect frame = window_ax_frame(window);
+        if (CGRectIsEmpty(frame)) continue;
+
+        CGSize learned = window_learn_min_size(window->learned_min_size, window_list[i].w, window_list[i].h, frame.size);
+        if (CGSizeEqualToSize(learned, window->learned_min_size)) continue;
+
+        debug("%s: %s %d learned min size %.0fx%.0f (area %.0fx%.0f, frame %.0fx%.0f)\n", __FUNCTION__,
+              window->application->name, window->id, learned.width, learned.height,
+              window_list[i].w, window_list[i].h, frame.size.width, frame.size.height);
+        window->learned_min_size = learned;
+        learned_any = true;
+    }
+
+    if (learned_any) event_loop_post(&g_event_loop, WINDOW_SIZE_LEARNED, (void *)(intptr_t) view->sid, 0);
+}
+
 void window_node_flush(struct window_node *node)
 {
     node = window_node_layout_root(node);
 
     struct window_capture *window_list = NULL;
     window_node_capture_windows(node, &window_list);
-    if (window_list) window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+    if (window_list) {
+        window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+
+        if (g_space_manager.window_size_constraints && g_space_manager.window_size_learning && !g_window_manager.window_animation_duration) {
+            window_node_learn_min_sizes(window_node_find_view(node), window_list, ts_buf_len(window_list));
+        }
+    }
     window_node_update_stack_indicators(window_node_find_view(node), node);
 }
 

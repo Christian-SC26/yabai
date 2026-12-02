@@ -255,3 +255,28 @@ ANGRY_TEST(keepsFirstChildMaxWhenBothMaxSizesCanNotFillTheArea) {
     float length = window_node_constrain_first_length(1000.0f, 500.0f, 0.0f, 300.0f, 0.0f, 300.0f);
     ANGRY_ASSERT(length == 300.0f, "window_node_constrain_first_length let the first child pass its max size when neither child can fill the area");
 }
+
+ANGRY_TEST(learnsMinSizeOfWindowThatStaysLargerThanItsArea) {
+    CGSize learned = window_learn_min_size(CGSizeZero, 433.0f, 534.0f, CGSizeMake(862.0f, 534.0f));
+    ANGRY_ASSERT(learned.width == 862.0f && learned.height == 0.0f, "window_learn_min_size did not learn the width a window refused to give up");
+}
+
+ANGRY_TEST(ignoresOvershootOfWindowRoundingToItsSteps) {
+    CGSize learned = window_learn_min_size(CGSizeZero, 822.0f, 534.5f, CGSizeMake(825.0f, 539.0f));
+    ANGRY_ASSERT(CGSizeEqualToSize(learned, CGSizeZero), "window_learn_min_size took the step rounding of a terminal for a min size");
+}
+
+ANGRY_TEST(forgetsLearnedMinSizeOnceWindowFitsInLess) {
+    CGSize learned = window_learn_min_size(CGSizeMake(862.0f, 0.0f), 700.0f, 534.0f, CGSizeMake(672.0f, 534.0f));
+    ANGRY_ASSERT(learned.width == 0.0f, "window_learn_min_size kept a min size the window no longer needs");
+}
+
+ANGRY_TEST(keepsLearnedMinSizeWhileWindowStillNeedsIt) {
+    CGSize learned = window_learn_min_size(CGSizeMake(862.0f, 0.0f), 862.0f, 534.0f, CGSizeMake(862.0f, 534.0f));
+    ANGRY_ASSERT(learned.width == 862.0f, "window_learn_min_size dropped a min size the window still fills");
+}
+
+ANGRY_TEST(followsWindowThatGrowsPastItsLearnedMinSizeInSmallSteps) {
+    CGSize learned = window_learn_min_size(CGSizeMake(839.0f, 0.0f), 839.0f, 534.0f, CGSizeMake(862.0f, 534.0f));
+    ANGRY_ASSERT(learned.width == 862.0f, "window_learn_min_size ignored a window growing past its learned min size by less than the tolerance");
+}

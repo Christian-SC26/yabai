@@ -263,6 +263,13 @@ Respect the smallest and largest size that applications allow for their windows 
 A split moves as little as needed: a window that needs more room takes it from its neighbour, and the room that a window of a limited size can not use goes to its neighbour, so no window overlaps another and no tile is left half empty. The split ratio is kept, so the layout returns to it once the window with the limit is gone. When the min sizes of two windows do not fit together, both fall short in proportion to their min sizes. The steps that some windows resize in, such as the character grid of a terminal, are not taken into account.
 .RE
 .sp
+\fBwindow_size_learning\fP [\fI<BOOL_SEL>\fP]
+.RS 4
+Together with \fBwindow_size_constraints\fP, learn the min size of windows that enforce one without reporting it, such as Mail with its sidebar shown. Disabled by default.
+.br
+A window that stays more than 24 points larger than its tile is taken to need that size, and the layout makes room for it. The learned size is kept while the window stays tiled, and forgotten when it fits in less on its own, when it stops being tiled, or when this setting is turned off. As it is learned from what the window did, a window that needs less room later (Mail after its sidebar is hidden) keeps the larger tile until then.
+.RE
+.sp
 \fBwindow_native_tabs\fP [\fI<BOOL_SEL>\fP]
 .RS 4
 Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default.

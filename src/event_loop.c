@@ -1511,6 +1511,17 @@ static EVENT_HANDLER(WINDOW_RESIZED)
                         // NOTE: with window_size_constraints, a window that left its area on its own may have new
                         // limits (a new window applying its min size, a tab bar shown), so lay the tree out again.
                         //
+                        if (g_space_manager.window_size_constraints && g_space_manager.window_size_learning &&
+                            !node->zoom && view->layout == VIEW_BSP) {
+                            CGSize learned = window_learn_min_size(window->learned_min_size, node->area.w, node->area.h, new_frame.size);
+                            if (!CGSizeEqualToSize(learned, window->learned_min_size)) {
+                                debug("%s: %s %d learned min size %.0fx%.0f (area %.0fx%.0f, frame %.0fx%.0f)\n", __FUNCTION__,
+                                      window->application->name, window->id, learned.width, learned.height,
+                                      node->area.w, node->area.h, new_frame.size.width, new_frame.size.height);
+                                window->learned_min_size = learned;
+                            }
+                        }
+
                         if (g_space_manager.window_size_constraints) window_node_update(view, node);
 
                         if (space_is_visible(view->sid)) {
@@ -2471,6 +2482,22 @@ static EVENT_HANDLER(MISSION_CONTROL_ENTER)
     });
 
     event_signal_push(SIGNAL_MISSION_CONTROL_ENTER, (void*)(uintptr_t)g_mission_control_mode);
+}
+
+static EVENT_HANDLER(WINDOW_SIZE_LEARNED)
+{
+    uint64_t sid = (uint64_t)(intptr_t) context;
+
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    if (!view || view->layout != VIEW_BSP) return;
+
+    view_update(view);
+    if (space_is_visible(view->sid)) {
+        window_node_flush(view->root);
+        view_clear_flag(view, VIEW_IS_DIRTY);
+    } else {
+        view_set_flag(view, VIEW_IS_DIRTY);
+    }
 }
 
 static EVENT_HANDLER(WINDOW_SIZE_LIMITS_CHECK)

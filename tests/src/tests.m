@@ -984,6 +984,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(identifiesSystemSpaceAccurately)                                 \
     ANGRY_ENTRY(evaluatesSpaceVisibilityForActiveSpace)                          \
     ANGRY_ENTRY(identifiesLeftChildInBinaryTreeHierarchy)                       \
+    ANGRY_ENTRY(followsWindowThatGrowsPastItsLearnedMinSizeInSmallSteps)    \
+    ANGRY_ENTRY(learnsMinSizeOfWindowThatStaysLargerThanItsArea)            \
+    ANGRY_ENTRY(ignoresOvershootOfWindowRoundingToItsSteps)                 \
+    ANGRY_ENTRY(forgetsLearnedMinSizeOnceWindowFitsInLess)                  \
+    ANGRY_ENTRY(keepsLearnedMinSizeWhileWindowStillNeedsIt)                 \
     ANGRY_ENTRY(keepsWantedSplitLengthWhenNeitherChildHasLimits)            \
     ANGRY_ENTRY(growsFirstChildToItsMinSize)                                \
     ANGRY_ENTRY(shrinksFirstChildToLeaveSecondItsMinSize)                   \
