@@ -2,12 +2,12 @@
 .\"     Title: yabai
 .\"    Author: [see the "AUTHOR(S)" section]
 .\" Generator: Asciidoctor 2.0.26
-.\"      Date: 2026-12-02
+.\"      Date: 2026-12-03
 .\"    Manual: Yabai Manual
 .\"    Source: Yabai
 .\"  Language: English
 .\"
-.TH "YABAI" "1" "2026-12-02" "Yabai" "Yabai Manual"
+.TH "YABAI" "1" "2026-12-03" "Yabai" "Yabai Manual"
 .ie \n(.g .ds Aq \(aq
 .el       .ds Aq '
 .ss \n[.ss] 0
@@ -375,14 +375,19 @@ The purpose is to provide a visual preview of the new window frame.
 .sp
 \fBstack_indicator\fP [\fI<BOOL_SEL>\fP]
 .RS 4
-Draw a thin vertical bar in the left padding next to a stack of windows: one segment per window, in stack order, white for the focused window and grey for the others, so a stack without focus is all grey. Disabled by default.
+Draw a vertical indicator in the left or right padding next to a stack of windows, one item per window in stack order, highlighting the focused window and dimming the others so a stack without focus is all dimmed. Disabled by default.
 .br
-Shown only for a stack that touches the left edge of the space, and only when \fBleft_padding\fP is at least 8. Hidden while another window is zoomed over the stack and while Mission Control is open.
+Follows the stack\(cqs side: left padding when the stack touches the left edge of the space, right padding when it touches the right edge (preferring left when it touches both, such as in a stack space). Requires at least 8 points of padding on that side in \fBbar\fP style, or 16 in \fBicons\fP style. Hidden while another window is zoomed over the stack and while Mission Control is open.
 .RE
 .sp
 \fBstack_indicator_position\fP [\fItop|middle|bottom\fP]
 .RS 4
 Where the \fBstack_indicator\fP sits along the side of the stack. Defaults to middle.
+.RE
+.sp
+\fBstack_indicator_style\fP [\fIbar|icons\fP]
+.RS 4
+How the \fBstack_indicator\fP draws each window in the stack: \fBbar\fP shows thin vertical segments (white for the focused window, grey for the others), \fBicons\fP shows each window\(cqs application icon sized to fit the padding (up to 28pt). Defaults to bar.
 .RE
 .sp
 \fBsplit_ratio\fP [\fI<FLOAT_SEL>\fP]

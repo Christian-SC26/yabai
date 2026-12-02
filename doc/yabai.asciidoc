@@ -248,11 +248,14 @@ Global Settings
     The purpose is to provide a visual preview of the new window frame.
 
 *stack_indicator* ['<BOOL_SEL>']::
-    Draw a thin vertical bar in the left padding next to a stack of windows: one segment per window, in stack order, white for the focused window and grey for the others, so a stack without focus is all grey. Disabled by default. +
-    Shown only for a stack that touches the left edge of the space, and only when *left_padding* is at least 8. Hidden while another window is zoomed over the stack and while Mission Control is open.
+    Draw a vertical indicator in the left or right padding next to a stack of windows, one item per window in stack order, highlighting the focused window and dimming the others so a stack without focus is all dimmed. Disabled by default. +
+    Follows the stack's side: left padding when the stack touches the left edge of the space, right padding when it touches the right edge (preferring left when it touches both, such as in a stack space). Requires at least 8 points of padding on that side in *bar* style, or 16 in *icons* style. Hidden while another window is zoomed over the stack and while Mission Control is open.
 
 *stack_indicator_position* ['top|middle|bottom']::
     Where the *stack_indicator* sits along the side of the stack. Defaults to middle.
+
+*stack_indicator_style* ['bar|icons']::
+    How the *stack_indicator* draws each window in the stack: *bar* shows thin vertical segments (white for the focused window, grey for the others), *icons* shows each window's application icon sized to fit the padding (up to 28pt). Defaults to bar.
 
 *split_ratio* ['<FLOAT_SEL>']::
     Specify the size distribution when a window is split.
