@@ -47,6 +47,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_INSERT_FEEDBACK_COLOR "insert_feedback_color"
 #define COMMAND_CONFIG_STACK_INDICATOR       "stack_indicator"
 #define COMMAND_CONFIG_STACK_INDICATOR_POS   "stack_indicator_position"
+#define COMMAND_CONFIG_STACK_INDICATOR_STYLE "stack_indicator_style"
 #define COMMAND_CONFIG_TOP_PADDING           "top_padding"
 #define COMMAND_CONFIG_BOTTOM_PADDING        "bottom_padding"
 #define COMMAND_CONFIG_LEFT_PADDING          "left_padding"
@@ -1519,6 +1520,19 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 space_manager_update_stack_indicators(&g_space_manager);
             } else if (token_equals(value, "bottom")) {
                 g_window_manager.stack_indicator_position = STACK_INDICATOR_BOTTOM;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_STACK_INDICATOR_STYLE)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", stack_indicator_style_str[g_window_manager.stack_indicator_style]);
+            } else if (token_equals(value, "bar")) {
+                g_window_manager.stack_indicator_style = STACK_INDICATOR_STYLE_BAR;
+                space_manager_update_stack_indicators(&g_space_manager);
+            } else if (token_equals(value, "icons")) {
+                g_window_manager.stack_indicator_style = STACK_INDICATOR_STYLE_ICONS;
                 space_manager_update_stack_indicators(&g_space_manager);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);

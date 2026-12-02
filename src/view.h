@@ -241,6 +241,18 @@ static const char *stack_indicator_position_str[] =
     "bottom"
 };
 
+enum stack_indicator_style
+{
+    STACK_INDICATOR_STYLE_BAR,
+    STACK_INDICATOR_STYLE_ICONS
+};
+
+static const char *stack_indicator_style_str[] =
+{
+    "bar",
+    "icons"
+};
+
 void stack_indicator_update(struct view *view, struct window_node *node);
 void view_update_stack_indicators(struct view *view);
 void stack_indicator_destroy(struct window_node *node);

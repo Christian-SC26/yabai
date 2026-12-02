@@ -3420,6 +3420,7 @@ void window_manager_init(struct window_manager *wm)
     wm->insert_feedback_color = rgba_color_from_hex(0xffd75f5f);
     wm->stack_indicator = false;
     wm->stack_indicator_position = STACK_INDICATOR_MIDDLE;
+    wm->stack_indicator_style = STACK_INDICATOR_STYLE_BAR;
     wm->float_layer = FLOAT_LAYER_ABOVE;
     wm->float_front_wid = 0;
 

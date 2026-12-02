@@ -114,6 +114,7 @@ struct window_manager
     struct rgba_color insert_feedback_color;
     bool stack_indicator;
     int stack_indicator_position;
+    int stack_indicator_style;
     enum float_layer_mode float_layer;
     uint32_t float_front_wid;
     struct scratchpad *scratchpad_window;

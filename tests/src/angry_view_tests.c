@@ -478,3 +478,153 @@ ANGRY_TEST(hidesRightSideStackIndicatorWhenRightPaddingIsTooSmall) {
 
     ANGRY_ASSERT(!shown, "right-side BSP stack must stay hidden when right_padding is below minimum");
 }
+
+ANGRY_TEST(configuresStackIndicatorStyleBetweenBarAndIcons) {
+    int saved_style = g_window_manager.stack_indicator_style;
+    bool saved_indicator = g_window_manager.stack_indicator;
+    g_window_manager.stack_indicator = false;
+    g_window_manager.stack_indicator_style = STACK_INDICATOR_STYLE_BAR;
+
+    char set_icons[] = "config\0stack_indicator_style\0icons\0";
+    char query_style[] = "config\0stack_indicator_style\0";
+    char set_bar[] = "config\0stack_indicator_style\0bar\0";
+    char set_bad[] = "config\0stack_indicator_style\0dots\0";
+
+    char q1[64] = {0}, q2[64] = {0}, err[256] = {0}, sink[64] = {0};
+    FILE *f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_icons); fclose(f);
+    int after_icons = g_window_manager.stack_indicator_style;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query_style); fclose(f);
+
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_bar); fclose(f);
+    int after_bar = g_window_manager.stack_indicator_style;
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query_style); fclose(f);
+
+    f = fmemopen(err, sizeof(err), "w"); handle_message(f, set_bad); fclose(f);
+
+    g_window_manager.stack_indicator_style = saved_style;
+    g_window_manager.stack_indicator = saved_indicator;
+
+    ANGRY_ASSERT_ALL("stack_indicator_style config must switch between bar and icons and reject unknown values",
+                     after_icons == STACK_INDICATOR_STYLE_ICONS,
+                     strstr(q1, "icons") != NULL,
+                     after_bar == STACK_INDICATOR_STYLE_BAR,
+                     strstr(q2, "bar") != NULL,
+                     strstr(err, "unknown value") != NULL);
+}
+
+ANGRY_TEST(sizesIconsStackIndicatorFromPaddingAndCapsAtMax) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    int saved_pos = g_window_manager.stack_indicator_position;
+    int saved_style = g_window_manager.stack_indicator_style;
+    g_window_manager.stack_indicator = true;
+    g_window_manager.stack_indicator_position = STACK_INDICATOR_TOP;
+    g_window_manager.stack_indicator_style = STACK_INDICATOR_STYLE_ICONS;
+
+    struct view view;
+    struct window_node root;
+    stack_indicator_test_view_init(&view, &root, 12, 0);
+    view.layout = VIEW_STACK;
+    root.window_count = 2;
+
+    CGRect frame_small = CGRectZero, frame_24 = CGRectZero, frame_48 = CGRectZero;
+    bool shown_small = stack_indicator_frame(&view, &root, &frame_small);
+
+    view.left_padding = 24;
+    bool shown_24 = stack_indicator_frame(&view, &root, &frame_24);
+
+    view.left_padding = 48;
+    root.area.x = 48.0f;
+    bool shown_48 = stack_indicator_frame(&view, &root, &frame_48);
+
+    g_window_manager.stack_indicator = saved_indicator;
+    g_window_manager.stack_indicator_position = saved_pos;
+    g_window_manager.stack_indicator_style = saved_style;
+
+    // padding 24 -> width 22, height = 2*22 + 4 = 48
+    // padding 48 -> width capped at 28, height = 2*28 + 4 = 60, x = 48 - 24 - 14 = 10
+    ANGRY_ASSERT_ALL("icons stack indicator must require min padding 16, size to padding - 2, and cap at 28",
+                     !shown_small,
+                     shown_24,
+                     frame_24.size.width == 22.0f,
+                     frame_24.size.height == 48.0f,
+                     shown_48,
+                     frame_48.size.width == STACK_INDICATOR_ICON_MAX_SIZE,
+                     frame_48.size.height == 60.0f,
+                     frame_48.origin.x == 10.0f);
+}
+
+ANGRY_TEST(placesIconsStackIndicatorInRightPaddingForRightSideStack) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    int saved_pos = g_window_manager.stack_indicator_position;
+    int saved_style = g_window_manager.stack_indicator_style;
+    g_window_manager.stack_indicator = true;
+    g_window_manager.stack_indicator_position = STACK_INDICATOR_MIDDLE;
+    g_window_manager.stack_indicator_style = STACK_INDICATOR_STYLE_ICONS;
+
+    struct view view;
+    struct window_node root, left = {0}, right = {0};
+    stack_indicator_test_view_init(&view, &root, 24, 24);
+    root.split = SPLIT_Y;
+    root.left = &left;
+    root.right = &right;
+    left.parent = &root;
+    right.parent = &root;
+    left.area = (struct area) { .x = 24.0f, .y = 40.0f, .w = 472.0f, .h = 600.0f };
+    right.area = (struct area) { .x = 504.0f, .y = 40.0f, .w = 472.0f, .h = 600.0f };
+    right.window_count = 3;
+
+    CGRect frame = CGRectZero;
+    bool shown = stack_indicator_frame(&view, &right, &frame);
+
+    g_window_manager.stack_indicator = saved_indicator;
+    g_window_manager.stack_indicator_position = saved_pos;
+    g_window_manager.stack_indicator_style = saved_style;
+
+    // root right edge = 976; right_padding = 24 -> w = 22, x = 976 + 12 - 11 = 977; h = 3*22 + 2*4 = 74
+    ANGRY_ASSERT_ALL("right-side icons stack indicator must sit centered in right_padding",
+                     shown,
+                     frame.origin.x == 977.0f,
+                     frame.size.width == 22.0f,
+                     frame.size.height == 74.0f);
+}
+
+ANGRY_TEST(drawsStackIndicatorIconsForFocusedAndUnfocusedWindows) {
+    uint8_t src_px[16] = {
+        255, 0, 0, 255,  255, 0, 0, 255,
+        255, 0, 0, 255,  255, 0, 0, 255
+    };
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef icon_ctx = CGBitmapContextCreate(src_px, 2, 2, 8, 8, cs, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+    CGImageRef fake_icon = CGBitmapContextCreateImage(icon_ctx);
+    CGContextRelease(icon_ctx);
+
+    struct application app = { .pid = -1, .icon = fake_icon, .icon_loaded = true };
+    struct window w1 = { .id = 91001, .application = &app };
+    struct window w2 = { .id = 91002, .application = NULL };
+    window_manager_add_window(&g_window_manager, &w1);
+    window_manager_add_window(&g_window_manager, &w2);
+
+    struct window_node node = { .window_count = 2, .window_list = { w1.id, w2.id }, .window_order = { w1.id, w2.id } };
+
+    int w = 22, h = 48;
+    uint8_t *buf = calloc((size_t)(w * h * 4), 1);
+    CGContextRef ctx = CGBitmapContextCreate(buf, w, h, 8, w * 4, cs, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+    stack_indicator_draw_icons(ctx, &node, CGRectMake(0, 0, w, h), w1.id);
+    CGContextRelease(ctx);
+
+    // Top slot (w1, focused, red icon) is at top of bitmap (row ~11); bottom slot (w2, unfocused fallback) is near bottom (row ~37).
+    uint8_t *top_center = buf + (11 * w + 11) * 4;
+    uint8_t *bot_center = buf + (37 * w + 11) * 4;
+    bool top_is_red = top_center[0] > 200 && top_center[3] > 200;
+    bool bot_is_grey = bot_center[3] > 100 && bot_center[0] == bot_center[1];
+
+    window_manager_remove_window(&g_window_manager, w1.id);
+    window_manager_remove_window(&g_window_manager, w2.id);
+    free(buf);
+    CGImageRelease(fake_icon);
+    CGColorSpaceRelease(cs);
+
+    ANGRY_ASSERT_ALL("stack_indicator_draw_icons must draw the app icon for the focused slot and fallback marker when icon is missing",
+                     top_is_red,
+                     bot_is_grey);
+}

@@ -540,6 +540,11 @@ static inline bool window_node_is_right_child(struct window_node *node)
 #define STACK_INDICATOR_GAP 4.0f
 #define STACK_INDICATOR_MIN_PADDING 8
 
+#define STACK_INDICATOR_ICON_MIN_PADDING 16
+#define STACK_INDICATOR_ICON_MAX_SIZE 28.0f
+#define STACK_INDICATOR_ICON_MARGIN 2.0f
+#define STACK_INDICATOR_ICON_GAP 4.0f
+
 static bool window_node_touches_left(struct window_node *node)
 {
     for (struct window_node *p = node; p->parent; p = p->parent) {
@@ -603,11 +608,21 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     if (area.h <= 0) return false;
     if (window_node_is_covered_by_zoom(view, node)) return false;
 
-    bool on_left  = window_node_touches_left(target)  && view->left_padding  >= STACK_INDICATOR_MIN_PADDING;
-    bool on_right = window_node_touches_right(target) && view->right_padding >= STACK_INDICATOR_MIN_PADDING;
+    bool icons = g_window_manager.stack_indicator_style == STACK_INDICATOR_STYLE_ICONS;
+    int min_padding = icons ? STACK_INDICATOR_ICON_MIN_PADDING : STACK_INDICATOR_MIN_PADDING;
+
+    bool on_left  = window_node_touches_left(target)  && view->left_padding  >= min_padding;
+    bool on_right = window_node_touches_right(target) && view->right_padding >= min_padding;
     if (!on_left && !on_right) return false;
 
-    float h = node->window_count * STACK_INDICATOR_SEGMENT + (node->window_count - 1) * STACK_INDICATOR_GAP;
+    int padding = on_left ? view->left_padding : view->right_padding;
+    float w = icons
+            ? floorf(fminf((float) padding - STACK_INDICATOR_ICON_MARGIN, STACK_INDICATOR_ICON_MAX_SIZE))
+            : STACK_INDICATOR_WIDTH;
+    float item_h = icons ? w : STACK_INDICATOR_SEGMENT;
+    float gap = icons ? STACK_INDICATOR_ICON_GAP : STACK_INDICATOR_GAP;
+
+    float h = node->window_count * item_h + (node->window_count - 1) * gap;
     if (h > area.h) h = area.h;
 
     float y = area.y;
@@ -623,9 +638,9 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     //
 
     float x = on_left
-            ? view->root->area.x - 0.5f * view->left_padding - 0.5f * STACK_INDICATOR_WIDTH
-            : view->root->area.x + view->root->area.w + 0.5f * view->right_padding - 0.5f * STACK_INDICATOR_WIDTH;
-    *frame = (CGRect) {{ roundf(x), roundf(y) }, { STACK_INDICATOR_WIDTH, floorf(h) }};
+            ? view->root->area.x - 0.5f * view->left_padding - 0.5f * w
+            : view->root->area.x + view->root->area.w + 0.5f * view->right_padding - 0.5f * w;
+    *frame = (CGRect) {{ roundf(x), roundf(y) }, { w, floorf(h) }};
     return true;
 }
 
@@ -639,14 +654,86 @@ void stack_indicator_destroy(struct window_node *node)
     memset(&node->stack_indicator, 0, sizeof(struct feedback_window));
 }
 
-static void stack_indicator_fill_segment(CGContextRef context, CGRect rect, CGFloat r, CGFloat g, CGFloat b, CGFloat a)
+static void stack_indicator_fill_rounded(CGContextRef context, CGRect rect, CGFloat radius, CGFloat r, CGFloat g, CGFloat b, CGFloat a)
 {
-    CGFloat radius = 0.5f * rect.size.width;
     CGPathRef path = CGPathCreateWithRoundedRect(rect, cgrect_clamp_x_radius(rect, radius), cgrect_clamp_y_radius(rect, radius), NULL);
     CGContextSetRGBFillColor(context, r, g, b, a);
     CGContextAddPath(context, path);
     CGContextFillPath(context);
     CGPathRelease(path);
+}
+
+static void stack_indicator_draw_bar(CGContextRef context, struct window_node *node, CGRect bounds, uint32_t focused)
+{
+    int count = node->window_count;
+    CGFloat segment = (bounds.size.height - STACK_INDICATOR_GAP * (count - 1)) / count;
+
+    for (int i = 0; i < count; ++i) {
+        //
+        // NOTE: The context has its origin at the bottom-left, so the first window
+        // in the stack is drawn at the top.
+        //
+
+        //
+        // NOTE: The focused window gets a wider, opaque white segment with a faint
+        // dark edge, so it stands out on light wallpapers too. The others are
+        // narrower, dimmer grey.
+        //
+
+        bool is_focused = node->window_list[i] == focused;
+        CGFloat width = is_focused ? STACK_INDICATOR_WIDTH : STACK_INDICATOR_INACTIVE_WIDTH;
+        CGRect rect = {{ 0.5f * (STACK_INDICATOR_WIDTH - width), bounds.size.height - (i + 1) * segment - i * STACK_INDICATOR_GAP }, { width, segment }};
+
+        if (is_focused) {
+            stack_indicator_fill_rounded(context, rect, 0.5f * rect.size.width, 0.0f, 0.0f, 0.0f, 0.35f);
+            CGRect inner = CGRectInset(rect, 1.0f, 1.0f);
+            stack_indicator_fill_rounded(context, inner, 0.5f * inner.size.width, 1.0f, 1.0f, 1.0f, 1.0f);
+        } else {
+            stack_indicator_fill_rounded(context, rect, 0.5f * rect.size.width, 0.45f, 0.45f, 0.45f, 0.65f);
+        }
+    }
+}
+
+static void stack_indicator_draw_icons(CGContextRef context, struct window_node *node, CGRect bounds, uint32_t focused)
+{
+    int count = node->window_count;
+    CGFloat slot = (bounds.size.height - STACK_INDICATOR_ICON_GAP * (count - 1)) / count;
+    CGFloat size = fminf(bounds.size.width, slot);
+    if (size <= 0.0f) return;
+
+    for (int i = 0; i < count; ++i) {
+        bool is_focused = node->window_list[i] == focused;
+        CGFloat slot_y = bounds.size.height - (i + 1) * slot - i * STACK_INDICATOR_ICON_GAP;
+        CGRect box = {{ 0.5f * (bounds.size.width - size), slot_y + 0.5f * (slot - size) }, { size, size }};
+
+        if (is_focused) {
+            CGFloat radius = 0.25f * size;
+            stack_indicator_fill_rounded(context, box, radius, 0.0f, 0.0f, 0.0f, 0.30f);
+            CGRect inner = CGRectInset(box, 1.0f, 1.0f);
+            if (inner.size.width > 0.0f && inner.size.height > 0.0f) {
+                stack_indicator_fill_rounded(context, inner, 0.25f * inner.size.width, 1.0f, 1.0f, 1.0f, 0.28f);
+            }
+        }
+
+        CGFloat inset = is_focused ? fmaxf(1.5f, floorf(size * 0.10f)) : fmaxf(2.5f, floorf(size * 0.14f));
+        CGRect icon_rect = CGRectInset(box, inset, inset);
+        if (icon_rect.size.width < 4.0f || icon_rect.size.height < 4.0f) icon_rect = box;
+
+        struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+        CGImageRef icon = window ? application_icon(window->application) : NULL;
+
+        if (icon) {
+            CGContextSaveGState(context);
+            CGContextSetAlpha(context, is_focused ? 1.0f : 0.50f);
+            CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+            CGContextDrawImage(context, icon_rect, icon);
+            CGContextRestoreGState(context);
+        } else if (is_focused) {
+            stack_indicator_fill_rounded(context, icon_rect, 0.25f * icon_rect.size.width, 1.0f, 1.0f, 1.0f, 1.0f);
+        } else {
+            stack_indicator_fill_rounded(context, icon_rect, 0.25f * icon_rect.size.width, 0.45f, 0.45f, 0.45f, 0.65f);
+        }
+    }
 }
 
 void stack_indicator_update(struct view *view, struct window_node *node)
@@ -697,7 +784,7 @@ void stack_indicator_update(struct view *view, struct window_node *node)
     }
 
     //
-    // NOTE: Only the focused window is white. A stack without focus is all grey.
+    // NOTE: Only the focused window is highlighted. A stack without focus is all dimmed.
     //
 
     uint32_t focused = 0;
@@ -706,35 +793,15 @@ void stack_indicator_update(struct view *view, struct window_node *node)
     }
 
     CGRect bounds = {{ 0, 0 }, frame.size};
-    int count = node->window_count;
-    CGFloat segment = (frame.size.height - STACK_INDICATOR_GAP * (count - 1)) / count;
 
     SLSDisableUpdate(g_connection);
     SLSSetWindowShape(g_connection, node->stack_indicator.id, 0.0f, 0.0f, frame_region);
     CGContextClearRect(node->stack_indicator.context, bounds);
 
-    for (int i = 0; i < count; ++i) {
-        //
-        // NOTE: The context has its origin at the bottom-left, so the first window
-        // in the stack is drawn at the top.
-        //
-
-        //
-        // NOTE: The focused window gets a wider, opaque white segment with a faint
-        // dark edge, so it stands out on light wallpapers too. The others are
-        // narrower, dimmer grey.
-        //
-
-        bool is_focused = node->window_list[i] == focused;
-        CGFloat width = is_focused ? STACK_INDICATOR_WIDTH : STACK_INDICATOR_INACTIVE_WIDTH;
-        CGRect rect = {{ 0.5f * (STACK_INDICATOR_WIDTH - width), frame.size.height - (i + 1) * segment - i * STACK_INDICATOR_GAP }, { width, segment }};
-
-        if (is_focused) {
-            stack_indicator_fill_segment(node->stack_indicator.context, rect, 0.0f, 0.0f, 0.0f, 0.35f);
-            stack_indicator_fill_segment(node->stack_indicator.context, CGRectInset(rect, 1.0f, 1.0f), 1.0f, 1.0f, 1.0f, 1.0f);
-        } else {
-            stack_indicator_fill_segment(node->stack_indicator.context, rect, 0.45f, 0.45f, 0.45f, 0.65f);
-        }
+    if (g_window_manager.stack_indicator_style == STACK_INDICATOR_STYLE_ICONS) {
+        stack_indicator_draw_icons(node->stack_indicator.context, node, bounds, focused);
+    } else {
+        stack_indicator_draw_bar(node->stack_indicator.context, node, bounds, focused);
     }
 
     CGContextFlush(node->stack_indicator.context);

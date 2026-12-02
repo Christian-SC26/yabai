@@ -1343,7 +1343,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(hidesStackIndicatorForMiddleColumnBspStack)                     \
     ANGRY_ENTRY(hidesRightSideStackIndicatorWhenRightPaddingIsTooSmall)         \
     ANGRY_ENTRY(returnsNullIconForNullOrInvalidApplicationPid)                  \
-    ANGRY_ENTRY(loadsAndCachesApplicationIconForRunningGuiProcess)
+    ANGRY_ENTRY(loadsAndCachesApplicationIconForRunningGuiProcess)              \
+    ANGRY_ENTRY(configuresStackIndicatorStyleBetweenBarAndIcons)                \
+    ANGRY_ENTRY(sizesIconsStackIndicatorFromPaddingAndCapsAtMax)                \
+    ANGRY_ENTRY(placesIconsStackIndicatorInRightPaddingForRightSideStack)       \
+    ANGRY_ENTRY(drawsStackIndicatorIconsForFocusedAndUnfocusedWindows)
 
 static struct test {
     char *name;
