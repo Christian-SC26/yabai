@@ -135,6 +135,9 @@
 # alt - d : yabai -m window --toggle zoom-parent
 # alt - f : yabai -m window --toggle zoom-fullscreen
 
+# toggle real fullscreen (whole display, menu bar and notch included, no new space)
+# shift + alt - f : yabai -m window --toggle real-fullscreen
+
 # toggle window split type
 # alt - e : yabai -m window --toggle split
 

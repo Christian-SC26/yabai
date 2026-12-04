@@ -11,8 +11,52 @@ yabai is a tiling window manager for macOS. It arranges windows with binary spac
 
 **Status:** maintained, with 16 releases between September 22 and October 30, 2026. Commands and config format match upstream. I test fixes on macOS 27.2.
 
+## Real fullscreen
+
+New in this fork: fullscreen without a new space. `yabai -m window --toggle real-fullscreen` stretches a window across the whole display, menu bar and camera-notch row included, on the space it is on. While the window has focus, its app hides the menu bar and Dock, or shows them when the mouse reaches the edge. The title bar can go too. A tiled window leaves its tile to the other windows and takes it back when it leaves real fullscreen.
+
+yabai loads a small library into the app for this, so it needs the [scripting addition](#scripting-addition-optional) and one more sudoers row:
+
+```sh
+sudo yabai --load-sa                             # installs the library next to the scripting addition
+sudo visudo -f /private/etc/sudoers.d/yabai-rfs  # add the row below
+```
+
+```
+<user> ALL=(root) NOPASSWD: /opt/homebrew/bin/yabai --load-rfs *
+```
+
+Toggle the focused window, from a key binding for example:
+
+```sh
+yabai -m window --toggle real-fullscreen
+```
+
+Set the defaults, and pick apps and options with rules in `yabairc`:
+
+```sh
+yabai -m config real_fullscreen_menubar  hide   # hide | hover | show
+yabai -m config real_fullscreen_dock     hide   # hide | hover | show
+yabai -m config real_fullscreen_titlebar on     # off removes the title bar and toolbar
+
+# load it as the app starts, so its green button and ctrl+cmd+f use real fullscreen
+yabai -m rule --add app="^Telegram$" real-fullscreen=on titlebar=off menubar=hover
+yabai -m rule --add app="^Notes$"    real-fullscreen=on menubar=show dock=show
+yabai -m rule --add app="^Finder$"   real-fullscreen=off   # keep it out of this app
+```
+
+What to expect:
+
+- Apps in the App Sandbox work, such as TextEdit, Notes and Telegram.
+- Apps whose code signature uses library-validation refuse the library, such as Safari and Chromium-based browsers. `--toggle` names the reason. Adding `amfi_get_out_of_my_way=1` to the boot-args lets them load it. Apps running under Rosetta are not supported.
+- Once the library is loaded, the green button and ctrl+cmd+f of that app use real fullscreen instead of a fullscreen space until the app quits.
+- If loading fails for an app that a rule matched, yabai does not try again until the app restarts. `--toggle` always tries again and shows the error.
+
+Real fullscreen is a port of [RealFullScreen](https://github.com/Christian-SC26/RealFullScreen). Options and rule keys: `man yabai`.
+
 ## What's different from upstream
 
+- **Real fullscreen.** A window fills the whole display without a new space, with the menu bar, Dock and title bar hidden. Pick apps and options with rules. See [Real fullscreen](#real-fullscreen).
 - **Scripting addition on macOS 27.0–27.2.** `sudo yabai --load-sa` works on macOS 27. On 27.2, where Apple removed the Dock function for moving spaces, `space --move`, `--swap` and `--display` move spaces through the WindowServer instead.
 - **Space switching with SIP enabled.** `yabai -m space --focus` works without the scripting addition on macOS 27. Jumps across several spaces land on the right space (7.1.37). The swipe direction follows your natural scrolling setting, or set it with `space_gesture_natural_scrolling`.
 - **Focus fixes.** Activating an app switches to its space, even after `space --focus`. Focusing an empty space stays there. Focus and the menu bar stay in sync after Mission Control.

@@ -6,8 +6,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 ### Added
-- **RealFullScreen windows are left alone**: a managed window that RealFullScreen (`rfs`) stretches across its whole display, menu bar and notch included, is no longer flushed back into its tile, which `rfs` undid at once. yabai stops managing it while it fills the display and tiles it again when it leaves.
-- **Real fullscreen is built into yabai**: RealFullScreen is ported to a payload that `sudo yabai --load-sa` installs next to the scripting-addition, and the daemon loads it into an app with `sudo yabai --load-rfs <pid>` (add a sudoers entry for it). `window --toggle real-fullscreen` loads it when needed and toggles that window. Rules choose the apps and their options: `rule --add app="^Telegram$" real-fullscreen=on titlebar=off menubar=hover dock=hide`, with `real_fullscreen_menubar`, `real_fullscreen_dock` and `real_fullscreen_titlebar` as the defaults. Apps whose signature uses library-validation are refused unless the boot-args contain `amfi_get_out_of_my_way=1`
+- **Real fullscreen**: `window --toggle real-fullscreen` stretches a window across the whole display, menu bar and camera-notch row included, on the space it is on, without a native fullscreen space. While it has focus, the app hides the menu bar and Dock or shows them on hover, and can drop the title bar. A tiled window leaves its tile to its neighbours and gets it back when it leaves. This is RealFullScreen ported into yabai: `sudo yabai --load-sa` installs its library next to the scripting addition, and yabai loads it into an app with `sudo yabai --load-rfs <pid>`, which needs a sudoers row like `<user> ALL=(root) NOPASSWD: /opt/homebrew/bin/yabai --load-rfs *`. Rules choose the apps and options, and three settings give the defaults:
+
+  ```sh
+  yabai -m config real_fullscreen_menubar  hide   # hide | hover | show
+  yabai -m config real_fullscreen_dock     hide   # hide | hover | show
+  yabai -m config real_fullscreen_titlebar on     # off removes the title bar and toolbar
+  yabai -m rule --add app="^Telegram$" real-fullscreen=on titlebar=off menubar=hover
+  yabai -m rule --add app="^Finder$"   real-fullscreen=off
+  ```
+
+  With `real-fullscreen=on` the library is loaded as the app starts, so its green button and ctrl+cmd+f use real fullscreen. Apps in the App Sandbox work. Apps whose code signature uses library-validation (Safari, Chromium-based browsers) are refused with the reason, unless the boot-args contain `amfi_get_out_of_my_way=1`, and so are apps under Rosetta
+- **Windows stretched across the display by RealFullScreen are left alone**: a managed window that fills its whole display without yabai putting it there (the standalone `rfs` tool does this too) is no longer flushed back into its tile, which undid the fullscreen at once. yabai stops managing it and tiles it again when it leaves
 
 ## [7.8.0] - 2026-12-04
 ### Changed
