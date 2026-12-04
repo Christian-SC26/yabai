@@ -37,6 +37,10 @@ struct rule_effects
     int ffm;
     int layer;
     int fullscreen;
+    int real_fullscreen;
+    int rfs_titlebar;
+    int8_t rfs_menubar;
+    int8_t rfs_dock;
     unsigned grid[6];
     char *scratchpad;
     uint16_t flags;

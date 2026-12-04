@@ -230,7 +230,6 @@ void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct 
 void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, struct window *window);
 void window_manager_toggle_window_windowed_fullscreen(struct window *window);
 void window_manager_toggle_window_native_fullscreen(struct window *window);
-void window_manager_toggle_window_real_fullscreen(struct window *window);
 bool window_manager_check_real_fullscreen(struct window_manager *wm, struct window *window);
 void window_manager_toggle_window_expose(struct window *window);
 void window_manager_toggle_window_pip(struct space_manager *sm, struct window *window);

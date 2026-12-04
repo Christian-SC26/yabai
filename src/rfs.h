@@ -1,0 +1,59 @@
+#ifndef RFS_H
+#define RFS_H
+
+//
+// NOTE: real fullscreen. yabai loads src/osax/rfs_payload.m into an app with `sudo yabai --load-rfs <pid>`
+// and talks to it over distributed notifications; see the payload for the commands.
+//
+
+#define RFS_CHANNEL_FMT "com.asmvik.yabai.rfs.%d"
+#define RFS_LOADED_NOTIFICATION "com.asmvik.yabai.rfs.loaded"
+
+// NOTE: zero means unset, so a rule or an app that says nothing falls back to the config.
+enum rfs_bar
+{
+    RFS_BAR_UNSET = 0,
+    RFS_BAR_HIDE  = 1,
+    RFS_BAR_HOVER = 2,
+    RFS_BAR_SHOW  = 3
+};
+
+enum rfs_state
+{
+    RFS_STATE_NONE,
+    RFS_STATE_LOADING,
+    RFS_STATE_LOADED,
+    RFS_STATE_FAILED
+};
+
+enum rfs_support
+{
+    RFS_SUPPORT_UNKNOWN,
+    RFS_SUPPORT_YES,
+    RFS_SUPPORT_NO
+};
+
+struct rfs_options
+{
+    int8_t menubar;  // enum rfs_bar
+    int8_t dock;     // enum rfs_bar
+    int8_t titlebar; // RULE_PROP_*, on shows the title bar
+};
+
+struct application;
+struct window;
+struct rule_effects;
+
+extern struct rfs_options g_rfs_defaults;
+
+int rfs_bar_from_string(char *value);
+char *rfs_bar_to_string(int bar);
+bool rfs_signing_allows_payload(uint32_t flags, bool amfi_bypass);
+char *rfs_load(struct application *application);
+char *rfs_toggle_window(struct window *window);
+void rfs_did_load(pid_t pid);
+void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects);
+void rfs_reconfigure_all(void);
+void rfs_observe(void);
+
+#endif

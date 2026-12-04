@@ -164,6 +164,10 @@ void window_manager_apply_rule_effects_to_window(struct space_manager *sm, struc
         window_set_rule_flag(window, WINDOW_RULE_FULLSCREEN);
     }
 
+    if (effects->real_fullscreen || effects->rfs_titlebar || effects->rfs_menubar || effects->rfs_dock) {
+        rfs_apply_rule_effects(window->application, effects);
+    }
+
     if (effects->scratchpad) {
         char *scratchpad = string_copy(effects->scratchpad);
         if (!window_manager_set_scratchpad_for_window(wm, window, scratchpad)) {
@@ -2959,28 +2963,6 @@ void window_manager_toggle_window_native_fullscreen(struct window *window)
     //
 
     window_manager_wait_for_native_fullscreen_transition(window);
-}
-
-void window_manager_toggle_window_real_fullscreen(struct window *window)
-{
-    TIME_FUNCTION;
-
-    //
-    // NOTE: an app injected with RealFullScreen (rfs) takes over its fullscreen button, so pressing
-    // it is all that is needed. rfs --hide-titlebar removes the button while the window is in real
-    // fullscreen; its injected library toggles the window on a distributed notification instead.
-    //
-
-    CFTypeRef button = NULL;
-    if (AXUIElementCopyAttributeValue(window->ref, kAXFullScreenButtonAttribute, &button) == kAXErrorSuccess && button) {
-        AXError error = AXUIElementPerformAction(button, kAXPressAction);
-        CFRelease(button);
-        if (error == kAXErrorSuccess) return;
-    }
-
-    CFStringRef pid = CFStringCreateWithFormat(NULL, NULL, CFSTR("%d"), window->application->pid);
-    CFNotificationCenterPostNotification(CFNotificationCenterGetDistributedCenter(), CFSTR("com.rfs.toggle"), pid, NULL, true);
-    CFRelease(pid);
 }
 
 static inline bool window_manager_frame_fills_area(CGRect frame, struct area area)

@@ -354,6 +354,18 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
 }
 
 static char g_mock_ax_action[64];
+
+static struct { char name[64]; char object[64]; } g_mock_distributed_posts[8];
+static int g_mock_distributed_post_count;
+void CFNotificationCenterPostNotification(CFNotificationCenterRef center, CFNotificationName name, const void *object, CFDictionaryRef user_info, Boolean deliver)
+{
+    int i = g_mock_distributed_post_count++ % 8;
+    CFStringGetCString(name, g_mock_distributed_posts[i].name, sizeof(g_mock_distributed_posts[i].name), kCFStringEncodingUTF8);
+    g_mock_distributed_posts[i].object[0] = '\0';
+    if (object && CFGetTypeID(object) == CFStringGetTypeID()) {
+        CFStringGetCString(object, g_mock_distributed_posts[i].object, sizeof(g_mock_distributed_posts[i].object), kCFStringEncodingUTF8);
+    }
+}
 AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 {
     if (!element || CFGetTypeID(element) != AXUIElementGetTypeID()) return kAXErrorIllegalArgument;
@@ -1310,11 +1322,18 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(restoresFrameWhenLeavingWindowedFullscreen)                     \
     ANGRY_ENTRY(requestsNativeFullscreenForWindowNotInFullscreen)               \
     ANGRY_ENTRY(focusesWindowBeforeChangingNativeFullscreen)                    \
-    ANGRY_ENTRY(pressesFullscreenButtonToToggleRealFullscreen)                  \
     ANGRY_ENTRY(letsGoOfManagedWindowStretchedAcrossDisplay)                    \
     ANGRY_ENTRY(keepsManagedWindowWhoseTileFillsDisplay)                        \
     ANGRY_ENTRY(ignoresRealFullscreenWindowWhileItFillsDisplay)                 \
     ANGRY_ENTRY(forgetsRealFullscreenWhenWindowLeavesDisplayBounds)             \
+    ANGRY_ENTRY(sendsToggleForWindowToLoadedRealFullscreenApp)              \
+    ANGRY_ENTRY(refusesRealFullscreenForAppTurnedOffByRule)                 \
+    ANGRY_ENTRY(refusesRealFullscreenForAppThatCanNotLoadIt)                \
+    ANGRY_ENTRY(configuresAppAndSendsPendingToggleOnceLoaded)               \
+    ANGRY_ENTRY(keepsLibraryValidatedAppsFromRealFullscreen)                \
+    ANGRY_ENTRY(parsesRealFullscreenRuleOptions)                            \
+    ANGRY_ENTRY(rejectsUnknownMenubarModeInRule)                            \
+    ANGRY_ENTRY(setsRealFullscreenMenubarDefaultFromConfig)                 \
     ANGRY_ENTRY(bringsWindowToFrontBeforeExpose)                                \
     ANGRY_ENTRY(asksDockToExposeWindowsOfFrontApplication)                      \
     ANGRY_ENTRY(asksScriptingAdditionToScaleWindowForPictureInPicture)          \
@@ -1440,6 +1459,7 @@ static void tests_reset_shared_state(void)
     g_mock_ax_bool_attribute[0] = '\0';
     g_mock_ax_bool_value = false;
     g_mock_ax_action[0] = '\0';
+    g_mock_distributed_post_count = 0;
     g_mock_ax_read = false;
     g_mock_ax_frame = CGRectZero;
     g_mock_ax_fullscreen_button = false;

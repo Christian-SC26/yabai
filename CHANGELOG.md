@@ -6,7 +6,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 ### Added
-- **RealFullScreen windows are left alone**: a managed window that RealFullScreen (`rfs`) stretches across its whole display, menu bar and notch included, is no longer flushed back into its tile, which `rfs` undid at once. yabai stops managing it while it fills the display and tiles it again when it leaves. New *window --toggle* option `real-fullscreen` presses the fullscreen button of the window, or asks the injected `rfs` library to toggle when `--hide-titlebar` removed the button
+- **RealFullScreen windows are left alone**: a managed window that RealFullScreen (`rfs`) stretches across its whole display, menu bar and notch included, is no longer flushed back into its tile, which `rfs` undid at once. yabai stops managing it while it fills the display and tiles it again when it leaves.
+- **Real fullscreen is built into yabai**: RealFullScreen is ported to a payload that `sudo yabai --load-sa` installs next to the scripting-addition, and the daemon loads it into an app with `sudo yabai --load-rfs <pid>` (add a sudoers entry for it). `window --toggle real-fullscreen` loads it when needed and toggles that window. Rules choose the apps and their options: `rule --add app="^Telegram$" real-fullscreen=on titlebar=off menubar=hover dock=hide`, with `real_fullscreen_menubar`, `real_fullscreen_dock` and `real_fullscreen_titlebar` as the defaults. Apps whose signature uses library-validation are refused unless the boot-args contain `amfi_get_out_of_my_way=1`
 
 ## [7.8.0] - 2026-12-04
 ### Changed

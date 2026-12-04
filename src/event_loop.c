@@ -2877,6 +2877,11 @@ static EVENT_HANDLER(DOCK_DID_CHANGE_PREF)
     event_signal_push(SIGNAL_DOCK_DID_CHANGE_PREF, NULL);
 }
 
+static EVENT_HANDLER(RFS_LOADED)
+{
+    rfs_did_load((pid_t)(intptr_t) context);
+}
+
 static EVENT_HANDLER(SYSTEM_WOKE)
 {
     debug("%s:\n", __FUNCTION__);

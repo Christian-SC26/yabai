@@ -907,17 +907,6 @@ ANGRY_TEST(focusesWindowBeforeChangingNativeFullscreen)
     ANGRY_ASSERT(g_mock_front_process_wid == framed.window.id, "expected the window to be brought to the front first");
 }
 
-ANGRY_TEST(pressesFullscreenButtonToToggleRealFullscreen)
-{
-    struct angry_framed_window framed;
-    angry_framed_window_begin(&framed);
-    g_mock_ax_read = true;
-    g_mock_ax_fullscreen_button = true;
-    window_manager_toggle_window_real_fullscreen(&framed.window);
-    angry_framed_window_end(&framed);
-    ANGRY_ASSERT(strcmp(g_mock_ax_action, "AXPress") == 0, "expected the fullscreen button of the window to be pressed");
-}
-
 ANGRY_TEST(letsGoOfManagedWindowStretchedAcrossDisplay)
 {
     struct angry_managed_pair pair;
@@ -1374,4 +1363,114 @@ ANGRY_TEST(findsSummonWindowAcrossSameNameProcesses)
     ANGRY_ASSERT_ALL("expected summon lookup to skip a windowless process sharing the same app name",
                      found == &win,
                      matched == &windowed_app);
+}
+
+//
+// NOTE: real fullscreen tests read the distributed notifications yabai posts to the payload.
+//
+static bool angry_rfs_posted(const char *name, const char *object)
+{
+    for (int i = 0; i < g_mock_distributed_post_count && i < 8; ++i) {
+        if (strcmp(g_mock_distributed_posts[i].name, name) == 0 && strcmp(g_mock_distributed_posts[i].object, object) == 0) return true;
+    }
+    return false;
+}
+
+ANGRY_TEST(sendsToggleForWindowToLoadedRealFullscreenApp)
+{
+    struct application app = { .pid = 4410, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 94010, .application = &app };
+    char *error = rfs_toggle_window(&win);
+    ANGRY_ASSERT_ALL("expected the app to be asked to toggle that window",
+                     error == NULL,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4410", "toggle 94010"));
+}
+
+ANGRY_TEST(refusesRealFullscreenForAppTurnedOffByRule)
+{
+    struct application app = { .pid = 4411, .name = "rfs_app", .rfs_rule = RULE_PROP_OFF };
+    struct window win = { .id = 94011, .application = &app };
+    char *error = rfs_toggle_window(&win);
+    ANGRY_ASSERT_ALL("expected a rule that turns real fullscreen off to be reported and nothing sent",
+                     error != NULL,
+                     g_mock_distributed_post_count == 0);
+}
+
+ANGRY_TEST(refusesRealFullscreenForAppThatCanNotLoadIt)
+{
+    struct application app = { .pid = 4412, .name = "rfs_app", .rfs_support = RFS_SUPPORT_NO, .rfs_reason = "library-validation" };
+    struct window win = { .id = 94012, .application = &app };
+    char *error = rfs_toggle_window(&win);
+    ANGRY_ASSERT_ALL("expected the reason the app can not load real fullscreen",
+                     error && strcmp(error, "library-validation") == 0,
+                     app.rfs_state == RFS_STATE_NONE);
+}
+
+ANGRY_TEST(configuresAppAndSendsPendingToggleOnceLoaded)
+{
+    struct application app = { .pid = 4413, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING, .rfs_pending_wid = 94013,
+                               .rfs_options = { .menubar = RFS_BAR_HOVER, .titlebar = RULE_PROP_OFF } };
+    window_manager_add_application(&g_window_manager, &app);
+    rfs_did_load(app.pid);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected the app to get its options (hover menu bar, default dock, no title bar) and the waiting toggle",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4413", "configure 1 0 1"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4413", "toggle 94013"),
+                     app.rfs_pending_wid == 0);
+}
+
+ANGRY_TEST(keepsLibraryValidatedAppsFromRealFullscreen)
+{
+    ANGRY_ASSERT_ALL("expected library-validation and restrict to refuse the payload unless AMFI is out of the way",
+                     !rfs_signing_allows_payload(kSecCodeSignatureLibraryValidation, false),
+                     !rfs_signing_allows_payload(kSecCodeSignatureRestrict | kSecCodeSignatureRuntime, false),
+                     rfs_signing_allows_payload(kSecCodeSignatureLibraryValidation, true),
+                     rfs_signing_allows_payload(kSecCodeSignatureRuntime, false));
+}
+
+ANGRY_TEST(parsesRealFullscreenRuleOptions)
+{
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "app=^rfs$\0real-fullscreen=on\0titlebar=off\0menubar=hover\0dock=show\0\0";
+    char *message = msg;
+    struct rule rule = {0};
+    bool parsed = parse_rule(f, &message, &rule, get_token(&message));
+    fclose(f);
+    struct rule_effects effects = rule.effects;
+    rule_destroy(&rule);
+    ANGRY_ASSERT_ALL("expected the rule to carry real fullscreen and its options",
+                     parsed,
+                     effects.real_fullscreen == RULE_PROP_ON,
+                     effects.rfs_titlebar == RULE_PROP_OFF,
+                     effects.rfs_menubar == RFS_BAR_HOVER,
+                     effects.rfs_dock == RFS_BAR_SHOW);
+}
+
+ANGRY_TEST(rejectsUnknownMenubarModeInRule)
+{
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "app=^rfs$\0menubar=sometimes\0\0";
+    char *message = msg;
+    struct rule rule = {0};
+    bool parsed = parse_rule(f, &message, &rule, get_token(&message));
+    fclose(f);
+    rule_destroy(&rule);
+    ANGRY_ASSERT(!parsed && strstr(buf, "invalid value 'sometimes'"), "expected an unknown menu bar mode to be refused");
+}
+
+ANGRY_TEST(setsRealFullscreenMenubarDefaultFromConfig)
+{
+    struct rfs_options saved = g_rfs_defaults;
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "real_fullscreen_menubar\0hover\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    int8_t menubar = g_rfs_defaults.menubar;
+    g_rfs_defaults = saved;
+    ANGRY_ASSERT(menubar == RFS_BAR_HOVER, "expected the config to set the menu bar mode for real fullscreen");
 }

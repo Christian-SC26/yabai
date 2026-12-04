@@ -33,6 +33,10 @@ void rule_serialize(FILE *rsp, struct rule *rule, int index)
             "\t\"focus_follows_mouse\":%s,\n"
             "\t\"sub-layer\":\"%s\",\n"
             "\t\"native-fullscreen\":%s,\n"
+            "\t\"real-fullscreen\":%s,\n"
+            "\t\"titlebar\":%s,\n"
+            "\t\"menubar\":\"%s\",\n"
+            "\t\"dock\":\"%s\",\n"
             "\t\"grid\":\"%d:%d:%d:%d:%d:%d\",\n"
             "\t\"scratchpad\":\"%s\",\n"
             "\t\"one-shot\":%s,\n"
@@ -54,6 +58,10 @@ void rule_serialize(FILE *rsp, struct rule *rule, int index)
             json_optional_bool(rule->effects.ffm),
             rule_effects_check_flag(&rule->effects, RULE_LAYER) ? layer_str[rule->effects.layer] : "",
             json_optional_bool(rule->effects.fullscreen),
+            json_optional_bool(rule->effects.real_fullscreen),
+            json_optional_bool(rule->effects.rfs_titlebar),
+            rfs_bar_to_string(rule->effects.rfs_menubar),
+            rfs_bar_to_string(rule->effects.rfs_dock),
             rule->effects.grid[0], rule->effects.grid[1],
             rule->effects.grid[2], rule->effects.grid[3],
             rule->effects.grid[4], rule->effects.grid[5],
@@ -102,6 +110,10 @@ void rule_combine_effects(struct rule_effects *effects, struct rule_effects *res
     if (effects->mff        != RULE_PROP_UD) result->mff        = effects->mff;
     if (effects->ffm        != RULE_PROP_UD) result->ffm        = effects->ffm;
     if (effects->fullscreen != RULE_PROP_UD) result->fullscreen = effects->fullscreen;
+    if (effects->real_fullscreen != RULE_PROP_UD) result->real_fullscreen = effects->real_fullscreen;
+    if (effects->rfs_titlebar    != RULE_PROP_UD) result->rfs_titlebar    = effects->rfs_titlebar;
+    if (effects->rfs_menubar     != RFS_BAR_UNSET) result->rfs_menubar    = effects->rfs_menubar;
+    if (effects->rfs_dock        != RFS_BAR_UNSET) result->rfs_dock       = effects->rfs_dock;
 
     if (effects->grid[0] != 0 && effects->grid[1] != 0) {
         result->grid[0] = effects->grid[0];

@@ -363,6 +363,7 @@ int main(int argc, char **argv)
     window_manager_report_untracked_windows(&g_window_manager, NULL, "startup");
 
     update_window_notifications();
+    rfs_observe();
 
     if (!message_loop_begin(g_socket_file)) {
         error("yabai: could not start message loop! abort..\n");

@@ -1,6 +1,7 @@
 #include <objc/objc-runtime.h>
 #include <Carbon/Carbon.h>
 #include <Cocoa/Cocoa.h>
+#include <Security/Security.h>
 #include <CoreVideo/CoreVideo.h>
 #include <mach/mach_time.h>
 #include <mach-o/dyld.h>
@@ -69,6 +70,7 @@
 #include "message.h"
 #include "display.h"
 #include "space.h"
+#include "rfs.h"
 #include "window.h"
 #include "process_manager.h"
 #include "application.h"
@@ -98,4 +100,5 @@
 #include "window_manager.c"
 #include "mouse_handler.c"
 #include "layout_store.m"
+#include "rfs.m"
 #include "yabai.c"

@@ -85,6 +85,12 @@ struct application
     int open_menus;
     CGImageRef icon;
     bool icon_loaded;
+    int rfs_state;       // enum rfs_state
+    int rfs_support;     // enum rfs_support
+    int rfs_rule;        // RULE_PROP_* from a real-fullscreen rule
+    char *rfs_reason;    // why the payload can not be loaded, when rfs_support is RFS_SUPPORT_NO
+    struct rfs_options rfs_options;
+    uint32_t rfs_pending_wid;
 };
 
 CGImageRef application_icon(struct application *application);

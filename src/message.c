@@ -22,6 +22,9 @@ extern bool g_verbose;
 /* --------------------------------DOMAIN CONFIG-------------------------------- */
 #define COMMAND_CONFIG_DEBUG_OUTPUT          "debug_output"
 #define COMMAND_CONFIG_MFF                   "mouse_follows_focus"
+#define COMMAND_CONFIG_RFS_MENUBAR           "real_fullscreen_menubar"
+#define COMMAND_CONFIG_RFS_DOCK              "real_fullscreen_dock"
+#define COMMAND_CONFIG_RFS_TITLEBAR          "real_fullscreen_titlebar"
 #define COMMAND_CONFIG_FFM                   "focus_follows_mouse"
 #define COMMAND_CONFIG_DISPLAY_ORDER         "display_arrangement_order"
 #define COMMAND_CONFIG_WINDOW_ORIGIN         "window_origin_display"
@@ -236,6 +239,10 @@ extern bool g_verbose;
 #define ARGUMENT_RULE_KEY_FFM        "focus_follows_mouse"
 #define ARGUMENT_RULE_KEY_SUB_LAYER  "sub-layer"
 #define ARGUMENT_RULE_KEY_FULLSCR    "native-fullscreen"
+#define ARGUMENT_RULE_KEY_REAL_FULLSCR "real-fullscreen"
+#define ARGUMENT_RULE_KEY_TITLEBAR   "titlebar"
+#define ARGUMENT_RULE_KEY_MENUBAR    "menubar"
+#define ARGUMENT_RULE_KEY_DOCK       "dock"
 #define ARGUMENT_RULE_KEY_GRID       "grid"
 #define ARGUMENT_RULE_KEY_LABEL      "label"
 #define ARGUMENT_RULE_KEY_SCRATCHPAD "scratchpad"
@@ -1215,6 +1222,35 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 g_window_manager.enable_mff = false;
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 g_window_manager.enable_mff = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_RFS_MENUBAR) || token_equals(command, COMMAND_CONFIG_RFS_DOCK)) {
+            int8_t *bar = token_equals(command, COMMAND_CONFIG_RFS_MENUBAR) ? &g_rfs_defaults.menubar : &g_rfs_defaults.dock;
+            struct token value = get_token(&message);
+            int8_t parsed = RFS_BAR_UNSET;
+            for (int i = RFS_BAR_HIDE; i <= RFS_BAR_SHOW; ++i) {
+                if (token_equals(value, rfs_bar_to_string(i))) parsed = i;
+            }
+
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", rfs_bar_to_string(*bar));
+            } else if (parsed != RFS_BAR_UNSET) {
+                *bar = parsed;
+                rfs_reconfigure_all();
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_RFS_TITLEBAR)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", g_rfs_defaults.titlebar == RULE_PROP_OFF ? ARGUMENT_COMMON_VAL_OFF : ARGUMENT_COMMON_VAL_ON);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_rfs_defaults.titlebar = RULE_PROP_OFF;
+                rfs_reconfigure_all();
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_rfs_defaults.titlebar = RULE_PROP_ON;
+                rfs_reconfigure_all();
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
@@ -2676,7 +2712,8 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                 }
             } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_REAL)) {
                 if (acting_window) {
-                    window_manager_toggle_window_real_fullscreen(acting_window);
+                    char *error = rfs_toggle_window(acting_window);
+                    if (error) daemon_fail(rsp, "%s\n", error);
                 } else {
                     daemon_fail(rsp, "could not locate the window to act on!\n");
                 }
@@ -3154,6 +3191,28 @@ static bool parse_rule(FILE *rsp, char **message, struct rule *rule, struct toke
                 rule->effects.fullscreen = RULE_PROP_ON;
             } else if (string_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
                 rule->effects.fullscreen = RULE_PROP_OFF;
+            } else {
+                daemon_fail(rsp, "invalid value '%s' for key '%s'\n", value, key);
+                did_parse = false;
+            }
+        } else if (string_equals(key, ARGUMENT_RULE_KEY_REAL_FULLSCR) || string_equals(key, ARGUMENT_RULE_KEY_TITLEBAR)) {
+            if (exclusion) unsupported_exclusion = key;
+
+            int *prop = string_equals(key, ARGUMENT_RULE_KEY_TITLEBAR) ? &rule->effects.rfs_titlebar : &rule->effects.real_fullscreen;
+            if (string_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                *prop = RULE_PROP_ON;
+            } else if (string_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                *prop = RULE_PROP_OFF;
+            } else {
+                daemon_fail(rsp, "invalid value '%s' for key '%s'\n", value, key);
+                did_parse = false;
+            }
+        } else if (string_equals(key, ARGUMENT_RULE_KEY_MENUBAR) || string_equals(key, ARGUMENT_RULE_KEY_DOCK)) {
+            if (exclusion) unsupported_exclusion = key;
+
+            int8_t bar = rfs_bar_from_string(value);
+            if (bar != RFS_BAR_UNSET) {
+                *(string_equals(key, ARGUMENT_RULE_KEY_MENUBAR) ? &rule->effects.rfs_menubar : &rule->effects.rfs_dock) = bar;
             } else {
                 daemon_fail(rsp, "invalid value '%s' for key '%s'\n", value, key);
                 did_parse = false;
