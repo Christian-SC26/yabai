@@ -626,3 +626,25 @@ ANGRY_TEST(movesServiceToStableExecutableCopyOnRestart)
     ANGRY_ASSERT_ALL("expected the restart to copy yabai to a stable path and point the service at it",
                      res == 0, runs_copy, copied);
 }
+
+ANGRY_TEST(keepsIconAttributesInStableExecutableCopy)
+{
+    g_mock_home = "/tmp/yabai_mock_home";
+    char *exe = populate_executable_path();
+    unlink(exe);
+    char self[PATH_MAX];
+    unsigned int size = sizeof(self);
+    _NSGetExecutablePath(self, &size);
+    char source[PATH_MAX];
+    realpath(self, source);
+    setxattr(source, "com.yabai.test-icon", "icon", 4, 0, 0);
+    char *copy = service_sync_executable();
+    char value[8] = {0};
+    ssize_t length = getxattr(copy, "com.yabai.test-icon", value, sizeof(value), 0, 0);
+    removexattr(source, "com.yabai.test-icon", 0);
+    unlink(copy);
+    free(copy);
+    free(exe);
+    g_mock_home = NULL;
+    ANGRY_ASSERT(length == 4 && memcmp(value, "icon", 4) == 0, "expected the copy to keep the extended attributes that hold the icon");
+}

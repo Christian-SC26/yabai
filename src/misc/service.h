@@ -2,6 +2,7 @@
 #define SERVICE_H
 
 #include <copyfile.h>
+#include <sys/xattr.h>
 
 #define _PATH_LAUNCHCTL   "/bin/launchctl"
 #define _NAME_YABAI_PLIST "com.asmvik.yabai"
@@ -252,7 +253,11 @@ static char *service_sync_executable(void)
     snprintf(temp, sizeof(temp), "%s.new", target);
     ensure_directory_exists(target);
 
-    if (copyfile(source, temp, NULL, COPYFILE_DATA) != 0 || chmod(temp, 0755) != 0 || rename(temp, target) != 0) {
+    // NOTE: the extended attributes carry the yabai icon that System Settings shows next to the grant.
+    bool copied = copyfile(source, temp, NULL, COPYFILE_DATA | COPYFILE_XATTR) == 0;
+    if (copied) removexattr(temp, "com.apple.quarantine", 0);
+
+    if (!copied || chmod(temp, 0755) != 0 || rename(temp, target) != 0) {
         unlink(temp);
         warn("yabai: could not copy '%s' to '%s', the service runs it from where it is..\n", source, target);
         free(target);
