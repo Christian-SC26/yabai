@@ -1096,8 +1096,12 @@ void window_node_flush(struct window_node *node)
     if (window_list) {
         window_manager_animate_window_list(window_list, ts_buf_len(window_list));
 
+        //
+        // NOTE: an animation only moves proxies of the windows; their real frames are set before it starts,
+        // so they are read back right away with or without one.
+        //
         bool read_back = (g_space_manager.window_size_constraints && g_space_manager.window_size_learning) || g_space_manager.window_size_steps;
-        if (read_back && !g_window_manager.window_animation_duration) {
+        if (read_back) {
             window_node_learn_min_sizes(window_node_find_view(node), window_list, ts_buf_len(window_list));
         }
     }
