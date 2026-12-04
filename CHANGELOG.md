@@ -6,6 +6,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [7.8.0] - 2026-12-04
+### Changed
+- **Windows that can not be resized keep their own size**: the WindowServer reports no size limits at all for a window that is not resizable, so `window_size_constraints` tiled it like any other window. A narrow one left an empty strip in its tile, and a wide one covered its neighbour or went off screen. Its own size is now both its min and its max size, and its neighbours take the rest of the space ([#18](https://github.com/Christian-SC26/yabai/issues/18))
+
+### Fixed
+- **Windows with a learned min size can be resized by hand again**: with `window_size_learning`, a resize with the mouse, `--resize` or `--ratio rel:` moved the hidden split ratio rather than the split as shown. While a learned min size held the split away from that ratio, the resize changed nothing and the window snapped back, even when it was made larger. Resizes now start from the split as shown and forget the learned min sizes of the windows under the moved split, so a window that still refuses the smaller tile has its min size learned again ([#18](https://github.com/Christian-SC26/yabai/issues/18))
+- **Min sizes are learned again after a live mouse resize**: a resize with `mouse_modifier` forgot the learned min sizes but never read the window frames back, so a window that refused its smaller tile kept overlapping its neighbour. The space is now laid out once more when the mouse button is released ([#18](https://github.com/Christian-SC26/yabai/issues/18))
+- **Min sizes are learned with window animations on**: while `window_animation_duration` was set, frames were not read back after a layout, so a window that refused its tile after a manual resize forgot its learned min size and overlapped its neighbour for good ([#18](https://github.com/Christian-SC26/yabai/issues/18))
+- **Application icons in the stack indicator no longer stay missing**: with `stack_indicator_style icons`, an application caught while it was still launching got the grey placeholder instead of its icon until it quit. A failed icon load is no longer cached, so the icon appears on the next redraw ([#20](https://github.com/Christian-SC26/yabai/issues/20))
+
 ## [7.7.0] - 2026-12-03
 ### Added
 - **Right-side stack indicators**: `stack_indicator` now follows the stack's side in BSP layouts — stacks touching the left edge use `left_padding`, stacks touching the right edge use `right_padding`, and full-width stacks (such as in a `stack` space) prefer `left_padding` and fall back to `right_padding`. Swapping or warping a stack between sides updates the indicator immediately ([#20](https://github.com/Christian-SC26/yabai/issues/20))
@@ -1070,7 +1080,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.7.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.8.0...HEAD
+[7.8.0]: https://github.com/Christian-SC26/yabai/compare/v7.7.0...v7.8.0
 [7.7.0]: https://github.com/Christian-SC26/yabai/compare/v7.6.0...v7.7.0
 [7.6.0]: https://github.com/Christian-SC26/yabai/compare/v7.5.1...v7.6.0
 [7.5.1]: https://github.com/Christian-SC26/yabai/compare/v7.5.0...v7.5.1
