@@ -74,9 +74,12 @@ extern uint32_t SLSWindowIteratorGetWindowID(CFTypeRef iterator);
 extern uint64_t SLSWindowIteratorGetTags(CFTypeRef iterator);
 extern uint64_t SLSWindowIteratorGetAttributes(CFTypeRef iterator);
 extern int SLSWindowIteratorGetLevel(CFTypeRef iterator);
-// NOTE: writes the min and max size the application set on the window (AppKit contentMinSize/maxSize in frame
-// terms), then a third size that matched the current frame size in every window checked. The fourth pointer is
-// only written when the iterator has not been advanced, so pass a valid one anyway.
+// NOTE: writes the min and max size the application set on the window, in frame terms (contentMinSize 500x350
+// reads as 500x382 with a title bar), as 16-byte CGSizes. A window that never set them, or is not resizable,
+// reads 0x0 for both. The third size is the frame size at the time the limits were last set, not the current
+// one. Checked on macOS 27.2.1: the function is really (iterator, [index,] out1, out2, out3); once the iterator
+// has been advanced the index is left out and the outputs are the first three pointers, otherwise the first
+// pointer is taken as the index and the outputs shift by one. The fourth pointer is there for that case.
 extern void SLSWindowIteratorGetConstraints(CFTypeRef iterator, CGSize *min_size, CGSize *max_size, CGSize *third, CGSize *fourth);
 extern OSStatus _SLPSGetFrontProcess(ProcessSerialNumber *psn);
 extern CGError SLSGetWindowOwner(int cid, uint32_t wid, int *wcid);
