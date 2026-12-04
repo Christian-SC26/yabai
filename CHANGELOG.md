@@ -27,7 +27,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
   With `real-fullscreen=on` the library is loaded as the app starts, so its green button and ctrl+cmd+f use real fullscreen. Apps in the App Sandbox work. Apps whose code signature uses library-validation (Safari, Chromium-based browsers) are refused with the reason, unless the boot-args contain `amfi_get_out_of_my_way=1`, and so are apps under Rosetta
 
-  **Open for discussion**: honestly, this feature is questionable and seems to weigh the project down: it loads code into other apps, needs SIP off and a sudoers row, and goes beyond what a tiling window manager does. I am ready to talk it over in the issues and, if needed, drop it from yabai
+  **Open for discussion**: honestly, this feature is questionable and seems to weigh the project down: it loads code into other apps, needs SIP off and a sudoers row, and goes beyond what a tiling window manager does. I am ready to talk it over and, if needed, drop it from yabai ([#23](https://github.com/Christian-SC26/yabai/issues/23))
 - **Windows stretched across the display by RealFullScreen are left alone**: a managed window that fills its whole display without yabai putting it there (the standalone `rfs` tool does this too) is no longer flushed back into its tile, which undid the fullscreen at once. yabai stops managing it and tiles it again when it leaves
 
 ## [7.8.0] - 2026-12-04
