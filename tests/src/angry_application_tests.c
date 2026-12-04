@@ -208,6 +208,28 @@ ANGRY_TEST(returnsNullIconForNullOrInvalidApplicationPid) {
                      app.icon_loaded);
 }
 
+ANGRY_TEST(retriesIconLoadAfterApplicationWasNotYetRunning) {
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSArray *finders = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"];
+    pid_t finder_pid = [finders count] > 0 ? [finders[0] processIdentifier] : 0;
+    [pool drain];
+
+    // NOTE: no process can have this pid, as macOS caps pids far below it.
+    struct application app = { .pid = 0x7ffffff0 };
+    CGImageRef missing = application_icon(&app);
+    bool retried_flag = !app.icon_loaded;
+
+    app.pid = finder_pid;
+    CGImageRef loaded = application_icon(&app);
+    bool ok = ANGRY_ALL(finder_pid > 0,
+                        missing == NULL,
+                        retried_flag,
+                        loaded != NULL,
+                        app.icon_loaded);
+    if (app.icon) CGImageRelease(app.icon);
+    ANGRY_ASSERT(ok, "application_icon must not cache a failed load, so a later call can still load the icon");
+}
+
 ANGRY_TEST(loadsAndCachesApplicationIconForRunningGuiProcess) {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     NSArray *finders = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"];

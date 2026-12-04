@@ -1347,7 +1347,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(configuresStackIndicatorStyleBetweenBarAndIcons)                \
     ANGRY_ENTRY(sizesIconsStackIndicatorFromPaddingAndCapsAtMax)                \
     ANGRY_ENTRY(placesIconsStackIndicatorInRightPaddingForRightSideStack)       \
-    ANGRY_ENTRY(drawsStackIndicatorIconsForFocusedAndUnfocusedWindows)
+    ANGRY_ENTRY(drawsStackIndicatorIconsForFocusedAndUnfocusedWindows)         \
+    ANGRY_ENTRY(retriesIconLoadAfterApplicationWasNotYetRunning)
 
 static struct test {
     char *name;

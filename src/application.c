@@ -144,8 +144,17 @@ CGImageRef application_icon(struct application *application)
     if (!application) return NULL;
     if (application->icon_loaded) return application->icon;
 
-    application->icon_loaded = true;
-    if (application->pid <= 0) return NULL;
+    if (application->pid <= 0) {
+        application->icon_loaded = true;
+        return NULL;
+    }
+
+    //
+    // NOTE: An application that is still launching may not be known to
+    // NSRunningApplication yet, or may not have an icon to give. Only a loaded
+    // icon is cached, so a later redraw of the stack indicator tries again
+    // instead of showing the fallback marker for the life of the application.
+    //
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     NSRunningApplication *running = [NSRunningApplication runningApplicationWithProcessIdentifier:application->pid];
@@ -153,7 +162,10 @@ CGImageRef application_icon(struct application *application)
     if (image) {
         NSRect rect = NSMakeRect(0, 0, 64, 64);
         CGImageRef cg = [image CGImageForProposedRect:&rect context:nil hints:nil];
-        if (cg) application->icon = CGImageRetain(cg);
+        if (cg) {
+            application->icon = CGImageRetain(cg);
+            application->icon_loaded = true;
+        }
     }
     [pool drain];
 
