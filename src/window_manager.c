@@ -338,9 +338,12 @@ enum window_op_error window_manager_adjust_window_ratio(struct window_manager *w
     struct window_node *node = view_find_window_node(view, window->id);
     if (!node || !node->parent) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
 
+    bool vertical = node->parent->split == SPLIT_Y;
+    window_node_forget_learned_min_size(node->parent, vertical, !vertical);
+
     switch (type) {
     case TYPE_REL: {
-        node->parent->ratio = clampf_range(node->parent->ratio + ratio, 0.1f, 0.9f);
+        node->parent->ratio = clampf_range(window_node_shown_ratio(view, node->parent) + ratio, 0.1f, 0.9f);
     } break;
     case TYPE_ABS: {
         node->parent->ratio = clampf_range(ratio, 0.1f, 0.9f);
@@ -418,13 +421,15 @@ enum window_op_error window_manager_resize_window_relative(struct window_manager
         if (!x_fence && !y_fence)      return WINDOW_OP_ERROR_INVALID_DST_NODE;
 
         if (y_fence) {
-            float sr = y_fence->ratio + (float) dx / (float) y_fence->area.w;
+            float sr = window_node_shown_ratio(view, y_fence) + (float) dx / (float) y_fence->area.w;
             y_fence->ratio = clampf_range(sr, 0.1f, 0.9f);
+            window_node_forget_learned_min_size(y_fence, true, false);
         }
 
         if (x_fence) {
-            float sr = x_fence->ratio + (float) dy / (float) x_fence->area.h;
+            float sr = window_node_shown_ratio(view, x_fence) + (float) dy / (float) x_fence->area.h;
             x_fence->ratio = clampf_range(sr, 0.1f, 0.9f);
+            window_node_forget_learned_min_size(x_fence, false, true);
         }
 
         view_update(view);

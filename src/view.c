@@ -338,6 +338,53 @@ CGSize window_learn_min_size(CGSize learned, float area_w, float area_h, CGSize 
 }
 
 //
+// NOTE: window_size_learning. A min size is only learned from a window that stays larger than its tile, and the
+// layout never gives that window less again, so it could never show that it fits in less. A resize asked for by
+// the user is that test: forget the learned min of the windows under the split being moved, along its axis. A
+// window that still refuses the smaller tile has it learned again from the frame it keeps.
+//
+void window_node_forget_learned_min_size(struct window_node *node, bool width, bool height)
+{
+    if (!node) return;
+
+    if (window_node_is_leaf(node)) {
+        for (int i = 0; i < node->window_count; ++i) {
+            struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+            if (!window) continue;
+
+            if (width)  window->learned_min_size.width  = 0.0f;
+            if (height) window->learned_min_size.height = 0.0f;
+        }
+        return;
+    }
+
+    window_node_forget_learned_min_size(node->left,  width, height);
+    window_node_forget_learned_min_size(node->right, width, height);
+}
+
+//
+// NOTE: the ratio of a node is what the user asked for, but while a window holds the split at its min, max or
+// step size, the split is shown somewhere else. A resize must start from where the split is shown: started from
+// the ratio, any resize that stays on the far side of that limit does not move the split at all.
+//
+float window_node_shown_ratio(struct view *view, struct window_node *node)
+{
+    float ratio = window_node_get_ratio(node);
+    if (!g_space_manager.window_size_constraints && !g_space_manager.window_size_steps) return ratio;
+    if (window_node_is_leaf(node)) return ratio;
+
+    bool vertical   = window_node_get_split(view, node) == SPLIT_Y;
+    float available = (vertical ? node->area.w : node->area.h) - window_node_get_gap(view);
+    if (available <= 0.0f) return ratio;
+
+    // NOTE: an unconstrained split only differs from its ratio by rounding; keep the ratio exactly.
+    float first = vertical ? node->left->area.w : node->left->area.h;
+    if (fabsf(first - available * ratio) < 1.0f) return ratio;
+
+    return first / available;
+}
+
+//
 // NOTE: the tree fits when its root needs no more than the area of the space: every split can then give both
 // of its children their min size, as the limits of a subtree already add up those of its windows.
 //
