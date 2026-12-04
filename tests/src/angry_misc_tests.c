@@ -473,7 +473,7 @@ ANGRY_TEST(profilesExecutionTimerAndPrintsResults)
 ANGRY_TEST(populatesLaunchdServicePlist)
 {
     int len = 0;
-    char *plist = populate_plist(&len);
+    char *plist = populate_plist(&len, "/opt/homebrew/bin/yabai");
     bool ok = ANGRY_ALL(plist != NULL, len > 0, strstr(plist, "Label") != NULL);
     free(plist);
     ANGRY_ASSERT(ok, "expected populate_plist to construct valid xml plist");
@@ -491,7 +491,7 @@ ANGRY_TEST(ensuresDirectoryPathExistsBeforeWriting)
 ANGRY_TEST(installsServiceInternalToFile)
 {
     char path[] = "/tmp/yabai_test_internal.plist";
-    int res = service_install_internal(path);
+    int res = service_install_internal(path, "/opt/homebrew/bin/yabai");
     bool ok = file_exists(path);
     unlink(path);
     ANGRY_ASSERT_ALL("expected service_install_internal to write plist file",
@@ -579,4 +579,50 @@ ANGRY_TEST(stopsLaunchdServiceInMockEnvironment)
     free(p);
     g_mock_home = NULL;
     ANGRY_ASSERT(res == 0, "expected service_stop to unload and disable service");
+}
+
+ANGRY_TEST(comparesExecutableCopiesByContent)
+{
+    char a[] = "/tmp/yabai_test_equal_a", b[] = "/tmp/yabai_test_equal_b", c[] = "/tmp/yabai_test_equal_c";
+    FILE *f;
+    f = fopen(a, "w"); fputs("same bytes", f); fclose(f);
+    f = fopen(b, "w"); fputs("same bytes", f); fclose(f);
+    f = fopen(c, "w"); fputs("other byte", f); fclose(f);
+    bool same = service_files_equal(a, b);
+    bool other = service_files_equal(a, c);
+    bool missing = service_files_equal(a, "/tmp/yabai_test_equal_missing");
+    unlink(a); unlink(b); unlink(c);
+    ANGRY_ASSERT_ALL("expected only files with the same bytes to compare equal", same, !other, !missing);
+}
+
+ANGRY_TEST(readsWhichExecutableServiceFileRuns)
+{
+    char path[] = "/tmp/yabai_test_runs.plist";
+    service_install_internal(path, "/Users/x/Library/Application Support/yabai/yabai");
+    bool runs_copy = service_plist_runs(path, "/Users/x/Library/Application Support/yabai/yabai");
+    bool runs_brew = service_plist_runs(path, "/opt/homebrew/bin/yabai");
+    unlink(path);
+    ANGRY_ASSERT_ALL("expected the service file to name the executable it was written for", runs_copy, !runs_brew);
+}
+
+ANGRY_TEST(movesServiceToStableExecutableCopyOnRestart)
+{
+    g_mock_home = "/tmp/yabai_mock_home";
+    char *p = populate_plist_path();
+    char *exe = populate_executable_path();
+    ensure_directory_exists(p);
+    service_install_internal(p, "/opt/homebrew/Cellar/yabai/7.7.0/bin/yabai");
+    int res = service_restart();
+    bool runs_copy = service_plist_runs(p, exe);
+    char self[PATH_MAX];
+    unsigned int size = sizeof(self);
+    _NSGetExecutablePath(self, &size);
+    bool copied = service_files_equal(self, exe);
+    unlink(p);
+    unlink(exe);
+    free(p);
+    free(exe);
+    g_mock_home = NULL;
+    ANGRY_ASSERT_ALL("expected the restart to copy yabai to a stable path and point the service at it",
+                     res == 0, runs_copy, copied);
 }

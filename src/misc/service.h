@@ -1,11 +1,14 @@
 #ifndef SERVICE_H
 #define SERVICE_H
 
+#include <copyfile.h>
+
 #define _PATH_LAUNCHCTL   "/bin/launchctl"
 #define _NAME_YABAI_PLIST "com.asmvik.yabai"
 #define _LEGACY_NAME_YABAI_PLIST "com.koekeishiya.yabai"
 #define _PATH_YABAI_PLIST "%s/Library/LaunchAgents/"_NAME_YABAI_PLIST".plist"
 #define _PATH_LEGACY_YABAI_PLIST "%s/Library/LaunchAgents/"_LEGACY_NAME_YABAI_PLIST".plist"
+#define _PATH_YABAI_EXECUTABLE "%s/Library/Application Support/yabai/yabai"
 
 #define _YABAI_PLIST \
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" \
@@ -79,7 +82,7 @@ static int safe_exec(char *const argv[], bool suppress_output)
     }
 }
 
-static char *populate_plist_path(void)
+static char *populate_home_path(const char *format)
 {
     CFStringRef home_ref = (__bridge CFStringRef) NSHomeDirectoryForUser(NULL);
     char *home = home_ref ? cfstring_copy(home_ref) : NULL;
@@ -88,16 +91,27 @@ static char *populate_plist_path(void)
         error("yabai: unable to retrieve home directory! abort..\n");
     }
 
-    int size = strlen(_PATH_YABAI_PLIST)-2 + strlen(home) + 1;
+    int size = strlen(format)-2 + strlen(home) + 1;
     char *result = malloc(size);
     if (!result) {
-        error("yabai: could not allocate memory for plist path! abort..\n");
+        error("yabai: could not allocate memory for path! abort..\n");
     }
 
     memset(result, 0, size);
-    snprintf(result, size, _PATH_YABAI_PLIST, home);
+    snprintf(result, size, format, home);
+    free(home);
 
     return result;
+}
+
+static char *populate_plist_path(void)
+{
+    return populate_home_path(_PATH_YABAI_PLIST);
+}
+
+static char *populate_executable_path(void)
+{
+    return populate_home_path(_PATH_YABAI_EXECUTABLE);
 }
 
 static void service_cleanup_legacy(void)
@@ -144,7 +158,7 @@ static void service_cleanup_legacy(void)
 }
 
 
-static char *populate_plist(int *length)
+static char *populate_plist(int *length, char *exe_path)
 {
     char *user = getenv("USER");
     if (!user) {
@@ -154,12 +168,6 @@ static char *populate_plist(int *length)
     char *path_env = getenv("PATH");
     if (!path_env) {
         error("yabai: 'env PATH' not set! abort..\n");
-    }
-
-    char exe_path[4096];
-    unsigned int exe_path_size = sizeof(exe_path);
-    if (_NSGetExecutablePath(exe_path, &exe_path_size) < 0) {
-        error("yabai: unable to retrieve path of executable! abort..\n");
     }
 
     int size = strlen(_YABAI_PLIST)-8 + strlen(exe_path) + strlen(path_env) + (2*strlen(user)) + 1;
@@ -195,10 +203,83 @@ static inline void ensure_directory_exists(char *yabai_plist_path)
     }
 }
 
-static int service_install_internal(char *yabai_plist_path)
+static bool service_files_equal(const char *a, const char *b)
+{
+    struct stat sa, sb;
+    if (stat(a, &sa) != 0 || stat(b, &sb) != 0 || sa.st_size != sb.st_size) return false;
+
+    FILE *fa = fopen(a, "rb");
+    FILE *fb = fopen(b, "rb");
+    bool equal = fa && fb;
+
+    char ba[65536], bb[65536];
+    while (equal) {
+        size_t na = fread(ba, 1, sizeof(ba), fa);
+        size_t nb = fread(bb, 1, sizeof(bb), fb);
+        if (na != nb || memcmp(ba, bb, na) != 0) equal = false;
+        if (na == 0) break;
+    }
+
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return equal;
+}
+
+//
+// NOTE: macOS keeps the Accessibility and Screen Recording grants of a plain executable by its path
+// and its designated requirement. Homebrew puts every version under a new Cellar path, so the service
+// runs a copy at a path that stays the same; a new build signed with the same Developer ID keeps the
+// grants there. The copy is written next to it and renamed over it: a signed binary overwritten in
+// place gets the process killed by the kernel at launch.
+//
+static char *service_sync_executable(void)
+{
+    char exe_path[4096];
+    unsigned int exe_path_size = sizeof(exe_path);
+    if (_NSGetExecutablePath(exe_path, &exe_path_size) < 0) {
+        error("yabai: unable to retrieve path of executable! abort..\n");
+    }
+
+    char source[PATH_MAX];
+    if (!realpath(exe_path, source)) {
+        error("yabai: unable to resolve path of executable! abort..\n");
+    }
+
+    char *target = populate_executable_path();
+    if (string_equals(source, target) || service_files_equal(source, target)) return target;
+
+    char temp[PATH_MAX];
+    snprintf(temp, sizeof(temp), "%s.new", target);
+    ensure_directory_exists(target);
+
+    if (copyfile(source, temp, NULL, COPYFILE_DATA) != 0 || chmod(temp, 0755) != 0 || rename(temp, target) != 0) {
+        unlink(temp);
+        warn("yabai: could not copy '%s' to '%s', the service runs it from where it is..\n", source, target);
+        free(target);
+        return string_copy(source);
+    }
+
+    return target;
+}
+
+static bool service_plist_runs(char *yabai_plist_path, char *exe_path)
+{
+    FILE *handle = fopen(yabai_plist_path, "r");
+    if (!handle) return false;
+
+    char contents[16384] = {0};
+    fread(contents, 1, sizeof(contents) - 1, handle);
+    fclose(handle);
+
+    char needle[PATH_MAX + 32];
+    snprintf(needle, sizeof(needle), "<string>%s</string>", exe_path);
+    return strstr(contents, needle) != NULL;
+}
+
+static int service_install_internal(char *yabai_plist_path, char *exe_path)
 {
     int yabai_plist_length;
-    char *yabai_plist = populate_plist(&yabai_plist_length);
+    char *yabai_plist = populate_plist(&yabai_plist_length, exe_path);
     ensure_directory_exists(yabai_plist_path);
 
     FILE *handle = fopen(yabai_plist_path, "w");
@@ -220,7 +301,7 @@ static int service_install(void)
         error("yabai: service file '%s' is already installed! abort..\n", yabai_plist_path);
     }
 
-    return service_install_internal(yabai_plist_path);
+    return service_install_internal(yabai_plist_path, service_sync_executable());
 }
 
 static int service_uninstall(void)
@@ -231,20 +312,56 @@ static int service_uninstall(void)
         error("yabai: service file '%s' is not installed! abort..\n", yabai_plist_path);
     }
 
+    char *exe_path = populate_executable_path();
+    unlink(exe_path);
+    free(exe_path);
+
     return unlink(yabai_plist_path) == 0 ? 0 : 1;
+}
+
+//
+// NOTE: launchd keeps the definition it was bootstrapped with, so a service file that now runs another
+// executable is booted out and bootstrapped again. bootout can return before the job is gone, in which
+// case bootstrap fails for a moment.
+//
+static int service_reload(char *yabai_plist_path)
+{
+    char domain_target[MAXLEN];
+    snprintf(domain_target, sizeof(domain_target), "gui/%d", getuid());
+
+    const char *const args[] = { _PATH_LAUNCHCTL, "bootout", domain_target, yabai_plist_path, NULL };
+    safe_exec((char *const*)args, true);
+
+    const char *const args2[] = { _PATH_LAUNCHCTL, "bootstrap", domain_target, yabai_plist_path, NULL };
+    int result = 1;
+    for (int attempt = 0; attempt < 20 && result != 0; ++attempt) {
+        if (attempt) usleep(100000);
+        result = safe_exec((char *const*)args2, attempt < 19);
+    }
+
+    return result;
 }
 
 static int service_start(void)
 {
     service_cleanup_legacy();
     char *yabai_plist_path = populate_plist_path();
+    char *exe_path = service_sync_executable();
+    bool rewritten = false;
+
     if (!file_exists(yabai_plist_path)) {
         warn("yabai: service file '%s' is not installed! attempting installation..\n", yabai_plist_path);
 
-        int result = service_install_internal(yabai_plist_path);
+        int result = service_install_internal(yabai_plist_path, exe_path);
         if (result) {
             error("yabai: service file '%s' could not be installed! abort..\n", yabai_plist_path);
         }
+    } else if (!service_plist_runs(yabai_plist_path, exe_path)) {
+        warn("yabai: updating service file '%s' to run '%s'..\n", yabai_plist_path, exe_path);
+        if (service_install_internal(yabai_plist_path, exe_path)) {
+            error("yabai: service file '%s' could not be updated! abort..\n", yabai_plist_path);
+        }
+        rewritten = true;
     }
 
     char service_target[MAXLEN];
@@ -279,6 +396,8 @@ static int service_start(void)
 
         const char *const args2[] = { _PATH_LAUNCHCTL, "bootstrap", domain_target, yabai_plist_path, NULL };
         return safe_exec((char *const*)args2, false);
+    } else if (rewritten) {
+        return service_reload(yabai_plist_path);
     } else {
 
         //
@@ -298,6 +417,15 @@ static int service_restart(void)
     char *yabai_plist_path = populate_plist_path();
     if (!file_exists(yabai_plist_path)) {
         error("yabai: service file '%s' is not installed! abort..\n", yabai_plist_path);
+    }
+
+    char *exe_path = service_sync_executable();
+    if (!service_plist_runs(yabai_plist_path, exe_path)) {
+        warn("yabai: updating service file '%s' to run '%s'..\n", yabai_plist_path, exe_path);
+        if (service_install_internal(yabai_plist_path, exe_path)) {
+            error("yabai: service file '%s' could not be updated! abort..\n", yabai_plist_path);
+        }
+        return service_reload(yabai_plist_path);
     }
 
     char service_target[MAXLEN];

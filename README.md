@@ -77,7 +77,7 @@ brew install christian-sc26/formulae/yabai
 yabai --start-service
 ```
 
-macOS asks for Accessibility access on first launch. Grant it in System Settings → Privacy & Security → Accessibility, then run `yabai --restart-service`.
+macOS asks for Accessibility access on first launch. Grant it in System Settings → Privacy & Security → Accessibility, then run `yabai --restart-service`. The entry to allow is `~/Library/Application Support/yabai/yabai`.
 
 Use the full name `christian-sc26/formulae/yabai` in every brew command. If the upstream tap `asmvik/formulae` is also installed, `brew upgrade yabai` stops with "Formulae found in multiple taps".
 
@@ -88,7 +88,9 @@ brew upgrade christian-sc26/formulae/yabai
 yabai --restart-service
 ```
 
-Each upgrade installs the binary under a new versioned path. macOS treats it as a new program, so you have to grant Accessibility access again.
+The service runs a copy of yabai at `~/Library/Application Support/yabai/yabai`, and `yabai --start-service` or `--restart-service` refreshes that copy. macOS keeps Accessibility and Screen Recording access by path and signature, so access granted once stays after upgrades. Run `yabai --restart-service` after every upgrade so the service picks up the new version.
+
+Coming from a release before 7.9.0, grant access once more for the new path, then remove the old `yabai` entries from the Accessibility list.
 
 ### Switching from upstream yabai
 
