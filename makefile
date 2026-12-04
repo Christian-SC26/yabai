@@ -8,7 +8,7 @@ SCRIPT_PATH    = ./scripts
 ASSET_PATH     = ./assets
 SMP_PATH       = ./examples
 ARCH_PATH      = ./archive
-OSAX_SRC       = ./src/osax/payload_bin.c ./src/osax/loader_bin.c
+OSAX_SRC       = ./src/osax/payload_bin.c ./src/osax/loader_bin.c ./src/osax/rfs_payload_bin.c
 YABAI_SRC      = ./src/manifest.m $(OSAX_SRC)
 OSAX_PATH      = ./src/osax
 INFO_PLIST     = $(ASSET_PATH)/Info.plist
@@ -27,13 +27,16 @@ tsan: clean-build $(BINS)
 install: BUILD_FLAGS=-std=c11 -Wall -Wextra -DNDEBUG -O3 -fvisibility=hidden -mmacosx-version-min=11.0 -fno-objc-arc -arch x86_64 -arch arm64 -sectcreate __TEXT __info_plist $(INFO_PLIST)
 install: clean-build $(BINS) icon
 
-$(OSAX_SRC): $(OSAX_PATH)/loader.m $(OSAX_PATH)/payload.m $(OSAX_PATH)/arm64_payload.m $(OSAX_PATH)/x64_payload.m $(OSAX_PATH)/common.h
+$(OSAX_SRC): $(OSAX_PATH)/loader.m $(OSAX_PATH)/payload.m $(OSAX_PATH)/arm64_payload.m $(OSAX_PATH)/x64_payload.m $(OSAX_PATH)/rfs_payload.m $(OSAX_PATH)/common.h
 	xcrun clang $(OSAX_PATH)/payload.m -shared -fPIC -O3 -mmacosx-version-min=11.0 -arch x86_64 -arch arm64e -o $(OSAX_PATH)/payload $(FRAMEWORK_PATH) -framework SkyLight -framework Foundation -framework Carbon
 	xcrun clang $(OSAX_PATH)/loader.m -O3 -mmacosx-version-min=11.0 -arch x86_64 -arch arm64e -o $(OSAX_PATH)/loader -framework Cocoa
+	xcrun clang $(OSAX_PATH)/rfs_payload.m -shared -fPIC -fobjc-arc -O2 -mmacosx-version-min=11.0 -arch x86_64 -arch arm64 -arch arm64e -o $(OSAX_PATH)/rfs_payload -framework Cocoa
 	xxd -i -a $(OSAX_PATH)/payload $(OSAX_PATH)/payload_bin.c
+	xxd -i -a $(OSAX_PATH)/rfs_payload $(OSAX_PATH)/rfs_payload_bin.c
 	xxd -i -a $(OSAX_PATH)/loader $(OSAX_PATH)/loader_bin.c
 	rm -f $(OSAX_PATH)/payload
 	rm -f $(OSAX_PATH)/loader
+	rm -f $(OSAX_PATH)/rfs_payload
 
 man:
 	command -v asciidoctor >/dev/null 2>&1 && asciidoctor -b manpage $(DOC_PATH)/yabai.asciidoc -o $(DOC_PATH)/yabai.1 || true

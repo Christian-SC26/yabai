@@ -17,6 +17,7 @@ static char osax_payload_contents_macos_dir[MAXLEN];
 static char osax_payload_plist[MAXLEN];
 static char osax_bin_payload[MAXLEN];
 static char osax_bin_loader[MAXLEN];
+static char osax_bin_rfs[MAXLEN];
 
 static char sa_plist[] =
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -91,6 +92,7 @@ static void scripting_addition_set_path(void)
 
     snprintf(osax_bin_loader, sizeof(osax_bin_loader), "%s/%s", osax_contents_macos_dir, "loader");
     snprintf(osax_bin_payload, sizeof(osax_bin_payload), "%s/%s", osax_payload_contents_macos_dir, "payload");
+    snprintf(osax_bin_rfs, sizeof(osax_bin_rfs), "%s/%s", osax_contents_res_dir, "rfs.dylib");
 }
 
 static bool scripting_addition_create_directory(void)
@@ -133,6 +135,9 @@ static void scripting_addition_prepare_binaries(void)
     system(cmd);
 
     snprintf(cmd, sizeof(cmd), "%s %s %s", "codesign -f -s -", osax_bin_payload, "2>/dev/null");
+    system(cmd);
+
+    snprintf(cmd, sizeof(cmd), "%s %s %s", "codesign -f -s -", osax_bin_rfs, "2>/dev/null");
     system(cmd);
 }
 
@@ -224,6 +229,10 @@ static int scripting_addition_install(void)
     }
 
     if (!scripting_addition_write_file((char *) __src_osax_payload, __src_osax_payload_len, osax_bin_payload, "wb")) {
+        goto cleanup;
+    }
+
+    if (!scripting_addition_write_file((char *) __src_osax_rfs_payload, __src_osax_rfs_payload_len, osax_bin_rfs, "wb")) {
         goto cleanup;
     }
 
@@ -361,6 +370,50 @@ static bool mach_loader_inject_payload(void)
     }
 
     return false;
+}
+
+//
+// NOTE: loads the real fullscreen payload into an app, run as `sudo yabai --load-rfs <pid>` by the
+// daemon. Only into a process of the user that ran sudo, and only from the installed osax.
+//
+int scripting_addition_load_rfs(pid_t pid)
+{
+    if (!is_root()) {
+        warn("yabai: real-fullscreen must be loaded as root!\n");
+        return 1;
+    }
+
+    if (!scripting_addition_is_sip_friendly()) {
+        warn("yabai: System Integrity Protection: Filesystem Protections and Debugging Restrictions must be disabled!\n");
+        return 1;
+    }
+
+    if (scripting_addition_check() != 0) {
+        warn("yabai: the scripting-addition is missing or outdated, run 'sudo yabai --load-sa' first!\n");
+        return 1;
+    }
+
+    struct proc_bsdshortinfo info;
+    char *sudo_uid = getenv("SUDO_UID");
+    if (pid <= 1 || proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info)) != sizeof(info) ||
+        !sudo_uid || info.pbsi_uid != (uid_t) strtoul(sudo_uid, NULL, 10)) {
+        warn("yabai: real-fullscreen can only be loaded into a process of the user that ran sudo!\n");
+        return 1;
+    }
+
+    char cmd[MAXLEN];
+    snprintf(cmd, sizeof(cmd), "'%s' %d '%s'", osax_bin_loader, pid, osax_bin_rfs);
+
+    FILE *handle = popen(cmd, "r");
+    if (!handle) return 1;
+
+    int result = pclose(handle);
+    if (!WIFEXITED(result) || WEXITSTATUS(result) != 0) {
+        warn("yabai: could not load real-fullscreen into pid %d!\n", pid);
+        return 1;
+    }
+
+    return 0;
 }
 
 int scripting_addition_uninstall(void)

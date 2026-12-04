@@ -118,6 +118,10 @@ static pid_t get_dock_pid(void)
     return 0;
 }
 
+//
+// NOTE: with no arguments the scripting-addition is loaded into the Dock. `loader <pid> <path>`
+// loads the given payload into that process instead (real fullscreen, see rfs_payload.m).
+//
 int main(int argc, char **argv)
 {
     int result = 0;
@@ -127,10 +131,17 @@ int main(int argc, char **argv)
     mach_vm_address_t stack = 0;
     vm_size_t stack_size = 16 * 1024;
     uint64_t stack_contents = 0x00000000CAFEBABE;
-    pid_t pid = get_dock_pid();
+    pid_t pid = argc > 2 ? (pid_t) atoi(argv[1]) : get_dock_pid();
+    char *path = argc > 2 ? argv[2] : payload_path;
 
     if (!pid) {
         fprintf(stderr, "could not locate Dock.app pid\n");
+        return 1;
+    }
+
+    // NOTE: the shell code keeps 104 bytes for the path, terminator included.
+    if (strlen(path) >= 13 * 8) {
+        fprintf(stderr, "payload path is too long: %s\n", path);
         return 1;
     }
 
@@ -165,14 +176,14 @@ int main(int argc, char **argv)
 
     memcpy(shell_code + 28, &pcfmt_address, sizeof(uint64_t));
     memcpy(shell_code + 71, &dlopen_address, sizeof(uint64_t));
-    memcpy(shell_code + 90, payload_path, strlen(payload_path));
+    memcpy(shell_code + 90, path, strlen(path));
 #elif __arm64__
     uint64_t pcfmt_address = (uint64_t) ptrauth_strip(dlsym(RTLD_DEFAULT, "pthread_create_from_mach_thread"), ptrauth_key_function_pointer);
     uint64_t dlopen_address = (uint64_t) ptrauth_strip(dlsym(RTLD_DEFAULT, "dlopen"), ptrauth_key_function_pointer);
 
     memcpy(shell_code + 88, &pcfmt_address, sizeof(uint64_t));
     memcpy(shell_code + 160, &dlopen_address, sizeof(uint64_t));
-    memcpy(shell_code + 168, payload_path, strlen(payload_path));
+    memcpy(shell_code + 168, path, strlen(path));
 #endif
 
     if (mach_vm_write(task, code, (vm_address_t) shell_code, sizeof(shell_code)) != KERN_SUCCESS) {
