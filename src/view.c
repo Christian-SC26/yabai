@@ -1062,6 +1062,9 @@ static void window_node_learn_min_sizes(struct view *view, struct window_capture
         CGRect frame = window_ax_frame(window);
         if (CGRectIsEmpty(frame)) continue;
 
+        // NOTE: a window that refused the frame it was given sends no resize event; keep the frame it really has.
+        window->frame = frame;
+
         if (g_space_manager.window_size_steps &&
             window_settle_size(&window->step_requested_size, &window->step_actual_size, window_list[i].w, window_list[i].h, frame.size)) {
             debug("%s: %s %d settles at %.0fx%.0f when asked for %.0fx%.0f\n", __FUNCTION__, window->application->name, window->id,

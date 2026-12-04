@@ -2168,6 +2168,16 @@ static EVENT_HANDLER(MOUSE_UP)
         }
     }
 
+    //
+    // NOTE: a live resize lays the windows out without reading their frames back, and forgets the min sizes
+    // learned under the split it moves (window_size_learning). Lay them out once more now that the mouse is up,
+    // so a window that refused its smaller tile has its min size learned again instead of overlapping.
+    //
+    if (g_mouse_state.live_resized && src_view->layout == VIEW_BSP &&
+        g_space_manager.window_size_constraints && g_space_manager.window_size_learning) {
+        window_node_flush(src_view->root);
+    }
+
 err:
     g_mouse_state.window = NULL;
 res:
