@@ -240,18 +240,30 @@ static struct size_limits window_node_size_limits(struct view *view, struct wind
 
     if (window_node_is_leaf(node)) {
         for (int i = 0; i < node->window_count; ++i) {
+            struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+
+            //
+            // NOTE: a window that can not be resized keeps the size it has, but the WindowServer reports no
+            // limits for it (0x0 for both), so its own size is both its min and its max. A size it changes to on
+            // its own (System Settings switching panes) arrives as a resize event and lays the tree out again.
+            //
+            if (window && !window_can_resize(window) && !CGRectIsEmpty(window->frame)) {
+                result.min_w = max(result.min_w, window->frame.size.width);
+                result.min_h = max(result.min_h, window->frame.size.height);
+                result.max_w = min(result.max_w, window->frame.size.width);
+                result.max_h = min(result.max_h, window->frame.size.height);
+                continue;
+            }
+
             CGSize min_size, max_size;
             if (!window_size_constraints(node->window_list[i], &min_size, &max_size)) continue;
 
             result.min_w = max(result.min_w, min_size.width);
             result.min_h = max(result.min_h, min_size.height);
 
-            if (g_space_manager.window_size_learning) {
-                struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
-                if (window) {
-                    result.min_w = max(result.min_w, window->learned_min_size.width);
-                    result.min_h = max(result.min_h, window->learned_min_size.height);
-                }
+            if (g_space_manager.window_size_learning && window) {
+                result.min_w = max(result.min_w, window->learned_min_size.width);
+                result.min_h = max(result.min_h, window->learned_min_size.height);
             }
             result.max_w = min(result.max_w, size_limit_max(max_size.width));
             result.max_h = min(result.max_h, size_limit_max(max_size.height));
