@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [7.9.0] - 2026-12-04
 ### Changed
 - **Accessibility access survives upgrades**: the service now runs a copy of yabai at `~/Library/Application Support/yabai/yabai` instead of the Homebrew path, which changes with every version. macOS keeps Accessibility and Screen Recording access by path and Developer ID signature, so after `brew upgrade` and `yabai --restart-service` the new version keeps it. `--start-service` and `--restart-service` refresh the copy when it differs and point an older service file at it. Grant access once for the new path when coming from an older release, and remove the old entries
 - **Reminder to restart after an upgrade**: the copy the service runs is not touched by `brew upgrade`, so yabai checks at startup and every hour whether the `yabai` on `PATH` is a different build, and then logs and notifies once to run `yabai --restart-service`
@@ -1100,7 +1102,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.8.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.9.0...HEAD
+[7.9.0]: https://github.com/Christian-SC26/yabai/compare/v7.8.0...v7.9.0
 [7.8.0]: https://github.com/Christian-SC26/yabai/compare/v7.7.0...v7.8.0
 [7.7.0]: https://github.com/Christian-SC26/yabai/compare/v7.6.0...v7.7.0
 [7.6.0]: https://github.com/Christian-SC26/yabai/compare/v7.5.1...v7.6.0
