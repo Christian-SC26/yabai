@@ -351,11 +351,34 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
     return kAXErrorSuccess;
 }
 
+static char g_mock_ax_action[64];
 AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 {
     if (!element || CFGetTypeID(element) != AXUIElementGetTypeID()) return kAXErrorIllegalArgument;
     ++g_mock_ax_write_count;
+    CFStringGetCString(action, g_mock_ax_action, sizeof(g_mock_ax_action), kCFStringEncodingUTF8);
     return kAXErrorSuccess;
+}
+
+//
+// NOTE: reads go to the real accessibility API unless a test hands the window a frame
+// (and, if it asks, a fullscreen button) of its own.
+//
+static bool g_mock_ax_read;
+static CGRect g_mock_ax_frame;
+static bool g_mock_ax_fullscreen_button;
+AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
+{
+    if (g_mock_ax_read) {
+        if (CFEqual(attribute, kAXPositionAttribute)) { *value = AXValueCreate(kAXValueTypeCGPoint, &g_mock_ax_frame.origin); return kAXErrorSuccess; }
+        if (CFEqual(attribute, kAXSizeAttribute))     { *value = AXValueCreate(kAXValueTypeCGSize, &g_mock_ax_frame.size);    return kAXErrorSuccess; }
+        if (CFEqual(attribute, kAXFullScreenButtonAttribute) && g_mock_ax_fullscreen_button) { *value = AXUIElementCreateApplication(getpid()); return kAXErrorSuccess; }
+        return kAXErrorAttributeUnsupported;
+    }
+    typedef AXError (*real_fn)(AXUIElementRef, CFStringRef, CFTypeRef *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "AXUIElementCopyAttributeValue");
+    return r ? r(element, attribute, value) : kAXErrorFailure;
 }
 
 static bool g_mock_fast_usleep = false;
@@ -1285,6 +1308,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(restoresFrameWhenLeavingWindowedFullscreen)                     \
     ANGRY_ENTRY(requestsNativeFullscreenForWindowNotInFullscreen)               \
     ANGRY_ENTRY(focusesWindowBeforeChangingNativeFullscreen)                    \
+    ANGRY_ENTRY(pressesFullscreenButtonToToggleRealFullscreen)                  \
+    ANGRY_ENTRY(letsGoOfManagedWindowStretchedAcrossDisplay)                    \
+    ANGRY_ENTRY(keepsManagedWindowWhoseTileFillsDisplay)                        \
+    ANGRY_ENTRY(ignoresRealFullscreenWindowWhileItFillsDisplay)                 \
+    ANGRY_ENTRY(forgetsRealFullscreenWhenWindowLeavesDisplayBounds)             \
     ANGRY_ENTRY(bringsWindowToFrontBeforeExpose)                                \
     ANGRY_ENTRY(asksDockToExposeWindowsOfFrontApplication)                      \
     ANGRY_ENTRY(asksScriptingAdditionToScaleWindowForPictureInPicture)          \
@@ -1409,6 +1437,10 @@ static void tests_reset_shared_state(void)
     g_mock_ax_size = CGSizeZero;
     g_mock_ax_bool_attribute[0] = '\0';
     g_mock_ax_bool_value = false;
+    g_mock_ax_action[0] = '\0';
+    g_mock_ax_read = false;
+    g_mock_ax_frame = CGRectZero;
+    g_mock_ax_fullscreen_button = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
     g_mock_dispatch_after = false;

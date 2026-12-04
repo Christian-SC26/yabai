@@ -2961,6 +2961,78 @@ void window_manager_toggle_window_native_fullscreen(struct window *window)
     window_manager_wait_for_native_fullscreen_transition(window);
 }
 
+void window_manager_toggle_window_real_fullscreen(struct window *window)
+{
+    TIME_FUNCTION;
+
+    //
+    // NOTE: an app injected with RealFullScreen (rfs) takes over its fullscreen button, so pressing
+    // it is all that is needed. rfs --hide-titlebar removes the button while the window is in real
+    // fullscreen; its injected library toggles the window on a distributed notification instead.
+    //
+
+    CFTypeRef button = NULL;
+    if (AXUIElementCopyAttributeValue(window->ref, kAXFullScreenButtonAttribute, &button) == kAXErrorSuccess && button) {
+        AXError error = AXUIElementPerformAction(button, kAXPressAction);
+        CFRelease(button);
+        if (error == kAXErrorSuccess) return;
+    }
+
+    CFStringRef pid = CFStringCreateWithFormat(NULL, NULL, CFSTR("%d"), window->application->pid);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDistributedCenter(), CFSTR("com.rfs.toggle"), pid, NULL, true);
+    CFRelease(pid);
+}
+
+static inline bool window_manager_frame_fills_area(CGRect frame, struct area area)
+{
+    return !AX_DIFF(area.x, frame.origin.x)  && !AX_DIFF(area.y, frame.origin.y) &&
+           !AX_DIFF(area.w, frame.size.width) && !AX_DIFF(area.h, frame.size.height);
+}
+
+//
+// NOTE: rfs stretches a window across its whole display, menu bar and notch included, without a
+// native space, and puts it back whenever it is moved. Rather than flush such a managed window into
+// its node over and over, let go of it, and tile it again once it leaves. Returns true when the
+// frame change was handled here.
+//
+bool window_manager_check_real_fullscreen(struct window_manager *wm, struct window *window)
+{
+    bool was_real_fullscreen = window_check_flag(window, WINDOW_REAL_FULLSCREEN);
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!was_real_fullscreen && (!view || view->layout != VIEW_BSP)) return false;
+
+    CGRect frame = window_ax_frame(window);
+    uint32_t did = display_manager_point_display_id((CGPoint) { CGRectGetMidX(frame), CGRectGetMidY(frame) });
+    CGRect bounds = did ? CGDisplayBounds(did) : CGRectNull;
+    bool fills_display = did && window_manager_frame_fills_area(frame, (struct area) { bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height });
+
+    if (was_real_fullscreen) {
+        if (fills_display) return true;
+
+        window_clear_flag(window, WINDOW_REAL_FULLSCREEN);
+        if (view || !window_manager_should_manage_window(window)) return false;
+
+        uint64_t sid = window_space(window->id);
+        if (!sid || !space_is_user(sid)) sid = space_manager_active_space();
+
+        window_manager_add_managed_window(wm, window, space_manager_tile_window_on_space(&g_space_manager, window, sid));
+        return true;
+    }
+
+    if (!fills_display) return false;
+
+    struct window_node *node = view_find_window_node(view, window->id);
+    if (!node || window_manager_frame_fills_area(frame, node->area)) return false;
+    if (node->zoom && window_manager_frame_fills_area(frame, node->zoom->area)) return false;
+
+    debug("%s: %s %d went into real fullscreen, no longer managed\n", __FUNCTION__, window->application->name, window->id);
+    space_manager_untile_window(view, window);
+    window_manager_remove_managed_window(wm, window->id);
+    window_manager_purify_window(wm, window);
+    window_set_flag(window, WINDOW_REAL_FULLSCREEN);
+    return true;
+}
+
 void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct window *window)
 {
     TIME_FUNCTION;

@@ -1352,6 +1352,8 @@ static EVENT_HANDLER(WINDOW_MOVED)
     if (!windowed_fullscreen) {
         window_clear_flag(window, WINDOW_WINDOWED);
 
+        if (g_mouse_state.window != window && window_manager_check_real_fullscreen(&g_window_manager, window)) return;
+
         if (!g_mouse_state.window || g_mouse_state.window != window) {
             struct view *view = window_manager_find_managed_window(&g_window_manager, window);
             if (view) {
@@ -1493,6 +1495,8 @@ static EVENT_HANDLER(WINDOW_RESIZED)
 
         if (!windowed_fullscreen) {
             window_clear_flag(window, WINDOW_WINDOWED);
+
+            if (g_mouse_state.window != window && window_manager_check_real_fullscreen(&g_window_manager, window)) return;
 
             if (!g_mouse_state.window || g_mouse_state.window != window) {
                 struct view *view = window_manager_find_managed_window(&g_window_manager, window);

@@ -907,6 +907,72 @@ ANGRY_TEST(focusesWindowBeforeChangingNativeFullscreen)
     ANGRY_ASSERT(g_mock_front_process_wid == framed.window.id, "expected the window to be brought to the front first");
 }
 
+ANGRY_TEST(pressesFullscreenButtonToToggleRealFullscreen)
+{
+    struct angry_framed_window framed;
+    angry_framed_window_begin(&framed);
+    g_mock_ax_read = true;
+    g_mock_ax_fullscreen_button = true;
+    window_manager_toggle_window_real_fullscreen(&framed.window);
+    angry_framed_window_end(&framed);
+    ANGRY_ASSERT(strcmp(g_mock_ax_action, "AXPress") == 0, "expected the fullscreen button of the window to be pressed");
+}
+
+ANGRY_TEST(letsGoOfManagedWindowStretchedAcrossDisplay)
+{
+    struct angry_managed_pair pair;
+    angry_managed_pair_begin(&pair, 0x7E575007ULL);
+    g_mock_ax_read = true;
+    g_mock_ax_frame = CGDisplayBounds(CGMainDisplayID());
+    bool handled = window_manager_check_real_fullscreen(&g_window_manager, &pair.second);
+    bool managed = window_manager_find_managed_window(&g_window_manager, &pair.second) != NULL;
+    bool flagged = window_check_flag(&pair.second, WINDOW_REAL_FULLSCREEN);
+    angry_managed_pair_end(&pair);
+    ANGRY_ASSERT_ALL("expected a window stretched across its display to no longer be managed",
+                     handled, !managed, flagged);
+}
+
+ANGRY_TEST(keepsManagedWindowWhoseTileFillsDisplay)
+{
+    struct angry_managed_pair pair;
+    angry_managed_pair_begin(&pair, 0x7E575008ULL);
+    CGRect bounds = CGDisplayBounds(CGMainDisplayID());
+    view_find_window_node(pair.view, pair.second.id)->area = (struct area) { bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height };
+    g_mock_ax_read = true;
+    g_mock_ax_frame = bounds;
+    bool handled = window_manager_check_real_fullscreen(&g_window_manager, &pair.second);
+    bool managed = window_manager_find_managed_window(&g_window_manager, &pair.second) != NULL;
+    angry_managed_pair_end(&pair);
+    ANGRY_ASSERT_ALL("expected a window that yabai itself laid out across the display to stay managed",
+                     !handled, managed);
+}
+
+ANGRY_TEST(ignoresRealFullscreenWindowWhileItFillsDisplay)
+{
+    struct application app = { .pid = 4403, .name = "rfs_app" };
+    struct window win = { .id = 94006, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")) };
+    window_set_flag(&win, WINDOW_REAL_FULLSCREEN);
+    g_mock_ax_read = true;
+    g_mock_ax_frame = CGDisplayBounds(CGMainDisplayID());
+    bool handled = window_manager_check_real_fullscreen(&g_window_manager, &win);
+    bool flagged = window_check_flag(&win, WINDOW_REAL_FULLSCREEN);
+    CFRelease(win.ref);
+    ANGRY_ASSERT_ALL("expected a window still in real fullscreen to be left alone", handled, flagged);
+}
+
+ANGRY_TEST(forgetsRealFullscreenWhenWindowLeavesDisplayBounds)
+{
+    struct application app = { .pid = 4403, .name = "rfs_app" };
+    struct window win = { .id = 94007, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")) };
+    window_set_flag(&win, WINDOW_REAL_FULLSCREEN);
+    g_mock_ax_read = true;
+    g_mock_ax_frame = CGRectMake(100, 100, 640, 480);
+    window_manager_check_real_fullscreen(&g_window_manager, &win);
+    bool flagged = window_check_flag(&win, WINDOW_REAL_FULLSCREEN);
+    CFRelease(win.ref);
+    ANGRY_ASSERT(!flagged, "expected a window that left real fullscreen to lose the mark");
+}
+
 ANGRY_TEST(bringsWindowToFrontBeforeExpose)
 {
     struct application app = { .pid = 4402 };

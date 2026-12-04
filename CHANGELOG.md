@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **RealFullScreen windows are left alone**: a managed window that RealFullScreen (`rfs`) stretches across its whole display, menu bar and notch included, is no longer flushed back into its tile, which `rfs` undid at once. yabai stops managing it while it fills the display and tiles it again when it leaves. New *window --toggle* option `real-fullscreen` presses the fullscreen button of the window, or asks the injected `rfs` library to toggle when `--hide-titlebar` removed the button
 
 ## [7.8.0] - 2026-12-04
 ### Changed

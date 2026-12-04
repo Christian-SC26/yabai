@@ -122,7 +122,9 @@ enum window_flag
     WINDOW_RESIZABLE  = 0x80,
     // NOTE: a tracked tab that handed its node to a sibling; cleared when it gets the node back
     // or leaves the group. WINDOW_CREATED skips tracked wids, so nothing else re-tiles it.
-    WINDOW_TAB_MEMBER = 0x100
+    WINDOW_TAB_MEMBER = 0x100,
+    // NOTE: let go of by window_manager_check_real_fullscreen; tiled again when it leaves real fullscreen.
+    WINDOW_REAL_FULLSCREEN = 0x200
 };
 
 enum window_rule_flag

@@ -496,8 +496,9 @@ COMMAND
     If type is 'rel' the split ratio of the selected window is changed by 'dr', otherwise 'dr' will become the new split ratio. +
     A positive/negative delta will increase/decrease the size of the left-child.
 
-*--toggle* 'float|sticky|pip|shadow|split|zoom-parent|zoom-fullscreen|windowed-fullscreen|native-fullscreen|expose|<LABEL>'::
+*--toggle* 'float|sticky|pip|shadow|split|zoom-parent|zoom-fullscreen|windowed-fullscreen|native-fullscreen|real-fullscreen|expose|<LABEL>'::
     Toggle the given property of the selected window. +
+    'real-fullscreen' presses the fullscreen button of the window, for apps injected with RealFullScreen (rfs). A managed window that rfs stretches across its display is no longer managed until it leaves real fullscreen. +
     The following properties require System Integrity Protection to be partially disabled: sticky, pip, shadow, LABEL (scratchpad identifier) .
 
 *--sub-layer* '<LAYER>'::

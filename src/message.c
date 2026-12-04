@@ -199,6 +199,7 @@ extern bool g_verbose;
 #define ARGUMENT_WINDOW_TOGGLE_FULLSC   "zoom-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_WINDOWED "windowed-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_NATIVE   "native-fullscreen"
+#define ARGUMENT_WINDOW_TOGGLE_REAL     "real-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_EXPOSE   "expose"
 #define ARGUMENT_WINDOW_TOGGLE_PIP      "pip"
 
@@ -573,6 +574,7 @@ static char *reserved_window_identifiers[] =
     ARGUMENT_WINDOW_TOGGLE_FULLSC,
     ARGUMENT_WINDOW_TOGGLE_WINDOWED,
     ARGUMENT_WINDOW_TOGGLE_NATIVE,
+    ARGUMENT_WINDOW_TOGGLE_REAL,
     ARGUMENT_WINDOW_TOGGLE_EXPOSE,
     ARGUMENT_WINDOW_TOGGLE_PIP,
     ARGUMENT_WINDOW_SCRATCHPAD_RECOVER
@@ -2669,6 +2671,12 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_NATIVE)) {
                 if (acting_window) {
                     window_manager_toggle_window_native_fullscreen(acting_window);
+                } else {
+                    daemon_fail(rsp, "could not locate the window to act on!\n");
+                }
+            } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_REAL)) {
+                if (acting_window) {
+                    window_manager_toggle_window_real_fullscreen(acting_window);
                 } else {
                     daemon_fail(rsp, "could not locate the window to act on!\n");
                 }
