@@ -189,6 +189,45 @@ static inline bool configure_settings_and_acquire_lock(void)
 }
 #pragma clang diagnostic pop
 
+//
+// NOTE: once at startup and then every hour, so an upgrade without `yabai --restart-service` is noticed.
+// Each new build is reported once.
+//
+static void check_for_newer_build(void)
+{
+    static char *reported;
+
+    char *newer = service_newer_executable();
+    if (newer && (!reported || !string_equals(newer, reported))) {
+        warn("yabai: '%s' is a different build than the one running, run 'yabai --restart-service' to switch to it\n", newer);
+        notify("update", "A new yabai is installed. Run yabai --restart-service to switch to it.");
+        free(reported);
+        reported = newer;
+    } else {
+        free(newer);
+    }
+
+    static dispatch_source_t timer;
+    if (!timer) {
+        timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 3600 * NSEC_PER_SEC), 3600 * NSEC_PER_SEC, 60 * NSEC_PER_SEC);
+        dispatch_source_set_event_handler(timer, ^{ check_for_newer_build(); });
+        dispatch_resume(timer);
+    }
+}
+
+//
+// NOTE: a running yabai that loses Accessibility access quits before the next click has to wait for it.
+//
+static void watch_accessibility_access(void)
+{
+    static dispatch_source_t timer;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 5 * NSEC_PER_SEC, NSEC_PER_SEC);
+    dispatch_source_set_event_handler(timer, ^{ mouse_handler_quit_if_untrusted(&g_mouse_state); });
+    dispatch_resume(timer);
+}
+
 static void parse_arguments(int argc, char **argv)
 {
     if ((string_equals(argv[1], HELP_OPT_LONG)) ||
@@ -364,6 +403,8 @@ int main(int argc, char **argv)
 
     update_window_notifications();
     rfs_observe();
+    check_for_newer_build();
+    watch_accessibility_access();
 
     if (!message_loop_begin(g_socket_file)) {
         error("yabai: could not start message loop! abort..\n");

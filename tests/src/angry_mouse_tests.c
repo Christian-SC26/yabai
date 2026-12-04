@@ -315,3 +315,13 @@ ANGRY_TEST(refreshesEveryStackIndicatorInViewAfterMouseWarp) {
                      top.window_count == 2,
                      bystander.stack_indicator.id == 0);
 }
+
+ANGRY_TEST(reenablesMouseTapWhileTrusted)
+{
+    struct mouse_state state = {0};
+    CGEventRef event = CGEventCreate(NULL);
+    CGEventRef result = mouse_handler(NULL, kCGEventTapDisabledByTimeout, event, &state);
+    bool passed_on = result == event;
+    CFRelease(event);
+    ANGRY_ASSERT(passed_on, "expected a trusted yabai to keep running and pass the event on when its tap timed out");
+}

@@ -15,6 +15,22 @@ static inline uint8_t mouse_mod_from_cgflags(uint32_t cgflags)
     return flags;
 }
 
+//
+// NOTE: when Accessibility access is taken away from a running yabai, its event tap stays in the
+// path of every mouse event and each click waits for the tap to time out. Leave instead: launchd
+// starts yabai again, and it waits for access at startup.
+//
+static void mouse_handler_quit_if_untrusted(struct mouse_state *mouse_state)
+{
+    if (AXIsProcessTrusted()) return;
+
+    CFMachPortRef handle = __atomic_load_n(&mouse_state->handle, __ATOMIC_RELAXED);
+    if (handle) CGEventTapEnable(handle, false);
+
+    warn("yabai: accessibility access was revoked! abort..\n");
+    exit(EXIT_FAILURE);
+}
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wswitch"
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -25,6 +41,7 @@ static MOUSE_HANDLER(mouse_handler)
     switch (type) {
     case kCGEventTapDisabledByTimeout:
     case kCGEventTapDisabledByUserInput: {
+        mouse_handler_quit_if_untrusted(mouse_state);
         CFMachPortRef handle = __atomic_load_n(&mouse_state->handle, __ATOMIC_RELAXED);
         if (handle) CGEventTapEnable(handle, true);
     } break;

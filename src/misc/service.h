@@ -281,6 +281,43 @@ static bool service_plist_runs(char *yabai_plist_path, char *exe_path)
     return strstr(contents, needle) != NULL;
 }
 
+//
+// NOTE: the first yabai on PATH other than the running one, when it is a different build. The service
+// runs its own copy, which `brew upgrade` does not touch; `yabai --restart-service` picks the new one up.
+//
+static char *service_newer_executable_on_path(const char *self, const char *path_env)
+{
+    if (!path_env) return NULL;
+
+    char *paths = string_copy((char *) path_env);
+    char *result = NULL;
+
+    for (char *dir = strtok(paths, ":"); dir; dir = strtok(NULL, ":")) {
+        char candidate[PATH_MAX], resolved[PATH_MAX];
+        snprintf(candidate, sizeof(candidate), "%s/yabai", dir);
+        if (access(candidate, X_OK) != 0 || !realpath(candidate, resolved) || string_equals(resolved, (char *) self)) continue;
+
+        if (!service_files_equal(resolved, self)) result = string_copy(resolved);
+        break;
+    }
+
+    free(paths);
+    return result;
+}
+
+static char *service_newer_executable(void)
+{
+    char exe_path[4096], self[PATH_MAX];
+    unsigned int exe_path_size = sizeof(exe_path);
+    if (_NSGetExecutablePath(exe_path, &exe_path_size) < 0 || !realpath(exe_path, self)) return NULL;
+
+    char *copy = populate_executable_path();
+    bool runs_copy = string_equals(self, copy);
+    free(copy);
+
+    return runs_copy ? service_newer_executable_on_path(self, getenv("PATH")) : NULL;
+}
+
 static int service_install_internal(char *yabai_plist_path, char *exe_path)
 {
     int yabai_plist_length;

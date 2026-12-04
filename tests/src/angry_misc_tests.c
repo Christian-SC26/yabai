@@ -648,3 +648,51 @@ ANGRY_TEST(keepsIconAttributesInStableExecutableCopy)
     g_mock_home = NULL;
     ANGRY_ASSERT(length == 4 && memcmp(value, "icon", 4) == 0, "expected the copy to keep the extended attributes that hold the icon");
 }
+
+static void angry_write_file(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    fputs(text, f);
+    fclose(f);
+    chmod(path, 0755);
+}
+
+ANGRY_TEST(findsNewerBuildOnPath)
+{
+    mkdir("/tmp/yabai_test_path_a", 0755);
+    mkdir("/tmp/yabai_test_path_b", 0755);
+    angry_write_file("/tmp/yabai_test_path_self", "old build");
+    angry_write_file("/tmp/yabai_test_path_b/yabai", "new build");
+    char *newer = service_newer_executable_on_path("/tmp/yabai_test_path_self", "/tmp/yabai_test_path_a:/tmp/yabai_test_path_b");
+    bool found = newer && strstr(newer, "/yabai_test_path_b/yabai");
+    free(newer);
+    unlink("/tmp/yabai_test_path_b/yabai");
+    unlink("/tmp/yabai_test_path_self");
+    rmdir("/tmp/yabai_test_path_a");
+    rmdir("/tmp/yabai_test_path_b");
+    ANGRY_ASSERT(found, "expected the first yabai on PATH to be reported when it is a different build");
+}
+
+ANGRY_TEST(ignoresSameBuildOnPath)
+{
+    mkdir("/tmp/yabai_test_path_c", 0755);
+    angry_write_file("/tmp/yabai_test_path_self2", "same build");
+    angry_write_file("/tmp/yabai_test_path_c/yabai", "same build");
+    char *newer = service_newer_executable_on_path("/tmp/yabai_test_path_self2", "/tmp/yabai_test_path_c");
+    unlink("/tmp/yabai_test_path_c/yabai");
+    unlink("/tmp/yabai_test_path_self2");
+    rmdir("/tmp/yabai_test_path_c");
+    ANGRY_ASSERT(newer == NULL, "expected the same build on PATH to be no reason to restart");
+}
+
+ANGRY_TEST(skipsRunningExecutableOnPath)
+{
+    mkdir("/tmp/yabai_test_path_d", 0755);
+    angry_write_file("/tmp/yabai_test_path_d/yabai", "running build");
+    char self[PATH_MAX];
+    realpath("/tmp/yabai_test_path_d/yabai", self);
+    char *newer = service_newer_executable_on_path(self, "/tmp/yabai_test_path_d");
+    unlink("/tmp/yabai_test_path_d/yabai");
+    rmdir("/tmp/yabai_test_path_d");
+    ANGRY_ASSERT(newer == NULL, "expected the running executable on PATH to be skipped");
+}

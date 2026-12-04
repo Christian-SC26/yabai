@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 ### Changed
 - **Accessibility access survives upgrades**: the service now runs a copy of yabai at `~/Library/Application Support/yabai/yabai` instead of the Homebrew path, which changes with every version. macOS keeps Accessibility and Screen Recording access by path and Developer ID signature, so after `brew upgrade` and `yabai --restart-service` the new version keeps it. `--start-service` and `--restart-service` refresh the copy when it differs and point an older service file at it. Grant access once for the new path when coming from an older release, and remove the old entries
+- **Reminder to restart after an upgrade**: the copy the service runs is not touched by `brew upgrade`, so yabai checks at startup and every hour whether the `yabai` on `PATH` is a different build, and then logs and notifies once to run `yabai --restart-service`
+
+### Fixed
+- **No more frozen clicks after taking Accessibility access away**: a running yabai that lost access kept its mouse event tap enabled, so every click waited for the tap to time out. yabai now quits when the tap times out without access, and checks access every 5 seconds; launchd starts it again, and it waits for access at startup
 
 ### Added
 - **Real fullscreen**: `window --toggle real-fullscreen` stretches a window across the whole display, menu bar and camera-notch row included, on the space it is on, without a native fullscreen space. While it has focus, the app hides the menu bar and Dock or shows them on hover, and can drop the title bar. A tiled window leaves its tile to its neighbours and gets it back when it leaves. This is RealFullScreen ported into yabai: `sudo yabai --load-sa` installs its library next to the scripting addition, and yabai loads it into an app with `sudo yabai --load-rfs <pid>`, which needs a sudoers row like `<user> ALL=(root) NOPASSWD: /opt/homebrew/bin/yabai --load-rfs *`. Rules choose the apps and options, and three settings give the defaults:

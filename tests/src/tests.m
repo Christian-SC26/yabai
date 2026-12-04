@@ -355,6 +355,9 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
 
 static char g_mock_ax_action[64];
 
+static bool g_mock_ax_untrusted;
+Boolean AXIsProcessTrusted(void) { return !g_mock_ax_untrusted; }
+
 static struct { char name[64]; char object[64]; } g_mock_distributed_posts[8];
 static int g_mock_distributed_post_count;
 void CFNotificationCenterPostNotification(CFNotificationCenterRef center, CFNotificationName name, const void *object, CFDictionaryRef user_info, Boolean deliver)
@@ -861,6 +864,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(readsWhichExecutableServiceFileRuns)                        \
     ANGRY_ENTRY(movesServiceToStableExecutableCopyOnRestart)                \
     ANGRY_ENTRY(keepsIconAttributesInStableExecutableCopy)                 \
+    ANGRY_ENTRY(findsNewerBuildOnPath)                                      \
+    ANGRY_ENTRY(ignoresSameBuildOnPath)                                     \
+    ANGRY_ENTRY(skipsRunningExecutableOnPath)                               \
+    ANGRY_ENTRY(reenablesMouseTapWhileTrusted)                              \
     ANGRY_ENTRY(ensuresDirectoryPathExistsBeforeWriting)                        \
     ANGRY_ENTRY(installsServiceInternalToFile)                                  \
     ANGRY_ENTRY(removesLegacyServicePlist)                                      \
@@ -1464,6 +1471,7 @@ static void tests_reset_shared_state(void)
     g_mock_ax_bool_value = false;
     g_mock_ax_action[0] = '\0';
     g_mock_distributed_post_count = 0;
+    g_mock_ax_untrusted = false;
     g_mock_ax_read = false;
     g_mock_ax_frame = CGRectZero;
     g_mock_ax_fullscreen_button = false;
