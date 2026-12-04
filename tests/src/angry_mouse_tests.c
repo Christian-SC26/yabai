@@ -261,3 +261,57 @@ ANGRY_TEST(handlesZoomedNodeOnMouseDropActionStack) {
     table_remove(&g_window_manager.window, &dst_w.id);
     ANGRY_ASSERT(stacked, "mouse_drop_action_stack failed on zoomed destination node");
 }
+
+ANGRY_TEST(dropsStackIndicatorOfNodeLeftWithOneWindowAfterMouseSwap) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    g_window_manager.stack_indicator = true;
+
+    // NOTE: no window server window has this id, so releasing it is a no-op.
+    struct window_node root = { .split = SPLIT_Y };
+    struct window_node left = { .parent = &root, .window_count = 2, .window_list = { 1101, 1102 }, .window_order = { 1101, 1102 }, .stack_indicator = { .id = 0xfffffff0 } };
+    struct window_node right = { .parent = &root, .window_count = 1, .window_list = { 1103 }, .window_order = { 1103 } };
+    root.left = &left;
+    root.right = &right;
+    struct view view = { .sid = 0xfffffff0, .layout = VIEW_BSP, .root = &root };
+    struct window src_w = { .id = 1101 };
+    struct window dst_w = { .id = 1103 };
+
+    mouse_drop_action_swap(&g_window_manager, &view, &left, &src_w, &view, &right, &dst_w);
+    g_window_manager.stack_indicator = saved_indicator;
+
+    ANGRY_ASSERT_ALL("mouse_drop_action_swap must drop the indicator of the node the stack moved away from",
+                     left.window_count == 1,
+                     left.stack_indicator.id == 0);
+}
+
+ANGRY_TEST(refreshesEveryStackIndicatorInViewAfterMouseWarp) {
+    bool saved_indicator = g_window_manager.stack_indicator;
+    g_window_manager.stack_indicator = false;
+
+    //
+    // NOTE: With stack_indicator off any refresh drops an indicator, so the
+    // bystander stack, which the warp itself never touches, keeps its stale
+    // indicator unless the warp refreshes the whole view.
+    //
+
+    struct window_node root = { .split = SPLIT_Y };
+    struct window_node branch = { .parent = &root, .split = SPLIT_X };
+    struct window_node left = { .parent = &root, .window_count = 2, .window_list = { 1201, 1202 }, .window_order = { 1201, 1202 } };
+    struct window_node top = { .parent = &branch, .window_count = 1, .window_list = { 1203 }, .window_order = { 1203 }, .insert_dir = STACK };
+    struct window_node bystander = { .parent = &branch, .window_count = 2, .window_list = { 1204, 1205 }, .window_order = { 1204, 1205 }, .stack_indicator = { .id = 0xfffffff1 } };
+    root.left = &left;
+    root.right = &branch;
+    branch.left = &top;
+    branch.right = &bystander;
+    struct view view = { .sid = 0xfffffff0, .layout = VIEW_BSP, .root = &root };
+    struct window src_w = { .id = 1201 };
+    struct window dst_w = { .id = 1203 };
+
+    mouse_drop_action_warp(&g_window_manager, &view, &left, &src_w, &view, &top, &dst_w, SPLIT_Y, CHILD_SECOND);
+    window_manager_remove_managed_window(&g_window_manager, src_w.id);
+    g_window_manager.stack_indicator = saved_indicator;
+
+    ANGRY_ASSERT_ALL("mouse_drop_action_warp must refresh the indicators of every stack in the view",
+                     top.window_count == 2,
+                     bystander.stack_indicator.id == 0);
+}
