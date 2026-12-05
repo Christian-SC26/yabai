@@ -862,6 +862,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(populatesLaunchdServicePlist)                                   \
     ANGRY_ENTRY(comparesExecutableCopiesByContent)                          \
     ANGRY_ENTRY(readsWhichExecutableServiceFileRuns)                        \
+    ANGRY_ENTRY(rewritesServiceFileWithoutThrottleInterval)                  \
     ANGRY_ENTRY(movesServiceToStableExecutableCopyOnRestart)                \
     ANGRY_ENTRY(keepsIconAttributesInStableExecutableCopy)                 \
     ANGRY_ENTRY(findsNewerBuildOnPath)                                      \

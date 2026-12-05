@@ -44,6 +44,8 @@
     "    <string>Interactive</string>\n" \
     "    <key>Nice</key>\n" \
     "    <integer>-20</integer>\n" \
+    "    <key>ThrottleInterval</key>\n" \
+    "    <integer>1</integer>\n" \
     "</dict>\n" \
     "</plist>"
 
@@ -282,6 +284,25 @@ static bool service_plist_runs(char *yabai_plist_path, char *exe_path)
 }
 
 //
+// NOTE: launchd waits ThrottleInterval (10 seconds by default) between two launches of a job, so a second
+// `yabai --restart-service` soon after the first left yabai down for ~10 seconds. Older service files lack
+// the key and are rewritten.
+//
+static bool service_plist_current(char *yabai_plist_path, char *exe_path)
+{
+    if (!service_plist_runs(yabai_plist_path, exe_path)) return false;
+
+    FILE *handle = fopen(yabai_plist_path, "r");
+    if (!handle) return false;
+
+    char contents[16384] = {0};
+    fread(contents, 1, sizeof(contents) - 1, handle);
+    fclose(handle);
+
+    return strstr(contents, "<key>ThrottleInterval</key>") != NULL;
+}
+
+//
 // NOTE: the first yabai on PATH other than the running one, when it is a different build. The service
 // runs its own copy, which `brew upgrade` does not touch; `yabai --restart-service` picks the new one up.
 //
@@ -398,7 +419,7 @@ static int service_start(void)
         if (result) {
             error("yabai: service file '%s' could not be installed! abort..\n", yabai_plist_path);
         }
-    } else if (!service_plist_runs(yabai_plist_path, exe_path)) {
+    } else if (!service_plist_current(yabai_plist_path, exe_path)) {
         warn("yabai: updating service file '%s' to run '%s'..\n", yabai_plist_path, exe_path);
         if (service_install_internal(yabai_plist_path, exe_path)) {
             error("yabai: service file '%s' could not be updated! abort..\n", yabai_plist_path);
@@ -462,7 +483,7 @@ static int service_restart(void)
     }
 
     char *exe_path = service_sync_executable();
-    if (!service_plist_runs(yabai_plist_path, exe_path)) {
+    if (!service_plist_current(yabai_plist_path, exe_path)) {
         warn("yabai: updating service file '%s' to run '%s'..\n", yabai_plist_path, exe_path);
         if (service_install_internal(yabai_plist_path, exe_path)) {
             error("yabai: service file '%s' could not be updated! abort..\n", yabai_plist_path);
