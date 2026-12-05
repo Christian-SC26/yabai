@@ -5,8 +5,6 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Fixed
-- **Quick restarts in a row**: launchd waits 10 seconds by default between two launches of a job, so a second `yabai --restart-service` soon after the first left yabai down for about 10 seconds. The service file now sets `ThrottleInterval` to 1 second, and `--start-service` and `--restart-service` rewrite an older service file
 
 ## [7.9.0] - 2026-12-04
 ### Changed

@@ -605,20 +605,6 @@ ANGRY_TEST(readsWhichExecutableServiceFileRuns)
     ANGRY_ASSERT_ALL("expected the service file to name the executable it was written for", runs_copy, !runs_brew);
 }
 
-ANGRY_TEST(rewritesServiceFileWithoutThrottleInterval)
-{
-    char path[] = "/tmp/yabai_test_throttle.plist";
-    char *exe = "/Users/x/Library/Application Support/yabai/yabai";
-    FILE *f = fopen(path, "w");
-    fprintf(f, "<string>%s</string>\n", exe);
-    fclose(f);
-    bool old_current = service_plist_current(path, exe);
-    service_install_internal(path, exe);
-    bool new_current = service_plist_current(path, exe);
-    unlink(path);
-    ANGRY_ASSERT_ALL("expected only a service file with a ThrottleInterval to be current", !old_current, new_current);
-}
-
 ANGRY_TEST(movesServiceToStableExecutableCopyOnRestart)
 {
     g_mock_home = "/tmp/yabai_mock_home";
