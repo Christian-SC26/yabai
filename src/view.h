@@ -99,7 +99,7 @@ struct window_animation_context
     struct window_proxy dim_proxy;
     float dim_peak_alpha;
     CVDisplayLinkRef display_link;
-    bool force_finish;
+    bool cancel;
 };
 
 struct balance_node

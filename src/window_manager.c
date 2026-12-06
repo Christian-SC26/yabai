@@ -672,13 +672,14 @@ static float window_manager_apply_easing(int easing, float t)
 }
 
 static struct window_animation_context *g_space_animation_context = NULL;
+static uint64_t g_space_animation_cooldown_until = 0;
 
-static void window_manager_finish_space_animation(void)
+static void window_manager_cancel_space_animation(void)
 {
     struct window_animation_context *context = __atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE);
     if (!context || !context->display_link) return;
 
-    __atomic_store_n(&context->force_finish, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&context->cancel, true, __ATOMIC_RELEASE);
     for (int i = 0; i < 250; ++i) {
         if (!__atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE)) return;
         usleep(1000);
@@ -698,7 +699,7 @@ static CVReturn window_manager_animate_window_list_thread_proc(CVDisplayLinkRef 
     double t = (double)(current_clock - context->animation_clock) / (double)(context->animation_duration * g_cv_host_clock_frequency);
     if (t <= 0.0) t = 0.0f;
     if (t >= 1.0) t = 1.0f;
-    if (__atomic_load_n(&context->force_finish, __ATOMIC_ACQUIRE)) t = 1.0;
+    if (__atomic_load_n(&context->cancel, __ATOMIC_ACQUIRE)) goto cleanup;
 
     float mt = window_manager_apply_easing(context->animation_easing, t);
 
@@ -748,6 +749,7 @@ static CVReturn window_manager_animate_window_list_thread_proc(CVDisplayLinkRef 
     CFRelease(transaction);
     if (t != 1.0f) goto out;
 
+cleanup:
     pthread_mutex_lock(&g_window_manager.window_animations_lock);
     SLSDisableUpdate(context->animation_connection);
     window_manager_notify_jankyborders(context->animation_list, context->animation_count, 1326, true, true);
@@ -936,10 +938,11 @@ static void window_manager_destroy_animation_context(struct window_animation_con
 bool window_manager_prepare_space_animation(void)
 {
     if (g_space_animation_context) {
-        if (g_space_animation_context->display_link) window_manager_finish_space_animation();
-        else window_manager_abort_space_animation();
+        window_manager_cancel_space_animation();
+        g_space_animation_cooldown_until = read_os_timer() + (uint64_t)(g_window_manager.space_animation_duration * 1000000000.0);
         return false;
     }
+    if (read_os_timer() < g_space_animation_cooldown_until) return false;
     if (g_window_manager.space_animation_type == SPACE_ANIMATION_NONE) return false;
     if (g_window_manager.space_animation_duration <= 0.0f) return false;
     if (!scripting_addition_is_sip_friendly()) return false;
@@ -1015,6 +1018,7 @@ void window_manager_animate_space_transition(uint64_t sid, int direction)
     struct window_animation_context *context = __atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE);
     if (!context) return;
 
+    g_space_animation_cooldown_until = read_os_timer() + (uint64_t)(context->animation_duration * 1000000000.0);
 
     int window_count = 0;
     uint32_t *window_list = space_window_list(sid, &window_count, false);
