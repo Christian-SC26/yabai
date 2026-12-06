@@ -1077,8 +1077,8 @@ void window_manager_animate_space_transition(uint64_t sid, int direction)
         int source_index = 0;
         int dest_index = 0;
         for (int i = 0; i < capture_count; ++i) {
-            float delay = 0.02f * (captures[i].role < 0 ? source_index++ : dest_index++);
-            captures[i].delay = delay < 0.16f ? delay : 0.16f;
+            float delay = 0.08f * (captures[i].role < 0 ? source_index++ : dest_index++);
+            captures[i].delay = delay < 0.4f ? delay : 0.4f;
         }
     }
 
