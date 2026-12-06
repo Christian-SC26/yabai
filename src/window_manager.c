@@ -938,8 +938,12 @@ static void window_manager_destroy_animation_context(struct window_animation_con
 bool window_manager_prepare_space_animation(void)
 {
     if (g_space_animation_context) {
-        window_manager_cancel_space_animation();
-        g_space_animation_cooldown_until = read_os_timer() + (uint64_t)(g_window_manager.space_animation_duration * 1000000000.0);
+        if (!g_space_animation_context->display_link) {
+            window_manager_abort_space_animation();
+        } else {
+            window_manager_cancel_space_animation();
+            g_space_animation_cooldown_until = read_os_timer() + (uint64_t)(g_window_manager.space_animation_duration * 1000000000.0);
+        }
         return false;
     }
     if (read_os_timer() < g_space_animation_cooldown_until) return false;
