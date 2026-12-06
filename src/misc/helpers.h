@@ -22,7 +22,8 @@
     ANIMATION_EASING_TYPE_ENTRY(ease_in_out_expo) \
     ANIMATION_EASING_TYPE_ENTRY(ease_in_circ) \
     ANIMATION_EASING_TYPE_ENTRY(ease_out_circ) \
-    ANIMATION_EASING_TYPE_ENTRY(ease_in_out_circ)
+    ANIMATION_EASING_TYPE_ENTRY(ease_in_out_circ) \
+    ANIMATION_EASING_TYPE_ENTRY(ease_out_back)
 
 enum animation_easing_type
 {
@@ -142,6 +143,14 @@ static inline float ease_out_circ(float t)
 static inline float ease_in_out_circ(float t)
 {
     return t < 0.5f ? (1.0f - sqrtf(1.0f - powf(2.0f * t, 2.0f))) / 2.0f : (sqrtf(1.0f - powf(-2.0f * t + 2.0f, 2.0f)) + 1.0f) / 2.0f;
+}
+
+static inline float ease_out_back(float t)
+{
+    const float c1 = 1.70158f;
+    const float c3 = c1 + 1.0f;
+    float u = t - 1.0f;
+    return 1.0f + c3 * u * u * u + c1 * u * u;
 }
 
 #pragma clang diagnostic push

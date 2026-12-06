@@ -1232,11 +1232,23 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
     }
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
+
+    bool animate_space = false;
+    int direction = 1;
+    if (!disable_sa && cur_did == new_did) {
+        int cur_index = space_manager_mission_control_index(cur_sid);
+        int new_index = space_manager_mission_control_index(sid);
+        if (cur_index != new_index) direction = new_index > cur_index ? 1 : -1;
+        animate_space = window_manager_prepare_space_animation();
+    }
+
     if (!disable_sa && scripting_addition_focus_space(sid)) {
+        if (animate_space) window_manager_animate_space_transition(sid, direction);
         if (cur_did != new_did) {
             display_manager_focus_display(new_did, sid);
         }
     } else {
+        if (animate_space) window_manager_abort_space_animation();
         space_manager_focus_space_using_gesture(new_did, sid);
     }
 
@@ -1286,10 +1298,22 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
     }
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
+
+    bool animate_space = false;
+    int direction = 1;
+    if (!disable_sa) {
+        int cur_index = space_manager_mission_control_index(cur_sid);
+        int new_index = space_manager_mission_control_index(sid);
+        if (cur_index != new_index) direction = new_index > cur_index ? 1 : -1;
+        animate_space = window_manager_prepare_space_animation();
+    }
+
     if (!disable_sa && scripting_addition_focus_space(sid)) {
+        if (animate_space) window_manager_animate_space_transition(sid, direction);
         return SPACE_OP_ERROR_SUCCESS;
     }
 
+    if (animate_space) window_manager_abort_space_animation();
     space_manager_focus_space_using_gesture(did, sid);
     return SPACE_OP_ERROR_SUCCESS;
 }

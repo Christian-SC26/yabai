@@ -52,6 +52,9 @@ struct window_capture
 {
     struct window *window;
     float x, y, w, h;
+    CGImageRef image;
+    int role;
+    float delay;
 };
 
 struct window_proxy
@@ -71,6 +74,11 @@ struct window_animation
     uint32_t wid;
     float x, y, w, h;
     int cid;
+    int space_animation_type;
+    float space_animation_dx;
+    int space_animation_role;
+    float space_animation_delay;
+    CGImageRef captured_image;
     struct window_proxy proxy;
     volatile bool skip;
 };
@@ -83,6 +91,15 @@ struct window_animation_context
     uint64_t animation_clock;
     struct window_animation *animation_list;
     int animation_count;
+    int space_animation_type;
+    float space_animation_dx;
+    bool display_frozen;
+    struct window_capture *source_window_list;
+    int source_window_count;
+    struct window_proxy dim_proxy;
+    float dim_peak_alpha;
+    CVDisplayLinkRef display_link;
+    bool force_finish;
 };
 
 struct balance_node

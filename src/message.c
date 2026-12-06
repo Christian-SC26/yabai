@@ -44,6 +44,9 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_OPACITY_DURATION      "window_opacity_duration"
 #define COMMAND_CONFIG_ANIMATION_DURATION    "window_animation_duration"
 #define COMMAND_CONFIG_ANIMATION_EASING      "window_animation_easing"
+#define COMMAND_CONFIG_SPACE_ANIMATION       "space_animation"
+#define COMMAND_CONFIG_SPACE_ANIMATION_DURATION "space_animation_duration"
+#define COMMAND_CONFIG_SPACE_ANIMATION_EASING "space_animation_easing"
 #define COMMAND_CONFIG_SHADOW                "window_shadow"
 #define COMMAND_CONFIG_MENUBAR_OPACITY       "menubar_opacity"
 #define COMMAND_CONFIG_ACTIVE_WINDOW_OPACITY "active_window_opacity"
@@ -1495,6 +1498,62 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 for (int i = 0; i < EASING_TYPE_COUNT; ++i) {
                     if (token_equals(value, animation_easing_type_str[i])) {
                         g_window_manager.window_animation_easing = i;
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match) daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPACE_ANIMATION)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", space_animation_type_str[g_window_manager.space_animation_type]);
+            } else {
+                bool match = false;
+                for (int i = 0; i < array_count(space_animation_type_str); ++i) {
+                    if (token_equals(value, space_animation_type_str[i]) ||
+                        (i == SPACE_ANIMATION_FADE && token_equals(value, "crossfade"))) {
+                        if (i != SPACE_ANIMATION_NONE && !scripting_addition_is_sip_friendly()) {
+                            daemon_fail(rsp, "command '%.*s' for domain '%.*s' requires System Integrity Protection to be partially disabled! ignoring request..\n", command.length, command.text, domain.length, domain.text);
+                        } else if (i != SPACE_ANIMATION_NONE && !CGPreflightScreenCaptureAccess()) {
+                            daemon_fail(rsp, "command '%.*s' for domain '%.*s' requires Screen Recording permissions! ignoring request..\n", command.length, command.text, domain.length, domain.text);
+                            CGRequestScreenCaptureAccess();
+                        } else {
+                            g_window_manager.space_animation_type = i;
+                        }
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match) daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPACE_ANIMATION_DURATION)) {
+            struct token_value value = token_to_value(get_token(&message));
+            if (value.type == TOKEN_TYPE_INVALID) {
+                fprintf(rsp, "%f\n", g_window_manager.space_animation_duration);
+            } else if (value.type == TOKEN_TYPE_FLOAT) {
+                if (value.float_value == 0.0f) {
+                    g_window_manager.space_animation_duration = value.float_value;
+                } else if (!scripting_addition_is_sip_friendly()) {
+                    daemon_fail(rsp, "command '%.*s' for domain '%.*s' requires System Integrity Protection to be partially disabled! ignoring request..\n", command.length, command.text, domain.length, domain.text);
+                } else if (CGPreflightScreenCaptureAccess()) {
+                    g_window_manager.space_animation_duration = value.float_value;
+                } else {
+                    daemon_fail(rsp, "command '%.*s' for domain '%.*s' requires Screen Recording permissions! ignoring request..\n", command.length, command.text, domain.length, domain.text);
+                    CGRequestScreenCaptureAccess();
+                }
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPACE_ANIMATION_EASING)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", animation_easing_type_str[g_window_manager.space_animation_easing]);
+            } else {
+                bool match = false;
+                for (int i = 0; i < EASING_TYPE_COUNT; ++i) {
+                    if (token_equals(value, animation_easing_type_str[i])) {
+                        g_window_manager.space_animation_easing = i;
                         match = true;
                         break;
                     }
