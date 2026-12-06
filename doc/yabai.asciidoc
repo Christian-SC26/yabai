@@ -271,7 +271,7 @@ Global Settings
 
 *space_animation* ['none|slide|parallax|fade|crossfade|zoom|cover|stagger|fade_dim']::
     Animation played when switching to another space on the same display. Both the old and the new space's windows are animated. +
-    'slide' moves the old windows out and the new windows in from the opposite side. 'parallax' moves the old windows a shorter distance for depth. 'fade' (or 'crossfade') fades the old windows out and the new windows in with a short slide. 'zoom' scales the old windows up while fading out and the new windows up from below while fading in. 'cover' slides the new windows over the old ones while the old windows shift slightly. 'stagger' is a slide where each window starts a little later than the one to its left. 'fade_dim' fades the windows; its dark layer does not composite reliably and is experimental. +
+    'slide' moves the old windows out and the new windows in from the opposite side. 'parallax' moves the old windows a shorter distance for depth. 'fade' (or 'crossfade') fades the old windows out and the new windows in with a short slide. 'zoom' scales the old windows up while fading out and the new windows up from below while fading in. 'cover' slides the new windows over the old ones while the old windows shift slightly. 'stagger' is a slide where each window starts a little later than the one to its left. 'fade_dim' fades the windows while a dark veil covers the display. +
     The desktop wallpaper still changes instantly. +
     Requires Screen Recording permissions. +
     System Integrity Protection must be partially disabled.
