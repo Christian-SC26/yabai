@@ -18,6 +18,63 @@ ANGRY_TEST(keepsInsertionPointOnTabSwap)
     ANGRY_ASSERT(view.insertion_point == 9506, "expected a pending insertion to follow the visible tab");
 }
 
+ANGRY_TEST(releasesCaptureFloatOnExplicitFloat)
+{
+    struct window win = { .id = 9520, .is_root = true };
+    win.id_ptr = &win.id;
+    window_set_flag(&win, WINDOW_FLOAT);
+    window_set_flag(&win, WINDOW_FLOAT_CAPTURE);
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+
+    window_manager_make_window_floating(&g_space_manager, &g_window_manager, &win, true, true);
+
+    ANGRY_ASSERT_ALL("expected an explicit float to keep the window floating and drop the capture marker",
+                     !window_check_flag(&win, WINDOW_FLOAT_CAPTURE),
+                     window_check_flag(&win, WINDOW_FLOAT));
+}
+
+ANGRY_TEST(transfersCaptureFloatToVisibleTab)
+{
+    struct window from = { .id = 9521 };
+    struct window to = { .id = 9522 };
+    window_set_flag(&from, WINDOW_FLOAT | WINDOW_FLOAT_CAPTURE);
+    window_set_flag(&to, WINDOW_TAB_MEMBER);
+
+    window_manager_hand_over_float(&from, &to);
+
+    ANGRY_ASSERT_ALL("expected the capture float to move to the visible tab",
+                     !window_check_flag(&from, WINDOW_FLOAT),
+                     window_check_flag(&from, WINDOW_TAB_MEMBER),
+                     window_check_flag(&to, WINDOW_FLOAT),
+                     window_check_flag(&to, WINDOW_FLOAT_CAPTURE),
+                     !window_check_flag(&to, WINDOW_TAB_MEMBER));
+}
+
+ANGRY_TEST(keepsIntentionalFloatWhenHandingOver)
+{
+    struct window from = { .id = 9523 };
+    struct window to = { .id = 9524 };
+    window_set_flag(&from, WINDOW_FLOAT);
+
+    window_manager_hand_over_float(&from, &to);
+
+    ANGRY_ASSERT_ALL("expected an intentional float to stay intentional",
+                     window_check_flag(&to, WINDOW_FLOAT),
+                     !window_check_flag(&to, WINDOW_FLOAT_CAPTURE));
+}
+
+ANGRY_TEST(capsApplicationAXRetries)
+{
+    struct process process = {0};
+    bool backed_off = true;
+
+    for (int i = 0; i < 10; ++i) backed_off = backed_off && process_ax_retry(&process) != 0;
+
+    ANGRY_ASSERT_ALL("expected application observation retries to back off for 10 attempts",
+                     backed_off,
+                     process_ax_retry(&process) == 0);
+}
+
 ANGRY_TEST(releasesTabMembersWhenDisabled)
 {
     struct window window = { .id = 9507 };

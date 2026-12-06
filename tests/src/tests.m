@@ -1243,6 +1243,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(answersConfigQueryReceivedOnDaemonSocket)                       \
     ANGRY_ENTRY(abortsWhenClientSendMessageReceivesNoArguments)                 \
     ANGRY_ENTRY(printsVersionAndExitsInParseArguments)                          \
+    ANGRY_ENTRY(releasesCaptureFloatOnExplicitFloat)                            \
+    ANGRY_ENTRY(transfersCaptureFloatToVisibleTab)                             \
+    ANGRY_ENTRY(keepsIntentionalFloatWhenHandingOver)                          \
+    ANGRY_ENTRY(capsApplicationAXRetries)                                      \
     ANGRY_ENTRY(keepsNativeTabsAfterMissionControl)                             \
     ANGRY_ENTRY(keepsInsertionPointOnTabSwap)                                   \
     ANGRY_ENTRY(releasesTabMembersWhenDisabled)                                 \

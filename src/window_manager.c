@@ -295,6 +295,17 @@ bool window_manager_should_manage_window(struct window *window)
     return (window_is_standard(window) && window_level_is_standard(window) && window_can_move(window)) || window_check_rule_flag(window, WINDOW_RULE_MANAGED);
 }
 
+// NOTE: these checks can answer wrong while an application is busy, which happens right after
+// yabai starts; validation runs them again for a window floated this way.
+static bool window_manager_window_must_float(struct window *window)
+{
+    return window_is_sticky(window->id)
+        || !window_can_move(window)
+        || !window_is_standard(window)
+        || !window_level_is_standard(window)
+        || (!window_can_resize(window) && window_is_undersized(window));
+}
+
 struct view *window_manager_find_managed_window(struct window_manager *wm, struct window *window)
 {
     return table_find(&wm->managed_window, &window->id);
@@ -1774,12 +1785,11 @@ struct window *window_manager_create_and_add_window(struct space_manager *sm, st
                 goto out;
             }
 
-            if (window_is_sticky(window->id) ||
-                !window_can_move(window) ||
-                !window_is_standard(window) ||
-                !window_level_is_standard(window) ||
-                (!window_can_resize(window) && window_is_undersized(window))) {
-                window_set_flag(window, WINDOW_FLOAT);
+            if (window_manager_window_must_float(window)) {
+                if (!window_check_flag(window, WINDOW_FLOAT)) {
+                    window_set_flag(window, WINDOW_FLOAT);
+                    window_set_flag(window, WINDOW_FLOAT_CAPTURE);
+                }
             }
         } else {
             debug("%s ignoring incorrectly marked window %s %d\n", __FUNCTION__, window->application->name, window->id);
@@ -1813,6 +1823,29 @@ struct window *window_manager_create_and_add_window(struct space_manager *sm, st
 
 out:
     return window;
+}
+
+bool window_manager_application_has_untracked_windows(struct window_manager *wm, struct application *application)
+{
+    CFArrayRef window_list = application_window_list(application);
+    if (!window_list) return false;
+
+    bool found = false;
+    for (int i = 0; i < CFArrayGetCount(window_list) && !found; ++i) {
+        AXUIElementRef window_ref = CFArrayGetValueAtIndex(window_list, i);
+        uint32_t window_id = ax_window_id(window_ref);
+        if (!window_id || window_manager_find_window(wm, window_id)) continue;
+
+        CFTypeRef role = NULL, subrole = NULL;
+        AXUIElementCopyAttributeValue(window_ref, kAXRoleAttribute, &role);
+        AXUIElementCopyAttributeValue(window_ref, kAXSubroleAttribute, &subrole);
+        found = role && CFEqual(role, kAXWindowRole) && !(subrole && CFEqual(subrole, kAXUnknownSubrole));
+        if (role) CFRelease(role);
+        if (subrole) CFRelease(subrole);
+    }
+
+    CFRelease(window_list);
+    return found;
 }
 
 struct window **window_manager_add_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application, int *count)
@@ -2332,7 +2365,11 @@ bool window_manager_add_existing_application_windows(struct space_manager *sm, s
 
             if (ts_buf_len(app_window_list) > 0) {
                 debug("%s: workaround failed to resolve all windows for %s\n", __FUNCTION__, application->name);
-                buf_push(wm->applications_to_refresh, application);
+                bool queued = false;
+                for (int i = 0; i < buf_len(wm->applications_to_refresh); ++i) {
+                    if (wm->applications_to_refresh[i] == application) { queued = true; break; }
+                }
+                if (!queued) buf_push(wm->applications_to_refresh, application);
             } else {
                 debug("%s: workaround resolved all windows for %s\n", __FUNCTION__, application->name);
             }
@@ -2444,6 +2481,7 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
     } else if (window_check_flag(b, WINDOW_FLOAT)) {
         if (!window_manager_is_window_eligible(b)) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
         window_clear_flag(b, WINDOW_FLOAT);
+        window_clear_flag(b, WINDOW_FLOAT_CAPTURE);
         if (window_check_flag(b, WINDOW_STICKY)) window_manager_make_window_sticky(sm, wm, b, false);
     }
 
@@ -2814,6 +2852,19 @@ enum window_op_error window_manager_apply_grid(struct space_manager *sm, struct 
     return WINDOW_OP_ERROR_SUCCESS;
 }
 
+void window_manager_hand_over_float(struct window *from, struct window *to)
+{
+    bool capture_float = window_check_flag(from, WINDOW_FLOAT_CAPTURE);
+
+    window_clear_flag(from, WINDOW_FLOAT);
+    window_clear_flag(from, WINDOW_FLOAT_CAPTURE);
+    window_set_flag(from, WINDOW_TAB_MEMBER);
+    window_clear_flag(to, WINDOW_FLOAT_CAPTURE);
+    if (capture_float) window_set_flag(to, WINDOW_FLOAT_CAPTURE);
+    window_set_flag(to, WINDOW_FLOAT);
+    window_clear_flag(to, WINDOW_TAB_MEMBER);
+}
+
 void window_manager_make_window_floating(struct space_manager *sm, struct window_manager *wm, struct window *window, bool should_float, bool force)
 {
     TIME_FUNCTION;
@@ -2835,9 +2886,11 @@ void window_manager_make_window_floating(struct space_manager *sm, struct window
             window_manager_remove_managed_window(wm, window->id);
             window_manager_purify_window(wm, window);
         }
+        window_clear_flag(window, WINDOW_FLOAT_CAPTURE);
         window_set_flag(window, WINDOW_FLOAT);
     } else {
         window_clear_flag(window, WINDOW_FLOAT);
+        window_clear_flag(window, WINDOW_FLOAT_CAPTURE);
 
         if (!window_check_flag(window, WINDOW_STICKY)) {
             if ((window_manager_should_manage_window(window)) && (!window_manager_find_managed_window(wm, window))) {
@@ -3310,6 +3363,10 @@ static void window_manager_check_for_windows_on_space(struct window_manager *wm,
             if (!window_can_resize(window) && window_ax_can_resize(window)) {
                 window_set_flag(window, WINDOW_RESIZABLE);
             }
+            if (window_check_flag(window, WINDOW_FLOAT_CAPTURE) && !window_manager_window_must_float(window)) {
+                window_clear_flag(window, WINDOW_FLOAT);
+                window_clear_flag(window, WINDOW_FLOAT_CAPTURE);
+            }
         }
 
         if (!window_manager_should_manage_window(window)) continue;
@@ -3504,8 +3561,25 @@ void window_manager_begin(struct space_manager *sm, struct window_manager *wm)
                 window_manager_add_application(wm, application);
                 window_manager_add_existing_application_windows(sm, wm, application, -1);
             } else {
+                bool ax_retry = application->ax_retry;
+                __block ProcessSerialNumber psn = process->psn;
                 application_unobserve(application);
                 application_destroy(application);
+
+                // NOTE: an application that is busy during startup was left out of the layout for
+                // good; retry it the way a launch does, which captures and tiles its windows.
+                uint64_t retry_delay = ax_retry ? process_ax_retry(process) : 0;
+                if (retry_delay) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, retry_delay), dispatch_get_main_queue(), ^{
+                        struct process *_process = process_manager_find_process(&g_process_manager, &psn);
+                        if (_process) {
+                            _process->recovering = true;
+                            event_loop_post(&g_event_loop, APPLICATION_LAUNCHED, _process, 0);
+                        }
+                    });
+                } else if (ax_retry) {
+                    debug("%s: giving up on %s (%d) after %d retries\n", __FUNCTION__, process->name, process->pid, process->ax_retry_count);
+                }
             }
         } else {
             debug("%s: %s (%d) is not observable, subscribing to activationPolicy changes\n", __FUNCTION__, process->name, process->pid);

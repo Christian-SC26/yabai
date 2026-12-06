@@ -124,7 +124,11 @@ enum window_flag
     // or leaves the group. WINDOW_CREATED skips tracked wids, so nothing else re-tiles it.
     WINDOW_TAB_MEMBER = 0x100,
     // NOTE: let go of by window_manager_check_real_fullscreen; tiled again when it leaves real fullscreen.
-    WINDOW_REAL_FULLSCREEN = 0x200
+    WINDOW_REAL_FULLSCREEN = 0x200,
+
+    // NOTE: floated by the checks at capture time, which a busy application can answer wrong
+    // right after yabai starts; validation re-checks them and may tile the window after all.
+    WINDOW_FLOAT_CAPTURE  = 0x400
 };
 
 enum window_rule_flag

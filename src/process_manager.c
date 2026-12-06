@@ -59,6 +59,8 @@ static struct process *process_create(ProcessSerialNumber psn, pid_t pid)
     }
 
     struct process *process = malloc(sizeof(struct process));
+    process->ax_retry_count = 0;
+    process->recovering = false;
     process->psn = psn;
     process->pid = pid;
     process->name = process_name;
@@ -280,6 +282,18 @@ bool process_manager_begin(struct process_manager *pm)
     return InstallEventHandler(pm->target, pm->handler, 3, pm->type, pm, &pm->ref) == noErr;
 }
 #pragma clang diagnostic pop
+
+uint64_t process_ax_retry(struct process *process)
+{
+    if (process->ax_retry_count >= 10) return 0;
+
+    uint64_t delay = 100000000ULL;
+    for (int i = 0; i < process->ax_retry_count && delay < 2000000000ULL; ++i) delay *= 2;
+    if (delay > 2000000000ULL) delay = 2000000000ULL;
+
+    ++process->ax_retry_count;
+    return delay;
+}
 
 struct process *process_manager_find_process(struct process_manager *pm, ProcessSerialNumber *psn)
 {

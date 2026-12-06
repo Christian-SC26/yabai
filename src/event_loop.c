@@ -210,16 +210,23 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
         application_destroy(application);
         debug("%s: could not observe notifications for %s (%d) (%d)\n", __FUNCTION__, process->name, process->pid, ax_retry);
 
-        if (ax_retry) {
+        uint64_t retry_delay = ax_retry ? process_ax_retry(process) : 0;
+        if (retry_delay) {
             __block ProcessSerialNumber psn = process->psn;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.1f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, retry_delay), dispatch_get_main_queue(), ^{
                 struct process *_process = process_manager_find_process(&g_process_manager, &psn);
                 if (_process) event_loop_post(&g_event_loop, APPLICATION_LAUNCHED, _process, 0);
             });
+        } else if (ax_retry) {
+            debug("%s: giving up on %s (%d) after %d retries\n", __FUNCTION__, process->name, process->pid, process->ax_retry_count);
         }
 
         return;
     }
+
+    bool recovering = process->recovering;
+    if (recovering) process->recovering = false;
+    process->ax_retry_count = 0;
 
     if (window_manager_find_lost_front_switched_event(&g_window_manager, process->pid)) {
         event_loop_post(&g_event_loop, APPLICATION_FRONT_SWITCHED, process, 0);
@@ -228,7 +235,7 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
 
     debug("%s: %s (%d)\n", __FUNCTION__, process->name, process->pid);
     window_manager_add_application(&g_window_manager, application);
-    event_signal_push(SIGNAL_APPLICATION_LAUNCHED, application);
+    if (!recovering) event_signal_push(SIGNAL_APPLICATION_LAUNCHED, application);
 
     int window_count;
     struct window **window_list = window_manager_add_application_windows(&g_space_manager, &g_window_manager, application, &window_count);
@@ -239,10 +246,13 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     //
 
     window_manager_add_existing_application_windows(&g_space_manager, &g_window_manager, application, -1);
+    if (recovering && g_window_manager.window_native_tabs) {
+        window_manager_add_existing_application_tabs(&g_space_manager, &g_window_manager, application);
+    }
     uint32_t prev_window_id = g_window_manager.focused_window_id;
 
     uint64_t sid;
-    bool default_origin = g_window_manager.window_origin_mode == WINDOW_ORIGIN_DEFAULT;
+    bool default_origin = recovering || g_window_manager.window_origin_mode == WINDOW_ORIGIN_DEFAULT;
 
     if (!default_origin) {
         if (g_window_manager.window_origin_mode == WINDOW_ORIGIN_FOCUSED) {
@@ -315,6 +325,7 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
 static EVENT_HANDLER(APPLICATION_TERMINATED)
 {
     struct process *process = context;
+
     struct application *application = window_manager_find_application(&g_window_manager, process->pid);
 
     if (!application) {
@@ -327,10 +338,11 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
     set_open_menus(application, 0);
     window_manager_remove_application(&g_window_manager, application->pid);
 
-    for (int i = 0; i < buf_len(g_window_manager.applications_to_refresh); ++i) {
+    for (int i = 0; i < buf_len(g_window_manager.applications_to_refresh);) {
         if (application == g_window_manager.applications_to_refresh[i]) {
             buf_del(g_window_manager.applications_to_refresh, i);
-            break;
+        } else {
+            ++i;
         }
     }
 
@@ -575,6 +587,30 @@ allow:
             debug("%s: %s has windows that are not yet resolved\n", __FUNCTION__, application->name);
             window_manager_add_existing_application_windows(&g_space_manager, &g_window_manager, application, i);
             break;
+        }
+    }
+
+    // NOTE: a window can appear without yabai seeing kAXWindowCreated, such as one that was
+    // ordered out while yabai captured the application at startup; capture it on the next switch.
+    // The AX probe can block while the application is busy, so do it at most once a second.
+    CFAbsoluteTime check_at = CFAbsoluteTimeGetCurrent();
+    bool check_untracked = check_at - application->untracked_checked_at >= 1.0;
+    if (check_untracked) application->untracked_checked_at = check_at;
+    if (check_untracked && window_manager_application_has_untracked_windows(&g_window_manager, application)) {
+        window_manager_add_existing_application_windows(&g_space_manager, &g_window_manager, application, -1);
+
+        // NOTE: a captured window can belong to another display's visible space, which this
+        // handler does not validate; do it here so the window does not keep a stale frame.
+        int display_count;
+        uint32_t *display_list = display_manager_active_display_list(&display_count);
+        for (int i = 0; display_list && i < display_count; ++i) {
+            int space_count;
+            uint64_t *space_list = display_space_list(display_list[i], &space_count);
+            for (int j = 0; space_list && j < space_count; ++j) {
+                if (space_list[j] != g_space_manager.current_space_id && space_is_visible(space_list[j])) {
+                    window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, space_list[j]);
+                }
+            }
         }
     }
 
@@ -963,10 +999,7 @@ static void tabbed_window_hand_over_focus(struct window *from, struct window *to
 // NOTE: a floating group has no node to swap, so the state has to move to the tab that took over.
 static void tabbed_window_hand_over_float(struct window *from, struct window *to)
 {
-    window_clear_flag(from, WINDOW_FLOAT);
-    window_set_flag(from, WINDOW_TAB_MEMBER);
-    window_set_flag(to, WINDOW_FLOAT);
-    window_clear_flag(to, WINDOW_TAB_MEMBER);
+    window_manager_hand_over_float(from, to);
 
     // NOTE: same as a swap -- the next tab pairs against the focused window.
     tabbed_window_hand_over_focus(from, to);
@@ -1131,6 +1164,7 @@ static bool tabbed_window_follow_float(struct window *window)
         g_tab_closed_float.pid = 0;
 
         if (dt < TAB_SWITCH_PAIR_MS) {
+            window_clear_flag(window, WINDOW_FLOAT_CAPTURE);
             window_set_flag(window, WINDOW_FLOAT);
             window_clear_flag(window, WINDOW_TAB_MEMBER);
             return true;
