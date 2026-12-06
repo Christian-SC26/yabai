@@ -525,6 +525,18 @@ bool scripting_addition_focus_space(uint64_t sid)
     return sa_payload_send(SA_OPCODE_SPACE_FOCUS);
 }
 
+bool scripting_addition_freeze_space(void)
+{
+    sa_payload_init();
+    return sa_payload_send(SA_OPCODE_SPACE_FREEZE);
+}
+
+bool scripting_addition_unfreeze_space(void)
+{
+    sa_payload_init();
+    return sa_payload_send(SA_OPCODE_SPACE_UNFREEZE);
+}
+
 bool scripting_addition_create_space(uint64_t sid)
 {
     sa_payload_init();

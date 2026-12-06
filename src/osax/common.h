@@ -45,6 +45,8 @@ enum sa_opcode
     SA_OPCODE_WINDOW_ORDER_IN       = 0x11,
     SA_OPCODE_WINDOW_LIST_TO_SPACE  = 0x12,
     SA_OPCODE_WINDOW_TO_SPACE       = 0x13,
+    SA_OPCODE_SPACE_FREEZE          = 0x14,
+    SA_OPCODE_SPACE_UNFREEZE        = 0x15,
 };
 
 #endif

@@ -1242,12 +1242,24 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
         animate_space = window_manager_prepare_space_animation();
     }
 
+    bool space_frozen = false;
+    if (animate_space) {
+        if (scripting_addition_freeze_space()) {
+            space_frozen = true;
+        } else {
+            window_manager_abort_space_animation();
+            animate_space = false;
+        }
+    }
+
     if (!disable_sa && scripting_addition_focus_space(sid)) {
         if (animate_space) window_manager_animate_space_transition(sid, direction);
+        if (space_frozen) scripting_addition_unfreeze_space();
         if (cur_did != new_did) {
             display_manager_focus_display(new_did, sid);
         }
     } else {
+        if (space_frozen) scripting_addition_unfreeze_space();
         if (animate_space) window_manager_abort_space_animation();
         space_manager_focus_space_using_gesture(new_did, sid);
     }
@@ -1308,11 +1320,23 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
         animate_space = window_manager_prepare_space_animation();
     }
 
+    bool space_frozen = false;
+    if (animate_space) {
+        if (scripting_addition_freeze_space()) {
+            space_frozen = true;
+        } else {
+            window_manager_abort_space_animation();
+            animate_space = false;
+        }
+    }
+
     if (!disable_sa && scripting_addition_focus_space(sid)) {
         if (animate_space) window_manager_animate_space_transition(sid, direction);
+        if (space_frozen) scripting_addition_unfreeze_space();
         return SPACE_OP_ERROR_SUCCESS;
     }
 
+    if (space_frozen) scripting_addition_unfreeze_space();
     if (animate_space) window_manager_abort_space_animation();
     space_manager_focus_space_using_gesture(did, sid);
     return SPACE_OP_ERROR_SUCCESS;

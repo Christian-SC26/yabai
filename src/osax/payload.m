@@ -52,6 +52,8 @@ extern int SLSMainConnectionID(void);
 extern CGError SLSGetConnectionPSN(int cid, ProcessSerialNumber *psn);
 extern CGError SLSGetWindowAlpha(int cid, uint32_t wid, float *alpha);
 extern CGError SLSSetWindowAlpha(int cid, uint32_t wid, float alpha);
+extern CGError SLSDisableUpdate(int cid);
+extern CGError SLSReenableUpdate(int cid);
 extern OSStatus SLSMoveWindowWithGroup(int cid, uint32_t wid, CGPoint *point);
 extern CGError SLSReassociateWindowsSpacesByGeometry(int cid, CFArrayRef window_list);
 extern CGError SLSGetWindowOwner(int cid, uint32_t wid, int *window_cid);
@@ -1138,6 +1140,12 @@ static void handle_message(int sockfd, char *message, int length)
     } break;
     case SA_OPCODE_SPACE_FOCUS: {
         do_space_focus(message, end);
+    } break;
+    case SA_OPCODE_SPACE_FREEZE: {
+        SLSDisableUpdate(SLSMainConnectionID());
+    } break;
+    case SA_OPCODE_SPACE_UNFREEZE: {
+        SLSReenableUpdate(SLSMainConnectionID());
     } break;
     case SA_OPCODE_SPACE_CREATE: {
         do_space_create(message, end);
