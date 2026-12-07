@@ -24,12 +24,49 @@ bool rfs_signing_allows_payload(uint32_t flags, bool amfi_bypass)
     return amfi_bypass || !(flags & (kSecCodeSignatureLibraryValidation | kSecCodeSignatureRestrict));
 }
 
+enum rfs_check_status rfs_classify_signing(uint32_t flags, bool is_rosetta, bool amfi_bypass, bool *has_library_validation)
+{
+    bool restricted = (flags & (kSecCodeSignatureLibraryValidation | kSecCodeSignatureRestrict)) != 0;
+    if (has_library_validation) *has_library_validation = restricted;
+    if (is_rosetta) return RFS_CHECK_ROSETTA;
+    if (restricted && !amfi_bypass) return RFS_CHECK_NEEDS_AMFI_BYPASS;
+    return RFS_CHECK_OK;
+}
+
 static bool rfs_amfi_bypass(void)
 {
     char bootargs[2048] = {0};
     size_t len = sizeof(bootargs) - 1;
     if (sysctlbyname("kern.bootargs", bootargs, &len, NULL, 0) != 0) return false;
     return strstr(bootargs, "amfi_get_out_of_my_way=1") || strstr(bootargs, "amfi_get_out_of_my_way=0x1");
+}
+
+static bool rfs_app_is_rosetta(NSRunningApplication *app)
+{
+#ifdef __arm64__
+    return app && app.executableArchitecture == NSBundleExecutableArchitectureX86_64;
+#else
+    (void) app;
+    return false;
+#endif
+}
+
+static uint32_t rfs_code_signing_flags(NSURL *url)
+{
+    uint32_t flags = 0;
+    if (!url) return flags;
+
+    SecStaticCodeRef code = NULL;
+    if (SecStaticCodeCreateWithPath((CFURLRef) url, kSecCSDefaultFlags, &code) == errSecSuccess) {
+        CFDictionaryRef info = NULL;
+        if (SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess && info) {
+            CFNumberRef number = CFDictionaryGetValue(info, kSecCodeInfoFlags);
+            if (number) CFNumberGetValue(number, kCFNumberSInt32Type, &flags);
+            CFRelease(info);
+        }
+        CFRelease(code);
+    }
+    return flags;
 }
 
 static char *rfs_unsupported_reason(pid_t pid)
@@ -41,29 +78,204 @@ static char *rfs_unsupported_reason(pid_t pid)
         NSURL *url = app.bundleURL;
         if (!url) return "it is not an app bundle";
 
-#ifdef __arm64__
-        if (app.executableArchitecture == NSBundleExecutableArchitectureX86_64) return "it runs under Rosetta";
-#endif
-
-        uint32_t flags = 0;
-        SecStaticCodeRef code = NULL;
-        if (SecStaticCodeCreateWithPath((CFURLRef) url, kSecCSDefaultFlags, &code) == errSecSuccess) {
-            CFDictionaryRef info = NULL;
-            if (SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess && info) {
-                CFNumberRef number = CFDictionaryGetValue(info, kSecCodeInfoFlags);
-                if (number) CFNumberGetValue(number, kCFNumberSInt32Type, &flags);
-                CFRelease(info);
-            }
-            CFRelease(code);
-        }
-
-        if (!rfs_signing_allows_payload(flags, rfs_amfi_bypass())) {
+        uint32_t flags = rfs_code_signing_flags(url);
+        enum rfs_check_status status = rfs_classify_signing(flags, rfs_app_is_rosetta(app), rfs_amfi_bypass(), NULL);
+        if (status == RFS_CHECK_ROSETTA) {
+            reason = "it runs under Rosetta";
+        } else if (status == RFS_CHECK_NEEDS_AMFI_BYPASS) {
             reason = "its code signature only loads libraries signed by its own team (library-validation); "
                      "add amfi_get_out_of_my_way=1 to the boot-args to allow it";
         }
     }
 
     return reason;
+}
+
+static bool rfs_parse_pid(const char *target, pid_t *out_pid)
+{
+    if (!target || !*target) return false;
+    for (const char *p = target; *p; ++p) {
+        if (*p < '0' || *p > '9') return false;
+    }
+    long value = strtol(target, NULL, 10);
+    if (value <= 0 || value > INT_MAX) return false;
+    *out_pid = (pid_t) value;
+    return true;
+}
+
+static NSString *rfs_app_display_name(NSRunningApplication *app, NSURL *url, const char *fallback)
+{
+    if (app && app.localizedName.length > 0) return app.localizedName;
+    if (url) {
+        NSString *name = url.lastPathComponent.stringByDeletingPathExtension;
+        if (name.length > 0) return name;
+    }
+    return fallback ? [NSString stringWithUTF8String:fallback] : @"(unknown)";
+}
+
+static NSURL *rfs_find_bundle_by_name(NSString *name)
+{
+    NSString *bundle_name = [name hasSuffix:@".app"] ? name : [name stringByAppendingString:@".app"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray<NSString *> *dirs = @[
+        @"/Applications",
+        @"/System/Applications",
+        @"/System/Applications/Utilities",
+        @"/System/Library/CoreServices",
+        [@"~/Applications" stringByExpandingTildeInPath]
+    ];
+
+    for (NSString *dir in dirs) {
+        NSString *path = [dir stringByAppendingPathComponent:bundle_name];
+        if ([fm fileExistsAtPath:path]) return [NSURL fileURLWithPath:path];
+    }
+    return nil;
+}
+
+static int rfs_check_one(FILE *out, FILE *err, const char *target, bool amfi_bypass)
+{
+    NSRunningApplication *matched_app = nil;
+    NSURL *url = nil;
+    NSArray<NSRunningApplication *> *running = [[NSWorkspace sharedWorkspace] runningApplications];
+
+    pid_t pid = 0;
+    if (rfs_parse_pid(target, &pid)) {
+        matched_app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        if (!matched_app) {
+            fprintf(err, "yabai: no running app with pid %d\n", pid);
+            return 1;
+        }
+        url = matched_app.bundleURL;
+    } else {
+        NSString *raw = [NSString stringWithUTF8String:target];
+        if ([raw containsString:@"/"] || [raw hasSuffix:@".app"]) {
+            NSString *expanded = [raw stringByExpandingTildeInPath];
+            if (![[NSFileManager defaultManager] fileExistsAtPath:expanded]) {
+                fprintf(err, "yabai: app not found at '%s'\n", target);
+                return 1;
+            }
+            url = [NSURL fileURLWithPath:expanded];
+            NSString *standardized = url.URLByStandardizingPath.path;
+            for (NSRunningApplication *app in running) {
+                if (app.bundleURL && [app.bundleURL.URLByStandardizingPath.path isEqualToString:standardized]) {
+                    matched_app = app;
+                    break;
+                }
+            }
+        } else {
+            NSString *needle = [raw hasSuffix:@".app"] ? raw.stringByDeletingPathExtension : raw;
+            for (int pass = 0; pass < 2 && !matched_app; ++pass) {
+                for (NSRunningApplication *app in running) {
+                    if (pass == 0 && app.activationPolicy != NSApplicationActivationPolicyRegular) continue;
+                    NSString *bundle_stem = app.bundleURL.lastPathComponent.stringByDeletingPathExtension;
+                    if ((app.localizedName && [app.localizedName caseInsensitiveCompare:needle] == NSOrderedSame) ||
+                        (bundle_stem && [bundle_stem caseInsensitiveCompare:needle] == NSOrderedSame)) {
+                        matched_app = app;
+                        break;
+                    }
+                }
+            }
+            url = matched_app ? matched_app.bundleURL : rfs_find_bundle_by_name(raw);
+            if (!matched_app && !url) {
+                fprintf(err, "yabai: could not find app '%s'\n", target);
+                return 1;
+            }
+        }
+    }
+
+    NSString *name = rfs_app_display_name(matched_app, url, target);
+    if (!url) {
+        fprintf(out, "%s: unsupported (not an app bundle)\n", name.UTF8String);
+        return 1;
+    }
+
+    uint32_t flags = rfs_code_signing_flags(url);
+    bool lib_val = false;
+    enum rfs_check_status status = rfs_classify_signing(flags, rfs_app_is_rosetta(matched_app), amfi_bypass, &lib_val);
+
+    if (status == RFS_CHECK_OK) {
+        if (lib_val) {
+            fprintf(out, "%s: ready (library-validation bypassed by amfi_get_out_of_my_way=1)\n", name.UTF8String);
+        } else {
+            fprintf(out, "%s: ready\n", name.UTF8String);
+        }
+        return 0;
+    }
+    if (status == RFS_CHECK_NEEDS_AMFI_BYPASS) {
+        fprintf(out, "%s: requires amfi_get_out_of_my_way=1 in boot-args (library-validation)\n", name.UTF8String);
+        return 1;
+    }
+
+    fprintf(out, "%s: unsupported (runs under Rosetta)\n", name.UTF8String);
+    return 1;
+}
+
+int rfs_check_stream(FILE *out, FILE *err, const char *target)
+{
+    int result = 0;
+
+    @autoreleasepool {
+        bool amfi_bypass = rfs_amfi_bypass();
+        if (target) {
+            return rfs_check_one(out, err, target, amfi_bypass);
+        }
+
+        fprintf(out, "boot-args amfi_get_out_of_my_way=1: %s\n", amfi_bypass ? "set" : "not set");
+
+        NSMutableArray<NSString *> *ready = [NSMutableArray array];
+        NSMutableArray<NSString *> *needs_amfi = [NSMutableArray array];
+        NSMutableArray<NSString *> *unsupported = [NSMutableArray array];
+        NSMutableSet<NSString *> *seen = [NSMutableSet set];
+
+        for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+            if (app.activationPolicy != NSApplicationActivationPolicyRegular) continue;
+            NSURL *url = app.bundleURL;
+            if (!url) continue;
+            NSString *path = url.URLByStandardizingPath.path;
+            if ([seen containsObject:path]) continue;
+            [seen addObject:path];
+
+            NSString *name = rfs_app_display_name(app, url, NULL);
+            uint32_t flags = rfs_code_signing_flags(url);
+            bool lib_val = false;
+            enum rfs_check_status status = rfs_classify_signing(flags, rfs_app_is_rosetta(app), amfi_bypass, &lib_val);
+
+            if (status == RFS_CHECK_OK) {
+                [ready addObject:lib_val ? [NSString stringWithFormat:@"%@ (library-validation)", name] : name];
+            } else if (status == RFS_CHECK_NEEDS_AMFI_BYPASS) {
+                [needs_amfi addObject:name];
+            } else {
+                [unsupported addObject:[NSString stringWithFormat:@"%@ (runs under Rosetta)", name]];
+            }
+        }
+
+        SEL cmp = @selector(localizedCaseInsensitiveCompare:);
+        [ready sortUsingSelector:cmp];
+        [needs_amfi sortUsingSelector:cmp];
+        [unsupported sortUsingSelector:cmp];
+
+        if (ready.count > 0) {
+            fprintf(out, "\nReady:\n");
+            for (NSString *entry in ready) fprintf(out, "  %s\n", entry.UTF8String);
+        }
+
+        if (needs_amfi.count > 0) {
+            fprintf(out, "\nRequires amfi_get_out_of_my_way=1 in boot-args (library-validation):\n");
+            for (NSString *entry in needs_amfi) fprintf(out, "  %s\n", entry.UTF8String);
+        }
+
+        if (unsupported.count > 0) {
+            fprintf(out, "\nUnsupported:\n");
+            for (NSString *entry in unsupported) fprintf(out, "  %s\n", entry.UTF8String);
+        }
+    }
+
+    return result;
+}
+
+int rfs_check(const char *target)
+{
+    return rfs_check_stream(stdout, stderr, target);
 }
 
 static void rfs_post(pid_t pid, const char *format, ...)

@@ -1350,6 +1350,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(parsesRealFullscreenRuleOptions)                            \
     ANGRY_ENTRY(rejectsUnknownMenubarModeInRule)                            \
     ANGRY_ENTRY(setsRealFullscreenMenubarDefaultFromConfig)                 \
+    ANGRY_ENTRY(classifiesRealFullscreenSigningAndRosetta)                  \
+    ANGRY_ENTRY(checksMissingRealFullscreenTargetApp)                       \
+    ANGRY_ENTRY(checksFinderBundleRealFullscreenCompatibility)              \
     ANGRY_ENTRY(bringsWindowToFrontBeforeExpose)                                \
     ANGRY_ENTRY(asksDockToExposeWindowsOfFrontApplication)                      \
     ANGRY_ENTRY(asksScriptingAdditionToScaleWindowForPictureInPicture)          \

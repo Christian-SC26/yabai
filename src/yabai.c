@@ -5,6 +5,7 @@
 #define SCRPT_ADD_LOAD_OPT      "--load-sa"
 #define SCRPT_ADD_UNINSTALL_OPT "--uninstall-sa"
 #define RFS_LOAD_OPT            "--load-rfs"
+#define RFS_CHECK_OPT           "--check-rfs"
 #define SERVICE_INSTALL_OPT     "--install-service"
 #define SERVICE_UNINSTALL_OPT   "--uninstall-service"
 #define SERVICE_START_OPT       "--start-service"
@@ -237,6 +238,7 @@ static void parse_arguments(int argc, char **argv)
                         "    --load-sa              Install and load the scripting-addition.\n"
                         "    --uninstall-sa         Uninstall the scripting-addition.\n"
                         "    --load-rfs <pid>       Load real-fullscreen into the app with the given pid.\n"
+                        "    --check-rfs [app]      List running apps and whether they need amfi_get_out_of_my_way=1 (or check one app).\n"
                         "    --install-service      Write launchd service file to disk.\n"
                         "    --uninstall-service    Remove launchd service file from disk.\n"
                         "    --start-service        Enable, load, and start the launchd service.\n"
@@ -273,6 +275,10 @@ static void parse_arguments(int argc, char **argv)
 
     if (string_equals(argv[1], RFS_LOAD_OPT)) {
         exit(argc > 2 ? scripting_addition_load_rfs((pid_t) atoi(argv[2])) : 1);
+    }
+
+    if (string_equals(argv[1], RFS_CHECK_OPT)) {
+        exit(rfs_check(argc > 2 ? argv[2] : NULL));
     }
 
     if (string_equals(argv[1], SERVICE_INSTALL_OPT)) {

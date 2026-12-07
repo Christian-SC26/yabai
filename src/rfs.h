@@ -33,6 +33,14 @@ enum rfs_support
     RFS_SUPPORT_NO
 };
 
+enum rfs_check_status
+{
+    RFS_CHECK_OK,
+    RFS_CHECK_NEEDS_AMFI_BYPASS,
+    RFS_CHECK_ROSETTA,
+    RFS_CHECK_NOT_A_BUNDLE
+};
+
 struct rfs_options
 {
     int8_t menubar;  // enum rfs_bar
@@ -49,6 +57,9 @@ extern struct rfs_options g_rfs_defaults;
 int rfs_bar_from_string(char *value);
 char *rfs_bar_to_string(int bar);
 bool rfs_signing_allows_payload(uint32_t flags, bool amfi_bypass);
+enum rfs_check_status rfs_classify_signing(uint32_t flags, bool is_rosetta, bool amfi_bypass, bool *has_library_validation);
+int rfs_check_stream(FILE *out, FILE *err, const char *target);
+int rfs_check(const char *target);
 char *rfs_load(struct application *application);
 char *rfs_toggle_window(struct window *window);
 void rfs_did_load(pid_t pid);

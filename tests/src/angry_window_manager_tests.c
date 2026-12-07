@@ -1561,3 +1561,53 @@ ANGRY_TEST(setsRealFullscreenMenubarDefaultFromConfig)
     g_rfs_defaults = saved;
     ANGRY_ASSERT(menubar == RFS_BAR_HOVER, "expected the config to set the menu bar mode for real fullscreen");
 }
+
+ANGRY_TEST(classifiesRealFullscreenSigningAndRosetta)
+{
+    bool lv1 = true, lv2 = false, lv3 = false, lv4 = false, lv5 = false;
+    enum rfs_check_status s1 = rfs_classify_signing(kSecCodeSignatureRuntime, false, false, &lv1);
+    enum rfs_check_status s2 = rfs_classify_signing(kSecCodeSignatureLibraryValidation, false, false, &lv2);
+    enum rfs_check_status s3 = rfs_classify_signing(kSecCodeSignatureRestrict, false, false, &lv3);
+    enum rfs_check_status s4 = rfs_classify_signing(kSecCodeSignatureLibraryValidation, false, true, &lv4);
+    enum rfs_check_status s5 = rfs_classify_signing(0, true, true, &lv5);
+    ANGRY_ASSERT_ALL("expected signing flags, AMFI bypass, and Rosetta to classify cleanly",
+                     s1 == RFS_CHECK_OK && !lv1,
+                     s2 == RFS_CHECK_NEEDS_AMFI_BYPASS && lv2,
+                     s3 == RFS_CHECK_NEEDS_AMFI_BYPASS && lv3,
+                     s4 == RFS_CHECK_OK && lv4,
+                     s5 == RFS_CHECK_ROSETTA && !lv5);
+}
+
+ANGRY_TEST(checksMissingRealFullscreenTargetApp)
+{
+    char out_buf[256] = {0};
+    char err_buf[256] = {0};
+    FILE *out = fmemopen(out_buf, sizeof(out_buf), "w");
+    FILE *err = fmemopen(err_buf, sizeof(err_buf), "w");
+    int rc_name = rfs_check_stream(out, err, "NoSuchRealFullscreenApp9999");
+    int rc_path = rfs_check_stream(out, err, "/Applications/NoSuchRealFullscreenApp9999.app");
+    fclose(out);
+    fclose(err);
+    ANGRY_ASSERT_ALL("expected missing app name and path to fail with diagnostics on stderr",
+                     rc_name == 1,
+                     rc_path == 1,
+                     strstr(err_buf, "could not find app") != NULL,
+                     strstr(err_buf, "app not found") != NULL);
+}
+
+ANGRY_TEST(checksFinderBundleRealFullscreenCompatibility)
+{
+    char out_buf[512] = {0};
+    char err_buf[256] = {0};
+    FILE *out = fmemopen(out_buf, sizeof(out_buf), "w");
+    FILE *err = fmemopen(err_buf, sizeof(err_buf), "w");
+    int rc = rfs_check_stream(out, err, "/System/Library/CoreServices/Finder.app");
+    fclose(out);
+    fclose(err);
+    bool amfi = rfs_amfi_bypass();
+    ANGRY_ASSERT_ALL("expected Finder to report library-validation and match AMFI boot-args",
+                     rc == (amfi ? 0 : 1),
+                     strstr(out_buf, "Finder:") != NULL,
+                     strstr(out_buf, "library-validation") != NULL,
+                     err_buf[0] == '\0');
+}
