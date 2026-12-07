@@ -596,8 +596,7 @@ allow:
     CFAbsoluteTime check_at = CFAbsoluteTimeGetCurrent();
     bool check_untracked = check_at - application->untracked_checked_at >= 1.0;
     if (check_untracked) application->untracked_checked_at = check_at;
-    if (check_untracked && window_manager_application_has_untracked_windows(&g_window_manager, application)) {
-        window_manager_add_existing_application_windows(&g_space_manager, &g_window_manager, application, -1);
+    if (check_untracked && window_manager_add_untracked_application_windows(&g_space_manager, &g_window_manager, application)) {
 
         // NOTE: a captured window can belong to another display's visible space, which this
         // handler does not validate; do it here so the window does not keep a stale frame.

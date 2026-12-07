@@ -1825,13 +1825,13 @@ out:
     return window;
 }
 
-bool window_manager_application_has_untracked_windows(struct window_manager *wm, struct application *application)
+bool window_manager_add_untracked_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application)
 {
     CFArrayRef window_list = application_window_list(application);
     if (!window_list) return false;
 
-    bool found = false;
-    for (int i = 0; i < CFArrayGetCount(window_list) && !found; ++i) {
+    bool added = false;
+    for (int i = 0; i < CFArrayGetCount(window_list); ++i) {
         AXUIElementRef window_ref = CFArrayGetValueAtIndex(window_list, i);
         uint32_t window_id = ax_window_id(window_ref);
         if (!window_id || window_manager_find_window(wm, window_id)) continue;
@@ -1839,13 +1839,18 @@ bool window_manager_application_has_untracked_windows(struct window_manager *wm,
         CFTypeRef role = NULL, subrole = NULL;
         AXUIElementCopyAttributeValue(window_ref, kAXRoleAttribute, &role);
         AXUIElementCopyAttributeValue(window_ref, kAXSubroleAttribute, &subrole);
-        found = role && CFEqual(role, kAXWindowRole) && !(subrole && CFEqual(subrole, kAXUnknownSubrole));
+        bool is_window = role && CFEqual(role, kAXWindowRole) && !(subrole && CFEqual(subrole, kAXUnknownSubrole));
         if (role) CFRelease(role);
         if (subrole) CFRelease(subrole);
+
+        if (is_window && window_manager_create_and_add_window(sm, wm, application, CFRetain(window_ref), window_id, false)) {
+            added = true;
+        }
     }
 
     CFRelease(window_list);
-    return found;
+    if (added) update_window_notifications();
+    return added;
 }
 
 struct window **window_manager_add_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application, int *count)
