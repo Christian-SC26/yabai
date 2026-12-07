@@ -48,7 +48,7 @@ yabai -m rule --add app="^Finder$"   real-fullscreen=off   # keep it out of this
 What to expect:
 
 - Apps in the App Sandbox work, such as TextEdit, Notes and Telegram.
-- Apps whose code signature uses library-validation refuse the library, such as Safari and Chromium-based browsers. `--toggle` names the reason. Adding `amfi_get_out_of_my_way=1` to the boot-args lets them load it. Apps running under Rosetta are not supported.
+- Apps whose code signature uses library-validation refuse the library, such as Finder, Safari and Chromium-based browsers. Run `yabai --check-rfs` to see which running apps are ready and which need `amfi_get_out_of_my_way=1` in the boot-args (or `yabai --check-rfs <app|path|pid>` for a single app). `--toggle` also prints the reason. Apps running under Rosetta are not supported.
 - Once the library is loaded, the green button and ctrl+cmd+f of that app use real fullscreen instead of a fullscreen space until the app quits.
 - If loading fails for an app that a rule matched, yabai does not try again until the app restarts. `--toggle` always tries again and shows the error.
 

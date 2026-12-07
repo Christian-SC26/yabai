@@ -2,12 +2,12 @@
 .\"     Title: yabai
 .\"    Author: [see the "AUTHOR(S)" section]
 .\" Generator: Asciidoctor 2.0.26
-.\"      Date: 2026-12-04
+.\"      Date: 2026-12-07
 .\"    Manual: Yabai Manual
 .\"    Source: Yabai
 .\"  Language: English
 .\"
-.TH "YABAI" "1" "2026-12-04" "Yabai" "Yabai Manual"
+.TH "YABAI" "1" "2026-12-07" "Yabai" "Yabai Manual"
 .ie \n(.g .ds Aq \(aq
 .el       .ds Aq '
 .ss \n[.ss] 0
@@ -55,6 +55,13 @@ Load real\-fullscreen into the app with the given pid. Must be run as root, for 
 The daemon runs \fIsudo \-n yabai \-\-load\-rfs <pid>\fP by itself, so this needs a sudoers entry without a password, like the one for \-\-load\-sa.
 .br
 The payload is installed by \-\-load\-sa, next to the scripting\-addition.
+.RE
+.sp
+\fB\-\-check\-rfs\fP [\fI<app|path|pid>\fP]
+.RS 4
+Show whether \fIamfi_get_out_of_my_way=1\fP is set in boot\-args and list running GUI apps grouped by whether they are ready for real\-fullscreen or require \fIamfi_get_out_of_my_way=1\fP (library\-validation).
+.br
+With an argument (app name, bundle path, or pid), checks that single app and exits 0 if ready or 1 otherwise.
 .RE
 .sp
 \fB\-\-uninstall\-sa\fP
