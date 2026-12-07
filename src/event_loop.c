@@ -599,6 +599,9 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
     }
 
 allow:
+    (void) 0;
+    int before_window_count = g_window_manager.window.count;
+
     for (int i = 0; i < buf_len(g_window_manager.applications_to_refresh); ++i) {
         if (application == g_window_manager.applications_to_refresh[i]) {
             debug("%s: %s has windows that are not yet resolved\n", __FUNCTION__, application->name);
@@ -610,22 +613,22 @@ allow:
     // NOTE: a window can appear without yabai seeing kAXWindowCreated, such as one that was
     // ordered out while yabai captured the application at startup; capture it on the next switch.
     // The AX probe can block while the application is busy, so do it at most once a second.
-    CFAbsoluteTime check_at = CFAbsoluteTimeGetCurrent();
-    bool check_untracked = check_at - application->untracked_checked_at >= 1.0;
-    if (check_untracked) application->untracked_checked_at = check_at;
-    if (check_untracked && window_manager_add_untracked_application_windows(&g_space_manager, &g_window_manager, application)) {
+    uint64_t check_at = read_os_timer();
+    bool check_untracked = !application->untracked_checked_at || (check_at - application->untracked_checked_at) >= read_os_freq();
+    if (check_untracked) {
+        application->untracked_checked_at = check_at;
+        window_manager_add_untracked_application_windows(&g_space_manager, &g_window_manager, application);
+    }
 
+    if (g_window_manager.window.count != before_window_count) {
         // NOTE: a captured window can belong to another display's visible space, which this
         // handler does not validate; do it here so the window does not keep a stale frame.
         int display_count;
         uint32_t *display_list = display_manager_active_display_list(&display_count);
         for (int i = 0; display_list && i < display_count; ++i) {
-            int space_count;
-            uint64_t *space_list = display_space_list(display_list[i], &space_count);
-            for (int j = 0; space_list && j < space_count; ++j) {
-                if (space_list[j] != g_space_manager.current_space_id && space_is_visible(space_list[j])) {
-                    window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, space_list[j]);
-                }
+            uint64_t sid = display_space_id(display_list[i]);
+            if (sid && sid != g_space_manager.current_space_id && space_is_user(sid)) {
+                window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sid);
             }
         }
     }
