@@ -235,7 +235,27 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
 
     debug("%s: %s (%d)\n", __FUNCTION__, process->name, process->pid);
     window_manager_add_application(&g_window_manager, application);
-    if (!recovering) event_signal_push(SIGNAL_APPLICATION_LAUNCHED, application);
+
+    if (recovering) {
+        window_manager_add_existing_application_windows(&g_space_manager, &g_window_manager, application, -1);
+        if (g_window_manager.window_native_tabs) {
+            window_manager_add_existing_application_tabs(&g_space_manager, &g_window_manager, application);
+        }
+
+        int display_count;
+        uint32_t *display_list = display_manager_active_display_list(&display_count);
+        for (int i = 0; display_list && i < display_count; ++i) {
+            uint64_t sid = display_space_id(display_list[i]);
+            if (sid && space_is_user(sid)) {
+                window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sid);
+            }
+        }
+
+        update_window_notifications();
+        return;
+    }
+
+    event_signal_push(SIGNAL_APPLICATION_LAUNCHED, application);
 
     int window_count;
     struct window **window_list = window_manager_add_application_windows(&g_space_manager, &g_window_manager, application, &window_count);
@@ -246,13 +266,10 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     //
 
     window_manager_add_existing_application_windows(&g_space_manager, &g_window_manager, application, -1);
-    if (recovering && g_window_manager.window_native_tabs) {
-        window_manager_add_existing_application_tabs(&g_space_manager, &g_window_manager, application);
-    }
     uint32_t prev_window_id = g_window_manager.focused_window_id;
 
     uint64_t sid;
-    bool default_origin = recovering || g_window_manager.window_origin_mode == WINDOW_ORIGIN_DEFAULT;
+    bool default_origin = g_window_manager.window_origin_mode == WINDOW_ORIGIN_DEFAULT;
 
     if (!default_origin) {
         if (g_window_manager.window_origin_mode == WINDOW_ORIGIN_FOCUSED) {
