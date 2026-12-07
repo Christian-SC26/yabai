@@ -6,6 +6,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [7.10.0] - 2026-12-07
+### Added
+- **Real fullscreen compatibility check (`--check-rfs`)**: `yabai --check-rfs` reports whether `amfi_get_out_of_my_way=1` is set in `boot-args` and lists running GUI applications grouped by whether they are ready for real fullscreen or require `amfi_get_out_of_my_way=1` due to `library-validation` (such as Finder, Safari, and Chromium-based browsers), or are unsupported (Rosetta). Passing an app name, `.app` path, or PID (`yabai --check-rfs Finder`) checks that single application and exits 0 if ready or 1 otherwise ([#23](https://github.com/Christian-SC26/yabai/issues/23))
+
 ## [7.9.1] - 2026-12-07
 ### Fixed
 - **Windows tiled again after the service restarts**: an application that was busy while yabai started was skipped when yabai looked for its windows, so its windows were never tracked and kept their old frames, as if they were floating. yabai now retries such an application the way it retries one that launches, and tiles its windows. A window that was floated because a capture check answered wrong is now re-checked when its space is validated, and tiled again if it qualifies. A window yabai never saw created, such as one that was ordered out while it captured the application, is captured when the application is next brought to the front.
@@ -1108,7 +1112,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.9.1...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.10.0...HEAD
+[7.10.0]: https://github.com/Christian-SC26/yabai/compare/v7.9.1...v7.10.0
 [7.9.1]: https://github.com/Christian-SC26/yabai/compare/v7.9.0...v7.9.1
 [7.9.0]: https://github.com/Christian-SC26/yabai/compare/v7.8.0...v7.9.0
 [7.8.0]: https://github.com/Christian-SC26/yabai/compare/v7.7.0...v7.8.0
