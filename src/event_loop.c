@@ -1108,6 +1108,7 @@ static EVENT_HANDLER(WINDOW_CREATED)
 static struct {
     pid_t pid;
     uint64_t time;
+    bool capture_float;
 } g_tab_closed_float;
 
 #define TAB_PROMOTE_MS 50.0f
@@ -1147,6 +1148,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     } else if (g_window_manager.window_native_tabs && window_check_flag(window, WINDOW_FLOAT)) {
         g_tab_closed_float.pid = window->application->pid;
         g_tab_closed_float.time = read_os_timer();
+        g_tab_closed_float.capture_float = window_check_flag(window, WINDOW_FLOAT_CAPTURE);
     }
 
     if (g_mouse_state.window == window) g_mouse_state.window = NULL;
@@ -1177,10 +1179,13 @@ static bool tabbed_window_follow_float(struct window *window)
     // NOTE: the tab comes forward after the destroy when the floating tab was closed.
     if (g_tab_closed_float.pid == window->application->pid) {
         float dt = ((float)(read_os_timer() - g_tab_closed_float.time)) * (1000.0f / (float) read_os_freq());
+        bool capture_float = g_tab_closed_float.capture_float;
         g_tab_closed_float.pid = 0;
+        g_tab_closed_float.capture_float = false;
 
         if (dt < TAB_SWITCH_PAIR_MS) {
             window_clear_flag(window, WINDOW_FLOAT_CAPTURE);
+            if (capture_float) window_set_flag(window, WINDOW_FLOAT_CAPTURE);
             window_set_flag(window, WINDOW_FLOAT);
             window_clear_flag(window, WINDOW_TAB_MEMBER);
             return true;

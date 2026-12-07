@@ -63,6 +63,36 @@ ANGRY_TEST(keepsIntentionalFloatWhenHandingOver)
                      !window_check_flag(&to, WINDOW_FLOAT_CAPTURE));
 }
 
+ANGRY_TEST(preservesCaptureFloatWhenClosingFloatingTab)
+{
+    struct application app = { .pid = 49525 };
+    struct window next_capture = { .id = 9525, .application = &app };
+    window_set_flag(&next_capture, WINDOW_TAB_MEMBER);
+
+    g_tab_closed_float.pid = app.pid;
+    g_tab_closed_float.time = read_os_timer();
+    g_tab_closed_float.capture_float = true;
+    bool followed_capture = tabbed_window_follow_float(&next_capture);
+
+    struct window next_intentional = { .id = 9526, .application = &app };
+    window_set_flag(&next_intentional, WINDOW_TAB_MEMBER | WINDOW_FLOAT_CAPTURE);
+
+    g_tab_closed_float.pid = app.pid;
+    g_tab_closed_float.time = read_os_timer();
+    g_tab_closed_float.capture_float = false;
+    bool followed_intentional = tabbed_window_follow_float(&next_intentional);
+
+    ANGRY_ASSERT_ALL("expected closing a floating tab to propagate its capture-float marker",
+                     followed_capture,
+                     window_check_flag(&next_capture, WINDOW_FLOAT),
+                     window_check_flag(&next_capture, WINDOW_FLOAT_CAPTURE),
+                     !window_check_flag(&next_capture, WINDOW_TAB_MEMBER),
+                     followed_intentional,
+                     window_check_flag(&next_intentional, WINDOW_FLOAT),
+                     !window_check_flag(&next_intentional, WINDOW_FLOAT_CAPTURE),
+                     !window_check_flag(&next_intentional, WINDOW_TAB_MEMBER));
+}
+
 ANGRY_TEST(capsApplicationAXRetries)
 {
     struct process process = {0};
