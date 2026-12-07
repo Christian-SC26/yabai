@@ -3573,8 +3573,8 @@ void window_manager_begin(struct space_manager *sm, struct window_manager *wm)
 
                 // NOTE: an application that is busy during startup was left out of the layout for
                 // good; retry it the way a launch does, which captures and tiles its windows.
-                uint64_t retry_delay = ax_retry ? process_ax_retry(process) : 0;
-                if (retry_delay) {
+                if (ax_retry) {
+                    uint64_t retry_delay = process_ax_retry(process);
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, retry_delay), dispatch_get_main_queue(), ^{
                         struct process *_process = process_manager_find_process(&g_process_manager, &psn);
                         if (_process) {
@@ -3582,8 +3582,6 @@ void window_manager_begin(struct space_manager *sm, struct window_manager *wm)
                             event_loop_post(&g_event_loop, APPLICATION_LAUNCHED, _process, 0);
                         }
                     });
-                } else if (ax_retry) {
-                    debug("%s: giving up on %s (%d) after %d retries\n", __FUNCTION__, process->name, process->pid, process->ax_retry_count);
                 }
             }
         } else {
