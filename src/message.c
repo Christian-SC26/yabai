@@ -1256,19 +1256,19 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_RFS_NEW_WINDOW)) {
-    struct token value = get_token(&message);
-    if (!token_is_valid(value)) {
-        fprintf(rsp, "%s\n", g_rfs_new_window == RFS_NEW_WINDOW_SUSPEND ? "suspend" : g_rfs_new_window == RFS_NEW_WINDOW_ABOVE ? "above" : "legacy");
-    } else if (token_equals(value, "legacy")) {
-        g_rfs_new_window = RFS_NEW_WINDOW_LEGACY;
-    } else if (token_equals(value, "suspend")) {
-        g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
-    } else if (token_equals(value, "above")) {
-        g_rfs_new_window = RFS_NEW_WINDOW_ABOVE;
-    } else {
-        daemon_fail(rsp, "unknown value '%.*s', expected legacy, suspend, or above.\n", value.length, value.text);
-    }
-} else if (token_equals(command, COMMAND_CONFIG_FFM)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", g_rfs_new_window == RFS_NEW_WINDOW_SUSPEND ? "suspend" : g_rfs_new_window == RFS_NEW_WINDOW_ABOVE ? "above" : "legacy");
+            } else if (token_equals(value, "legacy")) {
+                g_rfs_new_window = RFS_NEW_WINDOW_LEGACY;
+            } else if (token_equals(value, "suspend")) {
+                g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+            } else if (token_equals(value, "above")) {
+                g_rfs_new_window = RFS_NEW_WINDOW_ABOVE;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s', expected legacy, suspend, or above.\n", value.length, value.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_FFM)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
                 fprintf(rsp, "%s\n", ffm_mode_str[g_window_manager.ffm_mode]);
