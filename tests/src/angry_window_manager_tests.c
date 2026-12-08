@@ -1679,6 +1679,20 @@ ANGRY_TEST(configuresManuallyLoadedAppWhenRuleOptionsChange)
                      !angry_rfs_posted("com.asmvik.yabai.rfs.4424", "enable"));
 }
 
+ANGRY_TEST(clearsRealFullscreenRuleWhenOffRuleIsRemoved)
+{
+    struct application app = { .pid = 4437, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED,
+                               .rfs_rule = RULE_PROP_OFF, .rfs_pending_wid = 94041 };
+    window_manager_add_application(&g_window_manager, &app);
+    rfs_recompute_rule_off();
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected removing the off rule to unblock the app and re-enable the payload",
+                     app.rfs_rule == RULE_PROP_UD,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4437", "enable"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4437", "configure 0 0 0"));
+}
+
 ANGRY_TEST(keepsLibraryValidatedAppsFromRealFullscreen)
 {
     ANGRY_ASSERT_ALL("expected library-validation and restrict to refuse the payload unless AMFI is out of the way",

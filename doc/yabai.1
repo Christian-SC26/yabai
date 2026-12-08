@@ -55,6 +55,14 @@ Load real\-fullscreen into the app with the given pid. Must be run as root, for 
 The daemon runs \fIsudo \-n yabai \-\-load\-rfs <pid>\fP by itself, so this needs a sudoers entry without a password, like the one for \-\-load\-sa.
 .br
 The payload is installed by \-\-load\-sa, next to the scripting\-addition.
+.br
+After upgrading yabai, run \-\-load\-sa again and relaunch an app that already has real\-fullscreen loaded; a running app keeps the payload it was loaded with.
+.br
+Real\-fullscreen injects code into the target app. It requires System Integrity Protection to be partially disabled, which weakens system protections for every app until SIP is enabled again.
+.br
+Apps with library validation additionally require \fIamfi_get_out_of_my_way=1\fP in boot\-args, which weakens code\-injection protection for every app on the system.
+.br
+Only use real\-fullscreen where that trade\-off is acceptable.
 .RE
 .sp
 \fB\-\-check\-rfs\fP [\fI<app|path|pid>\fP]
@@ -1193,7 +1201,7 @@ Window should enter native macOS fullscreen mode.
 .sp
 \fBreal\-fullscreen=\fI<BOOL_SEL>\fP\fP
 .RS 4
-\fIon\fP loads real\-fullscreen into the app as soon as one of its windows matches, so its green button and ctrl+cmd+f enter real\-fullscreen. \fIoff\fP keeps real\-fullscreen out of the app, also for \fBwindow \-\-toggle real\-fullscreen\fP.
+\fIon\fP loads real\-fullscreen into the app as soon as one of its windows matches, so its green button and ctrl+cmd+f enter real\-fullscreen. \fIoff\fP keeps real\-fullscreen out of the app and disables it in an app that already has it loaded, including \fBwindow \-\-toggle real\-fullscreen\fP.
 .RE
 .sp
 \fBtitlebar=\fI<BOOL_SEL>\fP\fP

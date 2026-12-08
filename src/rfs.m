@@ -504,6 +504,38 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
     if (changed && application->rfs_state == RFS_STATE_LOADED) rfs_send_configuration(application);
 }
 
+void rfs_recompute_rule_off(void)
+{
+    table_for (struct application *application, g_window_manager.application, {
+        if (application->rfs_rule != RULE_PROP_OFF) continue;
+
+        bool still_off = false;
+        table_for (struct window *window, g_window_manager.window, {
+            if (still_off || window->application != application || !window->is_root) continue;
+            char *window_title = window_title_ts(window);
+            char *window_role = window_role_ts(window);
+            char *window_subrole = window_subrole_ts(window);
+            for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {
+                struct rule *rule = &g_window_manager.rules[i];
+                if (rule_check_flag(rule, RULE_ONE_SHOT)) continue;
+                if (rule->effects.real_fullscreen != RULE_PROP_OFF) continue;
+                if (!window_manager_rule_matches_window(rule, window, window_title, window_role, window_subrole)) continue;
+                still_off = true;
+                break;
+            }
+        })
+
+        if (still_off) continue;
+
+        application->rfs_rule = RULE_PROP_UD;
+        application->rfs_pending_wid = 0;
+        if (application->rfs_state == RFS_STATE_LOADED) {
+            rfs_post(application->pid, "enable");
+            rfs_send_configuration(application);
+        }
+    })
+}
+
 void rfs_reconfigure_all(void)
 {
     table_for (struct application *application, g_window_manager.application, {
