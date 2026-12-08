@@ -327,7 +327,7 @@ static void rfs_schedule_load_start(pid_t pid, uint64_t generation)
 {
     if (!g_event_loop.is_running) return;
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.1f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         struct rfs_load_result *result = malloc(sizeof(struct rfs_load_result));
         if (!result) return;
         result->pid = pid;
@@ -435,14 +435,15 @@ void rfs_did_load(pid_t pid)
 {
     struct application *application = window_manager_find_application(&g_window_manager, pid);
     if (!application) return;
-    if (application->rfs_state == RFS_STATE_NONE) return;
 
     debug("%s: real-fullscreen loaded into %s (%d)\n", __FUNCTION__, application->name, pid);
     application->rfs_state = RFS_STATE_LOADED;
     rfs_send_configuration(application);
 
     if (application->rfs_pending_wid) {
-        rfs_post(pid, "toggle %u", application->rfs_pending_wid);
+        if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
+            rfs_post(pid, "toggle %u", application->rfs_pending_wid);
+        }
         application->rfs_pending_wid = 0;
     }
 }
@@ -462,7 +463,14 @@ void rfs_did_finish_load(struct rfs_load_result *result)
     if (result->status == RFS_LOAD_OK) return;
 
     application->rfs_state = RFS_STATE_FAILED;
+    application->rfs_pending_wid = 0;
     debug("%s: real-fullscreen load %s for %s (%d)\n", __FUNCTION__, result->status == RFS_LOAD_TIMEOUT ? "timed out" : "failed", application->name, application->pid);
+}
+
+void rfs_did_destroy_window(struct window *window)
+{
+    if (!window || !window->application) return;
+    if (window->application->rfs_pending_wid == window->id) window->application->rfs_pending_wid = 0;
 }
 
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects)

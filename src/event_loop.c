@@ -1129,6 +1129,8 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
         return;
     }
 
+    rfs_did_destroy_window(window);
+
     debug("%s: %s %d\n", __FUNCTION__, window->application ? window->application->name : "<unknown>", window->id);
 
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
