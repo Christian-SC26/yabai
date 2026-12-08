@@ -416,6 +416,7 @@ char *rfs_load(struct application *application)
 char *rfs_toggle_window(struct window *window)
 {
     struct application *application = window->application;
+    if (application->rfs_suspended_wid == window->id) application->rfs_suspended_wid = 0;
 
     // NOTE: a toggle by hand tries again after a failed load, a rule does not.
     if (application->rfs_state == RFS_STATE_FAILED) application->rfs_state = RFS_STATE_NONE;
@@ -579,6 +580,8 @@ void rfs_did_focus_window(struct window *window)
     table_for (struct window *candidate, g_window_manager.window, {
         if (candidate != window && candidate->rfs_above_wid) rfs_reset_above_window(candidate);
     })
+
+    if (!window->is_root) return;
 
     if (application->rfs_suspended_wid == window->id) {
         application->rfs_suspended_wid = 0;

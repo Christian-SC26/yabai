@@ -1738,8 +1738,8 @@ ANGRY_TEST(suspendsRealFullscreenWhenAnotherAppTakesFocus)
 {
     struct application rfs_app = { .pid = 4425, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
     struct application other_app = { .pid = 4426, .name = "other_app", .rfs_state = RFS_STATE_NONE };
-    struct window rfs_win = { .id = 94025, .application = &rfs_app };
-    struct window other_win = { .id = 94026, .application = &other_app };
+    struct window rfs_win = { .id = 94025, .application = &rfs_app, .is_root = true };
+    struct window other_win = { .id = 94026, .application = &other_app, .is_root = true };
     window_set_flag(&rfs_win, WINDOW_REAL_FULLSCREEN);
     window_manager_add_window(&g_window_manager, &rfs_win);
     window_manager_add_window(&g_window_manager, &other_win);
@@ -1778,6 +1778,39 @@ ANGRY_TEST(resetsAboveRealFullscreenWindowWhenFullscreenEnds)
     ANGRY_ASSERT_ALL("expected the above window to return to the automatic layer",
                      above_win.rfs_above_wid == 0,
                      above_win.layer == LAYER_AUTO);
+}
+
+ANGRY_TEST(doesNotSuspendRealFullscreenForChildWindow)
+{
+    struct application rfs_app = { .pid = 4431, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct application child_app = { .pid = 4432, .name = "child_app", .rfs_state = RFS_STATE_LOADED };
+    struct window rfs_win = { .id = 94036, .application = &rfs_app, .is_root = true };
+    struct window child = { .id = 94037, .application = &child_app, .is_root = false };
+    window_set_flag(&rfs_win, WINDOW_REAL_FULLSCREEN);
+    window_manager_add_window(&g_window_manager, &rfs_win);
+    window_manager_add_window(&g_window_manager, &child);
+
+    enum rfs_new_window saved = g_rfs_new_window;
+    g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+    rfs_did_focus_window(&child);
+    g_rfs_new_window = saved;
+
+    window_manager_remove_window(&g_window_manager, rfs_win.id);
+    window_manager_remove_window(&g_window_manager, child.id);
+    ANGRY_ASSERT_ALL("expected a child window to leave real fullscreen alone",
+                     rfs_app.rfs_suspended_wid == 0,
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4431", "toggle 94036"));
+}
+
+ANGRY_TEST(clearsSuspendedRealFullscreenWhenToggledByHand)
+{
+    struct application app = { .pid = 4433, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_suspended_wid = 94038 };
+    struct window win = { .id = 94038, .application = &app };
+    char *error = rfs_toggle_window(&win);
+    ANGRY_ASSERT_ALL("expected a manual toggle to clear the suspended state",
+                     error == NULL,
+                     app.rfs_suspended_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4433", "toggle 94038"));
 }
 
 ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
