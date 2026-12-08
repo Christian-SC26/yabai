@@ -104,6 +104,7 @@ struct window
     bool is_eligible;
     uint8_t notification;
     uint8_t rule_flags;
+    uint8_t rfs_titlebar; // RULE_PROP_*, 0 = no titlebar rule for this window
     uint16_t flags;
     float opacity;
     int layer;

@@ -1839,6 +1839,94 @@ ANGRY_TEST(suspendsEveryRealFullscreenWindowOnTheFocusedSpace)
                      second.rfs_suspended);
 }
 
+ANGRY_TEST(sendsTitlebarRuleToMatchedWindowOnly)
+{
+    struct application app = { .pid = 4422, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window matched = { .id = 94022, .application = &app };
+    struct window other = { .id = 94023, .application = &app };
+    struct rule_effects effects = { .rfs_titlebar = RULE_PROP_OFF };
+
+    window_manager_apply_rule_effects_to_window(&g_space_manager, &g_window_manager, &matched, &effects);
+
+    ANGRY_ASSERT_ALL("expected the titlebar rule to reach the window it matched and no other",
+                     matched.rfs_titlebar == RULE_PROP_OFF,
+                     other.rfs_titlebar == RULE_PROP_UD,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4422", "configure-window 94022 1"),
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4422", "configure-window 94023 1"));
+}
+
+ANGRY_TEST(keepsMenubarAndDockAppWideForTitlebarRule)
+{
+    struct application app = { .pid = 4423, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_rule = RULE_PROP_ON };
+    struct window win = { .id = 94024, .application = &app };
+    struct rule_effects effects = { .rfs_titlebar = RULE_PROP_OFF, .rfs_menubar = RFS_BAR_HOVER, .rfs_dock = RFS_BAR_SHOW };
+
+    window_manager_apply_rule_effects_to_window(&g_space_manager, &g_window_manager, &win, &effects);
+
+    ANGRY_ASSERT_ALL("expected menu bar and Dock on the app and titlebar on the window",
+                     app.rfs_options.menubar == RFS_BAR_HOVER,
+                     app.rfs_options.dock == RFS_BAR_SHOW,
+                     app.rfs_options.titlebar == RULE_PROP_UD,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4423", "configure 1 2 0"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4423", "configure-window 94024 1"));
+}
+
+ANGRY_TEST(sendsWindowTitlebarOverrideWhenPayloadLoads)
+{
+    struct application app = { .pid = 4424, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING };
+    struct window win = { .id = 94025, .application = &app, .rfs_titlebar = RULE_PROP_OFF };
+    table_add(&g_window_manager.window, &win.id, &win);
+    window_manager_add_application(&g_window_manager, &app);
+
+    rfs_did_load(app.pid);
+
+    table_remove(&g_window_manager.window, &win.id);
+    window_manager_remove_application(&g_window_manager, app.pid);
+
+    ANGRY_ASSERT_ALL("expected the app default and the window override to be sent once loaded",
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure 0 0 0"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure-window 94025 1"));
+}
+
+ANGRY_TEST(fallsBackToDefaultWhenTitlebarRuleClears)
+{
+    struct application app = { .pid = 4425, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 94026, .application = &app, .rfs_titlebar = RULE_PROP_OFF };
+
+    rfs_apply_window_titlebar(&win, RULE_PROP_UD);
+
+    ANGRY_ASSERT_ALL("expected a cleared window override to be sent the app default titlebar",
+                     win.rfs_titlebar == RULE_PROP_UD,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4425", "configure-window 94026 0"));
+}
+
+ANGRY_TEST(clearsWindowTitlebarWhenNoRuleMatches)
+{
+    struct application app = { .pid = 4427, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 94027, .application = &app, .rfs_titlebar = RULE_PROP_OFF };
+    struct window_manager wm = {0};
+
+    window_manager_apply_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false);
+
+    ANGRY_ASSERT_ALL("expected a titlebar rule that no longer matches to be cleared",
+                     win.rfs_titlebar == RULE_PROP_UD,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4427", "configure-window 94027 0"));
+}
+
+ANGRY_TEST(keepsGlobalTitlebarOnConfigureCommand)
+{
+    struct application app = { .pid = 4426, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_rule = RULE_PROP_ON,
+                               .rfs_options = { .titlebar = RULE_PROP_OFF } };
+    struct rule_effects effects = { .rfs_menubar = RFS_BAR_HIDE };
+
+    rfs_apply_rule_effects(&app, &effects);
+
+    ANGRY_ASSERT_ALL("expected the app titlebar default to stay on the app wide configure command",
+                     app.rfs_options.titlebar == RULE_PROP_OFF,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4426", "configure 0 0 1"),
+                     g_mock_distributed_post_count == 2);
+}
+
 ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
 {
     enum rfs_new_window saved = g_rfs_new_window;

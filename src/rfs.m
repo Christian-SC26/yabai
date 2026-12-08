@@ -304,6 +304,19 @@ static void rfs_send_configuration(struct application *application)
     rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, options.titlebar == RULE_PROP_OFF);
 }
 
+//
+// NOTE: a titlebar rule targets the window it matched; a window without one follows the app default.
+//
+static void rfs_send_window_configuration(struct window *window)
+{
+    int titlebar = window->rfs_titlebar;
+    if (!titlebar) {
+        titlebar = window->application->rfs_options.titlebar;
+        if (!titlebar) titlebar = g_rfs_defaults.titlebar;
+    }
+    rfs_post(window->application->pid, "configure-window %u %d", window->id, titlebar == RULE_PROP_OFF);
+}
+
 struct rfs_load_attempt
 {
     pid_t pid;
@@ -483,6 +496,10 @@ void rfs_did_load(pid_t pid)
         rfs_post(pid, "enable");
         rfs_send_configuration(application);
 
+        table_for (struct window *window, g_window_manager.window, {
+            if (window->application == application && window->rfs_titlebar) rfs_send_window_configuration(window);
+        })
+
         if (application->rfs_pending_wid) {
             if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
                 rfs_post(pid, "toggle %u", application->rfs_pending_wid);
@@ -511,12 +528,23 @@ void rfs_did_finish_load(struct rfs_load_result *result)
     debug("%s: real-fullscreen load %s for %s (%d)\n", __FUNCTION__, result->status == RFS_LOAD_TIMEOUT ? "timed out" : "failed", application->name, application->pid);
 }
 
+//
+// NOTE: a titlebar rule belongs to the window it matched, so only menubar and dock are app wide.
+//
+void rfs_apply_window_titlebar(struct window *window, int titlebar)
+{
+    if (!window || window->rfs_titlebar == titlebar) return;
+    window->rfs_titlebar = titlebar;
+
+    struct application *application = window->application;
+    if (application && application->rfs_state == RFS_STATE_LOADED) rfs_send_window_configuration(window);
+}
+
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects)
 {
     bool changed = false;
     if (effects->rfs_menubar)  { application->rfs_options.menubar  = effects->rfs_menubar;  changed = true; }
     if (effects->rfs_dock)     { application->rfs_options.dock     = effects->rfs_dock;     changed = true; }
-    if (effects->rfs_titlebar) { application->rfs_options.titlebar = effects->rfs_titlebar; changed = true; }
     if (effects->real_fullscreen) application->rfs_rule = effects->real_fullscreen;
 
     if (application->rfs_rule == RULE_PROP_OFF) {

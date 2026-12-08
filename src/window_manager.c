@@ -164,7 +164,11 @@ void window_manager_apply_rule_effects_to_window(struct space_manager *sm, struc
         window_set_rule_flag(window, WINDOW_RULE_FULLSCREEN);
     }
 
-    if (effects->real_fullscreen || effects->rfs_titlebar || effects->rfs_menubar || effects->rfs_dock) {
+    if (effects->rfs_titlebar) {
+        rfs_apply_window_titlebar(window, effects->rfs_titlebar);
+    }
+
+    if (effects->real_fullscreen || effects->rfs_menubar || effects->rfs_dock) {
         rfs_apply_rule_effects(window->application, effects);
     }
 
@@ -227,6 +231,10 @@ void window_manager_apply_rules_to_window(struct space_manager *sm, struct windo
     }
 
     if (match) window_manager_apply_rule_effects_to_window(sm, wm, window, &effects);
+
+    // NOTE: the combined effects of every matching rule, so no titlebar value means no such rule.
+    if (effects.rfs_titlebar == RULE_PROP_UD) rfs_apply_window_titlebar(window, RULE_PROP_UD);
+
     if (effects.scratchpad) free(effects.scratchpad);
 }
 
