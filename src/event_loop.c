@@ -1101,9 +1101,8 @@ static EVENT_HANDLER(WINDOW_CREATED)
         }
     }
 
-    rfs_did_create_window(window);
-
     if (window_manager_is_window_eligible(window)) {
+        rfs_did_create_window(window);
         event_signal_push(SIGNAL_WINDOW_CREATED, window);
     }
 

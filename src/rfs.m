@@ -433,6 +433,30 @@ char *rfs_toggle_window(struct window *window)
     return NULL;
 }
 
+static void rfs_reset_above_window(struct window *window)
+{
+    if (!window || !window->rfs_above_wid) return;
+    window->rfs_above_wid = 0;
+    window_manager_set_window_layer(window, LAYER_AUTO);
+}
+
+static void rfs_reset_above_windows_for_application(struct application *application)
+{
+    table_for (struct window *window, g_window_manager.window, {
+        if (!window->rfs_above_wid) continue;
+        struct window *rfs_window = window_manager_find_window(&g_window_manager, window->rfs_above_wid);
+        if (!rfs_window || rfs_window->application == application) rfs_reset_above_window(window);
+    })
+}
+
+void rfs_did_leave_real_fullscreen(struct window *window)
+{
+    if (!window) return;
+    table_for (struct window *candidate, g_window_manager.window, {
+        if (candidate->rfs_above_wid == window->id) rfs_reset_above_window(candidate);
+    })
+}
+
 void rfs_did_load(pid_t pid)
 {
     struct application *application = window_manager_find_application(&g_window_manager, pid);
@@ -443,6 +467,7 @@ void rfs_did_load(pid_t pid)
     if (application->rfs_rule == RULE_PROP_OFF) {
         application->rfs_pending_wid = 0;
         application->rfs_suspended_wid = 0;
+        rfs_reset_above_windows_for_application(application);
         rfs_post(pid, "disable");
     } else {
         rfs_post(pid, "enable");
@@ -493,6 +518,7 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
     if (application->rfs_rule == RULE_PROP_OFF) {
         application->rfs_pending_wid = 0;
         application->rfs_suspended_wid = 0;
+        rfs_reset_above_windows_for_application(application);
         rfs_post(application->pid, "disable");
         return;
     }
@@ -549,23 +575,30 @@ void rfs_did_focus_window(struct window *window)
     if (!window || !window->application) return;
     struct application *application = window->application;
 
+    // NOTE: an above window only stays there while it has focus.
+    table_for (struct window *candidate, g_window_manager.window, {
+        if (candidate != window && candidate->rfs_above_wid) rfs_reset_above_window(candidate);
+    })
+
     if (application->rfs_suspended_wid == window->id) {
         application->rfs_suspended_wid = 0;
-        rfs_post(application->pid, "toggle %u", window->id);
+        if (application->rfs_state == RFS_STATE_LOADED && window_check_flag(window, WINDOW_REAL_FULLSCREEN)) {
+            rfs_post(application->pid, "toggle %u", window->id);
+        }
         return;
     }
 
     if (g_rfs_new_window != RFS_NEW_WINDOW_SUSPEND) return;
-    if (application->rfs_state != RFS_STATE_LOADED) return;
     if (window_check_flag(window, WINDOW_REAL_FULLSCREEN) || window_check_flag(window, WINDOW_FLOAT)) return;
 
+    uint64_t focused_space = window_space(window->id);
     table_for (struct window *candidate, g_window_manager.window, {
         if (candidate != window && window_check_flag(candidate, WINDOW_REAL_FULLSCREEN)) {
             struct application *active = candidate->application;
-            if (active && active->rfs_state == RFS_STATE_LOADED && !active->rfs_suspended_wid) {
-                active->rfs_suspended_wid = candidate->id;
-                rfs_post(active->pid, "toggle %u", candidate->id);
-            }
+            if (!active || active->rfs_state != RFS_STATE_LOADED || active->rfs_suspended_wid) continue;
+            if (focused_space && window_space(candidate->id) && focused_space != window_space(candidate->id)) continue;
+            active->rfs_suspended_wid = candidate->id;
+            rfs_post(active->pid, "toggle %u", candidate->id);
         }
     })
 }
@@ -575,11 +608,32 @@ void rfs_did_create_window(struct window *window)
     if (!window || g_rfs_new_window != RFS_NEW_WINDOW_ABOVE) return;
     if (window_check_flag(window, WINDOW_REAL_FULLSCREEN)) return;
 
-    bool above = false;
+    uint64_t window_space_id = window_space(window->id);
+    if (!window_space_id) return;
+
+    uint32_t rfs_wid = 0;
     table_for (struct window *candidate, g_window_manager.window, {
-        if (candidate != window && window_check_flag(candidate, WINDOW_REAL_FULLSCREEN)) above = true;
+        if (candidate == window || !window_check_flag(candidate, WINDOW_REAL_FULLSCREEN)) continue;
+        if (window_space(candidate->id) != window_space_id) continue;
+        rfs_wid = candidate->id;
+        break;
     })
-    if (above) window_manager_set_window_layer(window, LAYER_ABOVE);
+    if (!rfs_wid) return;
+
+    if (!window_manager_set_window_layer(window, LAYER_ABOVE)) {
+        window->layer = LAYER_AUTO;
+        return;
+    }
+    window->rfs_above_wid = rfs_wid;
+}
+
+void rfs_did_destroy_window(struct window *window)
+{
+    if (!window) return;
+    if (window->application && window->application->rfs_suspended_wid == window->id) {
+        window->application->rfs_suspended_wid = 0;
+    }
+    rfs_did_leave_real_fullscreen(window);
 }
 
 static void rfs_loaded_handler(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)

@@ -89,6 +89,8 @@ void rfs_did_load(pid_t pid);
 void rfs_did_destroy_window(struct window *window);
 void rfs_did_focus_window(struct window *window);
 void rfs_did_create_window(struct window *window);
+void rfs_did_destroy_window(struct window *window);
+void rfs_did_leave_real_fullscreen(struct window *window);
 void rfs_did_finish_load(struct rfs_load_result *result);
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects);
 void rfs_recompute_rule_off(void);

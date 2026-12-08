@@ -1734,6 +1734,52 @@ ANGRY_TEST(rejectsUnknownMenubarModeInRule)
     ANGRY_ASSERT(!parsed && strstr(buf, "invalid value 'sometimes'"), "expected an unknown menu bar mode to be refused");
 }
 
+ANGRY_TEST(suspendsRealFullscreenWhenAnotherAppTakesFocus)
+{
+    struct application rfs_app = { .pid = 4425, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct application other_app = { .pid = 4426, .name = "other_app", .rfs_state = RFS_STATE_NONE };
+    struct window rfs_win = { .id = 94025, .application = &rfs_app };
+    struct window other_win = { .id = 94026, .application = &other_app };
+    window_set_flag(&rfs_win, WINDOW_REAL_FULLSCREEN);
+    window_manager_add_window(&g_window_manager, &rfs_win);
+    window_manager_add_window(&g_window_manager, &other_win);
+
+    enum rfs_new_window saved = g_rfs_new_window;
+    g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+    rfs_did_focus_window(&other_win);
+    g_rfs_new_window = saved;
+
+    window_manager_remove_window(&g_window_manager, rfs_win.id);
+    window_manager_remove_window(&g_window_manager, other_win.id);
+    ANGRY_ASSERT_ALL("expected another app's window to suspend the real fullscreen window",
+                     rfs_app.rfs_suspended_wid == 94025,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4425", "toggle 94025"));
+}
+
+ANGRY_TEST(clearsSuspendedRealFullscreenWhenWindowIsDestroyed)
+{
+    struct application app = { .pid = 4427, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_suspended_wid = 94027 };
+    struct window win = { .id = 94027, .application = &app };
+    window_manager_add_window(&g_window_manager, &win);
+    rfs_did_destroy_window(&win);
+    window_manager_remove_window(&g_window_manager, win.id);
+    ANGRY_ASSERT(app.rfs_suspended_wid == 0, "expected destroying the suspended window to clear it");
+}
+
+ANGRY_TEST(resetsAboveRealFullscreenWindowWhenFullscreenEnds)
+{
+    struct window rfs_win = { .id = 94028 };
+    struct window above_win = { .id = 94029, .rfs_above_wid = 94028 };
+    window_manager_add_window(&g_window_manager, &rfs_win);
+    window_manager_add_window(&g_window_manager, &above_win);
+    rfs_did_leave_real_fullscreen(&rfs_win);
+    window_manager_remove_window(&g_window_manager, rfs_win.id);
+    window_manager_remove_window(&g_window_manager, above_win.id);
+    ANGRY_ASSERT_ALL("expected the above window to return to the automatic layer",
+                     above_win.rfs_above_wid == 0,
+                     above_win.layer == LAYER_AUTO);
+}
+
 ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
 {
     enum rfs_new_window saved = g_rfs_new_window;

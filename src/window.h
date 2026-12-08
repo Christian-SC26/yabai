@@ -107,6 +107,7 @@ struct window
     uint16_t flags;
     float opacity;
     int layer;
+    uint32_t rfs_above_wid; // real-fullscreen window this one was put above; 0 when auto
     char *scratchpad;
 };
 
