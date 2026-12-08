@@ -10,7 +10,7 @@
 //
 //     hello                     -> the payload answers with com.asmvik.yabai.rfs.loaded
 //     configure <m> <d> <t>     -> menu bar and Dock (0 hide, 1 hover, 2 show), title bar (1 hide)
-//     configure-window <w> <t>  -> title bar of one window (1 hide), over the configured default
+//     configure-window <w> <t>  -> title bar of one window (1 hide, default clears it), over the configured default
 //     toggle <wid>              -> toggle real fullscreen for the window with that window number
 //     disable                   -> stop installing, leave real fullscreen
 //     enable                    -> install eligible windows again
