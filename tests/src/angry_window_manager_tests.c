@@ -1525,6 +1525,58 @@ ANGRY_TEST(configuresAppAndSendsPendingToggleOnceLoaded)
                      app.rfs_pending_wid == 0);
 }
 
+ANGRY_TEST(failsRealFullscreenLoadWhenLoaderFails)
+{
+    struct application app = { .pid = 4415, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING,
+                               .rfs_load_generation = 7, .rfs_pending_wid = 94015 };
+    window_manager_add_application(&g_window_manager, &app);
+    struct rfs_load_result result = { .pid = 4415, .generation = 7, .status = RFS_LOAD_FAILED };
+    rfs_did_finish_load(&result);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a failed loader to fail the app and keep the waiting toggle",
+                     app.rfs_state == RFS_STATE_FAILED,
+                     app.rfs_pending_wid == 94015);
+}
+
+ANGRY_TEST(ignoresStaleRealFullscreenLoadResult)
+{
+    struct application app = { .pid = 4416, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING,
+                               .rfs_load_generation = 8, .rfs_pending_wid = 94016 };
+    window_manager_add_application(&g_window_manager, &app);
+    struct rfs_load_result result = { .pid = 4416, .generation = 7, .status = RFS_LOAD_FAILED };
+    rfs_did_finish_load(&result);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a stale loader result to be ignored",
+                     app.rfs_state == RFS_STATE_LOADING,
+                     app.rfs_pending_wid == 94016);
+}
+
+ANGRY_TEST(failsRealFullscreenLoadAfterTimeout)
+{
+    struct application app = { .pid = 4417, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING,
+                               .rfs_load_generation = 9, .rfs_pending_wid = 94017 };
+    window_manager_add_application(&g_window_manager, &app);
+    struct rfs_load_result result = { .pid = 4417, .generation = 9, .status = RFS_LOAD_TIMEOUT };
+    rfs_did_finish_load(&result);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a missing hello to fail the load and keep the waiting toggle",
+                     app.rfs_state == RFS_STATE_FAILED,
+                     app.rfs_pending_wid == 94017);
+}
+
+ANGRY_TEST(promotesFailedRealFullscreenLoadWhenPayloadAnswers)
+{
+    struct application app = { .pid = 4418, .name = "rfs_app", .rfs_state = RFS_STATE_FAILED,
+                               .rfs_pending_wid = 94018 };
+    window_manager_add_application(&g_window_manager, &app);
+    rfs_did_load(app.pid);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a late hello to recover the app and send the waiting toggle",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4418", "toggle 94018"),
+                     app.rfs_pending_wid == 0);
+}
+
 ANGRY_TEST(keepsLibraryValidatedAppsFromRealFullscreen)
 {
     ANGRY_ASSERT_ALL("expected library-validation and restrict to refuse the payload unless AMFI is out of the way",

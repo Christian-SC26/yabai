@@ -92,6 +92,7 @@ struct application
     char *rfs_reason;    // why the payload can not be loaded, when rfs_support is RFS_SUPPORT_NO
     struct rfs_options rfs_options;
     uint32_t rfs_pending_wid;
+    uint64_t rfs_load_generation;
 };
 
 CGImageRef application_icon(struct application *application);

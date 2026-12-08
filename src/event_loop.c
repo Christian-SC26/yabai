@@ -2935,6 +2935,12 @@ static EVENT_HANDLER(DOCK_DID_CHANGE_PREF)
     event_signal_push(SIGNAL_DOCK_DID_CHANGE_PREF, NULL);
 }
 
+static EVENT_HANDLER(RFS_LOAD_RESULT)
+{
+    rfs_did_finish_load(context);
+    free(context);
+}
+
 static EVENT_HANDLER(RFS_LOADED)
 {
     rfs_did_load((pid_t)(intptr_t) context);
@@ -3088,6 +3094,7 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
     if (!event_loop_take_slot(event_loop)) {
         debug("%s: event queue is full, dropping event %d..\n", __FUNCTION__, type);
         if (context && (type == MOUSE_DOWN || type == MOUSE_UP || type == MOUSE_DRAGGED || type == MOUSE_MOVED)) CFRelease(context);
+        else if (context && type == RFS_LOAD_RESULT) free(context);
         return;
     }
 

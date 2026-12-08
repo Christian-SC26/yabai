@@ -303,6 +303,52 @@ static void rfs_send_configuration(struct application *application)
     rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, options.titlebar == RULE_PROP_OFF);
 }
 
+struct rfs_load_attempt
+{
+    pid_t pid;
+    uint64_t generation;
+};
+
+static void rfs_schedule_load_timeout(pid_t pid, uint64_t generation)
+{
+    if (!g_event_loop.is_running) return;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        struct rfs_load_result *result = malloc(sizeof(struct rfs_load_result));
+        if (!result) return;
+        result->pid = pid;
+        result->generation = generation;
+        result->status = RFS_LOAD_TIMEOUT;
+        event_loop_post(&g_event_loop, RFS_LOAD_RESULT, result, 0);
+    });
+}
+
+static void *rfs_load_worker(void *context)
+{
+    struct rfs_load_attempt *attempt = context;
+
+    char cmd[128];
+    snprintf(cmd, sizeof(cmd), "sudo -n yabai --load-rfs %d >/dev/null 2>&1; echo $?", attempt->pid);
+
+    char status[16] = {0};
+    FILE *handle = popen(cmd, "r");
+    if (handle) {
+        fgets(status, sizeof(status), handle);
+        pclose(handle);
+    }
+
+    struct rfs_load_result *result = malloc(sizeof(struct rfs_load_result));
+    if (result) {
+        result->pid = attempt->pid;
+        result->generation = attempt->generation;
+        result->status = (status[0] == '0' && status[1] == '\n') ? RFS_LOAD_OK : RFS_LOAD_FAILED;
+        event_loop_post(&g_event_loop, RFS_LOAD_RESULT, result, 0);
+    }
+
+    free(attempt);
+    return NULL;
+}
+
 //
 // NOTE: the daemon ignores SIGCHLD, so the exit status of the loader is lost to waitpid; the shell
 // prints it instead. A payload that is already loaded (yabai restarted) answers the hello right away.
@@ -320,26 +366,31 @@ char *rfs_load(struct application *application)
 
     if (application->rfs_support == RFS_SUPPORT_NO) return application->rfs_reason;
 
+    application->rfs_state = RFS_STATE_LOADING;
+    uint64_t generation = ++application->rfs_load_generation;
     rfs_post(application->pid, "hello");
 
-    char cmd[128];
-    snprintf(cmd, sizeof(cmd), "sudo -n yabai --load-rfs %d >/dev/null 2>&1; echo $?", application->pid);
+    if (application->rfs_state == RFS_STATE_LOADED) return NULL;
 
-    char status[16] = {0};
-    FILE *handle = popen(cmd, "r");
-    if (handle) {
-        fgets(status, sizeof(status), handle);
-        pclose(handle);
-    }
-
-    if (status[0] != '0' || status[1] != '\n') {
+    struct rfs_load_attempt *attempt = malloc(sizeof(struct rfs_load_attempt));
+    if (!attempt) {
         application->rfs_state = RFS_STATE_FAILED;
-        debug("%s: could not load real-fullscreen into %s (%d), exit status %s\n", __FUNCTION__, application->name, application->pid, status);
-        return "could not load real-fullscreen into this app: 'sudo yabai --load-rfs <pid>' must be allowed without a password, "
-               "and the scripting-addition must be up to date (sudo yabai --load-sa)";
+        return "could not allocate real-fullscreen loader state";
     }
+    attempt->pid = application->pid;
+    attempt->generation = generation;
 
-    application->rfs_state = RFS_STATE_LOADING;
+    pthread_t thread;
+    int error = pthread_create(&thread, NULL, rfs_load_worker, attempt);
+    if (error != 0) {
+        free(attempt);
+        application->rfs_state = RFS_STATE_FAILED;
+        debug("%s: could not start real-fullscreen loader for %s (%d): %s\n", __FUNCTION__, application->name, application->pid, strerror(error));
+        return "could not start real-fullscreen loader";
+    }
+    pthread_detach(thread);
+    rfs_schedule_load_timeout(application->pid, generation);
+
     return NULL;
 }
 
@@ -366,6 +417,7 @@ void rfs_did_load(pid_t pid)
 {
     struct application *application = window_manager_find_application(&g_window_manager, pid);
     if (!application) return;
+    if (application->rfs_state == RFS_STATE_NONE) return;
 
     debug("%s: real-fullscreen loaded into %s (%d)\n", __FUNCTION__, application->name, pid);
     application->rfs_state = RFS_STATE_LOADED;
@@ -375,6 +427,19 @@ void rfs_did_load(pid_t pid)
         rfs_post(pid, "toggle %u", application->rfs_pending_wid);
         application->rfs_pending_wid = 0;
     }
+}
+
+void rfs_did_finish_load(struct rfs_load_result *result)
+{
+    struct application *application = window_manager_find_application(&g_window_manager, result->pid);
+    if (!application) return;
+    if (result->generation != application->rfs_load_generation) return;
+    if (application->rfs_state != RFS_STATE_LOADING) return;
+
+    if (result->status == RFS_LOAD_OK) return;
+
+    application->rfs_state = RFS_STATE_FAILED;
+    debug("%s: real-fullscreen load %s for %s (%d)\n", __FUNCTION__, result->status == RFS_LOAD_TIMEOUT ? "timed out" : "failed", application->name, application->pid);
 }
 
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects)
