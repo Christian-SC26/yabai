@@ -1525,6 +1525,19 @@ ANGRY_TEST(configuresAppAndSendsPendingToggleOnceLoaded)
                      app.rfs_pending_wid == 0);
 }
 
+ANGRY_TEST(ignoresRealFullscreenLoadStartWhenPayloadAnswers)
+{
+    struct application app = { .pid = 4422, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED,
+                               .rfs_load_generation = 10 };
+    window_manager_add_application(&g_window_manager, &app);
+    struct rfs_load_result result = { .pid = 4422, .generation = 10, .status = RFS_LOAD_START };
+    rfs_did_finish_load(&result);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a payload that answered first to keep the load from starting",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     app.rfs_pending_wid == 0);
+}
+
 ANGRY_TEST(failsRealFullscreenLoadWhenLoaderFails)
 {
     struct application app = { .pid = 4415, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING,

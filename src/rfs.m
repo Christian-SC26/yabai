@@ -323,6 +323,20 @@ static void rfs_schedule_load_timeout(pid_t pid, uint64_t generation)
     });
 }
 
+static void rfs_schedule_load_start(pid_t pid, uint64_t generation)
+{
+    if (!g_event_loop.is_running) return;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.1f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        struct rfs_load_result *result = malloc(sizeof(struct rfs_load_result));
+        if (!result) return;
+        result->pid = pid;
+        result->generation = generation;
+        result->status = RFS_LOAD_START;
+        event_loop_post(&g_event_loop, RFS_LOAD_RESULT, result, 0);
+    });
+}
+
 static void *rfs_load_worker(void *context)
 {
     struct rfs_load_attempt *attempt = context;
@@ -349,6 +363,28 @@ static void *rfs_load_worker(void *context)
     return NULL;
 }
 
+static void rfs_start_loader(struct application *application, uint64_t generation)
+{
+    struct rfs_load_attempt *attempt = malloc(sizeof(struct rfs_load_attempt));
+    if (!attempt) {
+        application->rfs_state = RFS_STATE_FAILED;
+        debug("%s: could not allocate real-fullscreen loader state for %s (%d)\n", __FUNCTION__, application->name, application->pid);
+        return;
+    }
+    attempt->pid = application->pid;
+    attempt->generation = generation;
+
+    pthread_t thread;
+    int error = pthread_create(&thread, NULL, rfs_load_worker, attempt);
+    if (error != 0) {
+        free(attempt);
+        application->rfs_state = RFS_STATE_FAILED;
+        debug("%s: could not start real-fullscreen loader for %s (%d): %s\n", __FUNCTION__, application->name, application->pid, strerror(error));
+        return;
+    }
+    pthread_detach(thread);
+}
+
 //
 // NOTE: the daemon ignores SIGCHLD, so the exit status of the loader is lost to waitpid; the shell
 // prints it instead. A payload that is already loaded (yabai restarted) answers the hello right away.
@@ -370,25 +406,7 @@ char *rfs_load(struct application *application)
     uint64_t generation = ++application->rfs_load_generation;
     rfs_post(application->pid, "hello");
 
-    if (application->rfs_state == RFS_STATE_LOADED) return NULL;
-
-    struct rfs_load_attempt *attempt = malloc(sizeof(struct rfs_load_attempt));
-    if (!attempt) {
-        application->rfs_state = RFS_STATE_FAILED;
-        return "could not allocate real-fullscreen loader state";
-    }
-    attempt->pid = application->pid;
-    attempt->generation = generation;
-
-    pthread_t thread;
-    int error = pthread_create(&thread, NULL, rfs_load_worker, attempt);
-    if (error != 0) {
-        free(attempt);
-        application->rfs_state = RFS_STATE_FAILED;
-        debug("%s: could not start real-fullscreen loader for %s (%d): %s\n", __FUNCTION__, application->name, application->pid, strerror(error));
-        return "could not start real-fullscreen loader";
-    }
-    pthread_detach(thread);
+    rfs_schedule_load_start(application->pid, generation);
     rfs_schedule_load_timeout(application->pid, generation);
 
     return NULL;
@@ -435,6 +453,11 @@ void rfs_did_finish_load(struct rfs_load_result *result)
     if (!application) return;
     if (result->generation != application->rfs_load_generation) return;
     if (application->rfs_state != RFS_STATE_LOADING) return;
+
+    if (result->status == RFS_LOAD_START) {
+        rfs_start_loader(application, result->generation);
+        return;
+    }
 
     if (result->status == RFS_LOAD_OK) return;
 

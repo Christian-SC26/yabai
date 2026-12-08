@@ -30,7 +30,8 @@ enum rfs_load_status
 {
     RFS_LOAD_OK,
     RFS_LOAD_FAILED,
-    RFS_LOAD_TIMEOUT
+    RFS_LOAD_TIMEOUT,
+    RFS_LOAD_START
 };
 
 struct rfs_load_result
