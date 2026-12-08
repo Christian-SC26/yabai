@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [7.11.0] - 2026-12-08
+### Added
+- **Real fullscreen new-window policy (`real_fullscreen_new_window`)**: configure how yabai handles focus moving to another non-float window while a window is in real fullscreen (`legacy`, `suspend`, or `above`). `suspend` leaves real fullscreen while another window on the same space is focused and re-enters when the real-fullscreen window is focused again; `above` raises newly created non-float windows onto `LAYER_ABOVE` until they lose focus or real fullscreen ends ([#28](https://github.com/Christian-SC26/yabai/pull/28))
+- **Per-window real fullscreen titlebar rules**: `titlebar=on|off` rules now apply only to the matched window rather than the entire application, keeping per-window overrides intact across `configure` updates, cleaning them up when rules are removed (while preserving one-shot overrides), and handling `CGWindowID > INT_MAX` consistently ([#29](https://github.com/Christian-SC26/yabai/pull/29))
+
+### Fixed
+- **Real fullscreen correctness and window eligibility**: use unsigned window IDs in the real-fullscreen payload and daemon, refuse real fullscreen for ineligible windows, keep real-fullscreen windows out of the BSP tiling layout, and bump scripting addition (`OSAX_VERSION`) to `2.1.41` ([#25](https://github.com/Christian-SC26/yabai/pull/25))
+- **Non-blocking real fullscreen injection**: load the real-fullscreen payload asynchronously off the event loop with a short `hello` grace window, generation guard, timeout handling, manual `--load-rfs` support, and pending toggle cleanup on failure or window destruction ([#26](https://github.com/Christian-SC26/yabai/pull/26))
+- **Disabling real fullscreen via rules (`real-fullscreen=off`)**: actively disable and uninstall real fullscreen in already-loaded apps when a rule turns it off, re-enable it when the `off` rule is removed, and document SIP / AMFI security trade-offs in the manual ([#27](https://github.com/Christian-SC26/yabai/pull/27))
+- **Real fullscreen `above` policy space fallback**: resolve the target space from a window's managed view or `window_space()` when a rule (such as `space=`) or native tab swap places the window before `WINDOW_CREATED` computes `sid`
+
 ## [7.10.0] - 2026-12-07
 ### Added
 - **Real fullscreen compatibility check (`--check-rfs`)**: `yabai --check-rfs` reports whether `amfi_get_out_of_my_way=1` is set in `boot-args` and lists running GUI applications grouped by whether they are ready for real fullscreen or require `amfi_get_out_of_my_way=1` due to `library-validation` (such as Finder, Safari, and Chromium-based browsers), or are unsupported (Rosetta). Passing an app name, `.app` path, or PID (`yabai --check-rfs Finder`) checks that single application and exits 0 if ready or 1 otherwise ([#23](https://github.com/Christian-SC26/yabai/issues/23))
@@ -1112,7 +1123,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.10.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.11.0...HEAD
+[7.11.0]: https://github.com/Christian-SC26/yabai/compare/v7.10.0...v7.11.0
 [7.10.0]: https://github.com/Christian-SC26/yabai/compare/v7.9.1...v7.10.0
 [7.9.1]: https://github.com/Christian-SC26/yabai/compare/v7.9.0...v7.9.1
 [7.9.0]: https://github.com/Christian-SC26/yabai/compare/v7.8.0...v7.9.0
