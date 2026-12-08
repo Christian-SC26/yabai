@@ -1681,12 +1681,12 @@ ANGRY_TEST(configuresManuallyLoadedAppWhenRuleOptionsChange)
 
 ANGRY_TEST(clearsRealFullscreenRuleWhenOffRuleIsRemoved)
 {
-    struct application app = { .pid = 4437, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED,
+    struct application app = { .pid = 4437, .name = "rfs_app", .rfs_state = RFS_STATE_NONE,
                                .rfs_rule = RULE_PROP_OFF, .rfs_pending_wid = 94041 };
     window_manager_add_application(&g_window_manager, &app);
     rfs_recompute_rule_off();
     window_manager_remove_application(&g_window_manager, app.pid);
-    ANGRY_ASSERT_ALL("expected removing the off rule to unblock the app and re-enable the payload",
+    ANGRY_ASSERT_ALL("expected removing the off rule to unblock the app after restart and re-enable the payload",
                      app.rfs_rule == RULE_PROP_UD,
                      app.rfs_pending_wid == 0,
                      angry_rfs_posted("com.asmvik.yabai.rfs.4437", "enable"),

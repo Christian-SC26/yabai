@@ -529,10 +529,8 @@ void rfs_recompute_rule_off(void)
 
         application->rfs_rule = RULE_PROP_UD;
         application->rfs_pending_wid = 0;
-        if (application->rfs_state == RFS_STATE_LOADED) {
-            rfs_post(application->pid, "enable");
-            rfs_send_configuration(application);
-        }
+        rfs_post(application->pid, "enable");
+        rfs_send_configuration(application);
     })
 }
 
