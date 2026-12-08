@@ -1101,6 +1101,8 @@ static EVENT_HANDLER(WINDOW_CREATED)
         }
     }
 
+    rfs_did_create_window(window);
+
     if (window_manager_is_window_eligible(window)) {
         event_signal_push(SIGNAL_WINDOW_CREATED, window);
     }
@@ -1316,6 +1318,7 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
     }
 
     window_did_receive_focus(&g_window_manager, &g_mouse_state, window);
+    rfs_did_focus_window(window);
     event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, g_space_manager.current_space_id);
 }

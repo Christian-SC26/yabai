@@ -1734,6 +1734,20 @@ ANGRY_TEST(rejectsUnknownMenubarModeInRule)
     ANGRY_ASSERT(!parsed && strstr(buf, "invalid value 'sometimes'"), "expected an unknown menu bar mode to be refused");
 }
 
+ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
+{
+    enum rfs_new_window saved = g_rfs_new_window;
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "real_fullscreen_new_window\0suspend\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    enum rfs_new_window parsed = g_rfs_new_window;
+    g_rfs_new_window = saved;
+    ANGRY_ASSERT(parsed == RFS_NEW_WINDOW_SUSPEND, "expected suspend to parse");
+}
+
 ANGRY_TEST(setsRealFullscreenMenubarDefaultFromConfig)
 {
     struct rfs_options saved = g_rfs_defaults;
