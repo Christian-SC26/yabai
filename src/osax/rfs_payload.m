@@ -290,20 +290,6 @@ static void rfs_apply_configuration(void)
     rfs_sync_presentation_options();
 }
 
-static NSWindow *rfs_preferred_window(void)
-{
-    NSApplication *app = NSApp;
-    if (rfs_is_installed(app.keyWindow))  return app.keyWindow;
-    if (rfs_is_installed(app.mainWindow)) return app.mainWindow;
-
-    NSWindow *fallback = nil;
-    for (NSWindow *window in g_registrations.keyEnumerator.allObjects) {
-        if (rfs_is_active(window)) return window;
-        if (!fallback) fallback = window;
-    }
-    return fallback;
-}
-
 //
 // NOTE: each selector is hooked once in the class that defines it (which can be a subclass that
 // overrides it, such as the SwiftUI window class), and only if the type encoding matches.
@@ -521,13 +507,10 @@ static void rfs_handle_command(NSString *command)
         g_hide_titlebar = parts[3].intValue != 0;
         rfs_apply_configuration();
     } else if ([parts[0] isEqualToString:@"toggle"] && parts.count == 2) {
-        NSInteger wid = parts[1].integerValue;
-        NSWindow *target = nil;
+        unsigned int wid = (unsigned int) parts[1].longLongValue;
         for (NSWindow *window in NSApp.windows) {
-            if (window.windowNumber == wid) { target = window; break; }
+            if ((unsigned int) window.windowNumber == wid) { rfs_toggle(window); break; }
         }
-        if (!target) target = rfs_preferred_window();
-        if (target) rfs_toggle(target);
     }
 }
 

@@ -354,7 +354,7 @@ char *rfs_toggle_window(struct window *window)
     if (error) return error;
 
     if (application->rfs_state == RFS_STATE_LOADED) {
-        rfs_post(application->pid, "toggle %d", window->id);
+        rfs_post(application->pid, "toggle %u", window->id);
     } else {
         application->rfs_pending_wid = window->id;
     }
@@ -372,7 +372,7 @@ void rfs_did_load(pid_t pid)
     rfs_send_configuration(application);
 
     if (application->rfs_pending_wid) {
-        rfs_post(pid, "toggle %d", application->rfs_pending_wid);
+        rfs_post(pid, "toggle %u", application->rfs_pending_wid);
         application->rfs_pending_wid = 0;
     }
 }

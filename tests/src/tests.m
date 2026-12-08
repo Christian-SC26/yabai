@@ -1343,6 +1343,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(ignoresRealFullscreenWindowWhileItFillsDisplay)                 \
     ANGRY_ENTRY(forgetsRealFullscreenWhenWindowLeavesDisplayBounds)             \
     ANGRY_ENTRY(sendsToggleForWindowToLoadedRealFullscreenApp)              \
+    ANGRY_ENTRY(sendsUnsignedToggleForLoadedRealFullscreenApp)              \
     ANGRY_ENTRY(refusesRealFullscreenForAppTurnedOffByRule)                 \
     ANGRY_ENTRY(refusesRealFullscreenForAppThatCanNotLoadIt)                \
     ANGRY_ENTRY(configuresAppAndSendsPendingToggleOnceLoaded)               \
