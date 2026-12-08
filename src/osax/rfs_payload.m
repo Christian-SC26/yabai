@@ -11,6 +11,8 @@
 //     hello                     -> the payload answers with com.asmvik.yabai.rfs.loaded
 //     configure <m> <d> <t>     -> menu bar and Dock (0 hide, 1 hover, 2 show), title bar (1 hide)
 //     toggle <wid>              -> toggle real fullscreen for the window with that window number
+//     disable                   -> stop installing, leave real fullscreen
+//     enable                    -> install eligible windows again
 //
 
 #import <Cocoa/Cocoa.h>

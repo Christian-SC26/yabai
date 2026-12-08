@@ -423,6 +423,7 @@ char *rfs_toggle_window(struct window *window)
     if (error) return error;
 
     if (application->rfs_state == RFS_STATE_LOADED) {
+        rfs_post(application->pid, "enable");
         rfs_post(application->pid, "toggle %u", window->id);
     } else {
         application->rfs_pending_wid = window->id;
@@ -489,16 +490,18 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
 
     if (application->rfs_rule == RULE_PROP_OFF) {
         application->rfs_pending_wid = 0;
-        if (application->rfs_state == RFS_STATE_LOADED) rfs_post(application->pid, "disable");
-    } else if (application->rfs_rule == RULE_PROP_ON) {
-        if (application->rfs_state == RFS_STATE_NONE) {
-            char *error = rfs_load(application);
-            if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
-        } else if (application->rfs_state == RFS_STATE_LOADED) {
-            rfs_post(application->pid, "enable");
-            if (changed) rfs_send_configuration(application);
-        }
+        rfs_post(application->pid, "disable");
+        return;
     }
+
+    if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_NONE) {
+        char *error = rfs_load(application);
+        if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
+    } else if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_LOADED) {
+        rfs_post(application->pid, "enable");
+    }
+
+    if (changed && application->rfs_state == RFS_STATE_LOADED) rfs_send_configuration(application);
 }
 
 void rfs_reconfigure_all(void)
