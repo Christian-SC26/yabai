@@ -287,6 +287,7 @@ void window_manager_center_mouse(struct window_manager *wm, struct window *windo
 bool window_manager_should_manage_window(struct window *window)
 {
     if (!window->is_root)                           return false;
+    if (window_check_flag(window, WINDOW_REAL_FULLSCREEN)) return false;
     if (window_check_flag(window, WINDOW_FLOAT))    return false;
     if (window_is_sticky(window->id))               return false;
     if (window_check_flag(window, WINDOW_MINIMIZE)) return false;
@@ -3374,6 +3375,8 @@ static void window_manager_check_for_windows_on_space(struct window_manager *wm,
             }
         }
 
+        // NOTE: real fullscreen windows are outside the layout until they leave real fullscreen.
+        if (window_check_flag(window, WINDOW_REAL_FULLSCREEN)) continue;
         if (!window_manager_should_manage_window(window)) continue;
 
         // NOTE: a tab member reaching a space is a group switching tabs, not a window to tile.

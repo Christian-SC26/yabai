@@ -1264,6 +1264,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(setsFocusFollowsMouseFlagWhenMatchingRuleEnablesIt)             \
     ANGRY_ENTRY(togglesGlobalWindowOpacityState)                                \
     ANGRY_ENTRY(evaluatesWhetherWindowShouldBeManaged)                          \
+    ANGRY_ENTRY(ignoresRealFullscreenWindowWhenManaging)                       \
     ANGRY_ENTRY(adjustsWindowRatioReturningErrorOnUnmanagedWindow)              \
     ANGRY_ENTRY(movesWindowRelativelyForUnmanagedWindow)                        \
     ANGRY_ENTRY(resizesWindowRelativeHandlingUnmanagedWindow)                   \
@@ -1343,6 +1344,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(ignoresRealFullscreenWindowWhileItFillsDisplay)                 \
     ANGRY_ENTRY(forgetsRealFullscreenWhenWindowLeavesDisplayBounds)             \
     ANGRY_ENTRY(sendsToggleForWindowToLoadedRealFullscreenApp)              \
+    ANGRY_ENTRY(sendsUnsignedToggleForLoadedRealFullscreenApp)              \
     ANGRY_ENTRY(refusesRealFullscreenForAppTurnedOffByRule)                 \
     ANGRY_ENTRY(refusesRealFullscreenForAppThatCanNotLoadIt)                \
     ANGRY_ENTRY(configuresAppAndSendsPendingToggleOnceLoaded)               \

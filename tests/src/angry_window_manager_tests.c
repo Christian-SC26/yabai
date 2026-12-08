@@ -245,6 +245,14 @@ ANGRY_TEST(evaluatesWhetherWindowShouldBeManaged)
     ANGRY_ASSERT(!manage, "expected non-root window not to be managed");
 }
 
+ANGRY_TEST(ignoresRealFullscreenWindowWhenManaging)
+{
+    struct window win = { .is_root = true };
+    window_set_flag(&win, WINDOW_REAL_FULLSCREEN);
+    bool manage = window_manager_should_manage_window(&win);
+    ANGRY_ASSERT(!manage, "expected a real fullscreen window not to be managed");
+}
+
 ANGRY_TEST(adjustsWindowRatioReturningErrorOnUnmanagedWindow)
 {
     struct window win = { .id = 9305 };
@@ -1471,6 +1479,16 @@ ANGRY_TEST(sendsToggleForWindowToLoadedRealFullscreenApp)
     ANGRY_ASSERT_ALL("expected the app to be asked to toggle that window",
                      error == NULL,
                      angry_rfs_posted("com.asmvik.yabai.rfs.4410", "toggle 94010"));
+}
+
+ANGRY_TEST(sendsUnsignedToggleForLoadedRealFullscreenApp)
+{
+    struct application app = { .pid = 4414, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 3000000000U, .application = &app };
+    char *error = rfs_toggle_window(&win);
+    ANGRY_ASSERT_ALL("expected the app to receive the full unsigned window id",
+                     error == NULL,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4414", "toggle 3000000000"));
 }
 
 ANGRY_TEST(refusesRealFullscreenForAppTurnedOffByRule)

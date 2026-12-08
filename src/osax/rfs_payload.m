@@ -185,6 +185,7 @@ static void rfs_install(NSWindow *window);
 
 static void rfs_enter(NSWindow *window)
 {
+    if (!rfs_is_eligible(window)) return;
     if (!rfs_is_installed(window)) rfs_install(window);
     RFSRegistration *registration = rfs_registration(window);
     if (!registration || registration.saved) return;
@@ -288,20 +289,6 @@ static void rfs_apply_configuration(void)
         }
     }
     rfs_sync_presentation_options();
-}
-
-static NSWindow *rfs_preferred_window(void)
-{
-    NSApplication *app = NSApp;
-    if (rfs_is_installed(app.keyWindow))  return app.keyWindow;
-    if (rfs_is_installed(app.mainWindow)) return app.mainWindow;
-
-    NSWindow *fallback = nil;
-    for (NSWindow *window in g_registrations.keyEnumerator.allObjects) {
-        if (rfs_is_active(window)) return window;
-        if (!fallback) fallback = window;
-    }
-    return fallback;
 }
 
 //
@@ -521,13 +508,10 @@ static void rfs_handle_command(NSString *command)
         g_hide_titlebar = parts[3].intValue != 0;
         rfs_apply_configuration();
     } else if ([parts[0] isEqualToString:@"toggle"] && parts.count == 2) {
-        NSInteger wid = parts[1].integerValue;
-        NSWindow *target = nil;
+        unsigned int wid = (unsigned int) parts[1].longLongValue;
         for (NSWindow *window in NSApp.windows) {
-            if (window.windowNumber == wid) { target = window; break; }
+            if ((unsigned int) window.windowNumber == wid) { rfs_toggle(window); break; }
         }
-        if (!target) target = rfs_preferred_window();
-        if (target) rfs_toggle(target);
     }
 }
 
