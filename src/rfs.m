@@ -585,9 +585,7 @@ void rfs_did_focus_window(struct window *window)
 
     if (application->rfs_suspended_wid == window->id) {
         application->rfs_suspended_wid = 0;
-        if (application->rfs_state == RFS_STATE_LOADED && window_check_flag(window, WINDOW_REAL_FULLSCREEN)) {
-            rfs_post(application->pid, "toggle %u", window->id);
-        }
+        rfs_post(application->pid, "toggle %u", window->id);
         return;
     }
 

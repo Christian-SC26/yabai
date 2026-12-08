@@ -1769,7 +1769,7 @@ ANGRY_TEST(clearsSuspendedRealFullscreenWhenWindowIsDestroyed)
 ANGRY_TEST(resetsAboveRealFullscreenWindowWhenFullscreenEnds)
 {
     struct window rfs_win = { .id = 94028 };
-    struct window above_win = { .id = 94029, .rfs_above_wid = 94028 };
+    struct window above_win = { .id = 94029, .rfs_above_wid = 94028, .layer = LAYER_ABOVE };
     window_manager_add_window(&g_window_manager, &rfs_win);
     window_manager_add_window(&g_window_manager, &above_win);
     rfs_did_leave_real_fullscreen(&rfs_win);
@@ -1811,6 +1811,16 @@ ANGRY_TEST(clearsSuspendedRealFullscreenWhenToggledByHand)
                      error == NULL,
                      app.rfs_suspended_wid == 0,
                      angry_rfs_posted("com.asmvik.yabai.rfs.4433", "toggle 94038"));
+}
+
+ANGRY_TEST(reentersRealFullscreenWhenSuspendedWindowIsFocused)
+{
+    struct application app = { .pid = 4434, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_suspended_wid = 94039 };
+    struct window win = { .id = 94039, .application = &app, .is_root = true };
+    rfs_did_focus_window(&win);
+    ANGRY_ASSERT_ALL("expected the suspended window to re-enter real fullscreen",
+                     app.rfs_suspended_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4434", "toggle 94039"));
 }
 
 ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
