@@ -39,6 +39,7 @@ struct rule_effects
     int fullscreen;
     int real_fullscreen;
     int rfs_titlebar;
+    bool rfs_titlebar_oneshot;
     int8_t rfs_menubar;
     int8_t rfs_dock;
     unsigned grid[6];

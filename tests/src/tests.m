@@ -1374,6 +1374,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(keepsMenubarAndDockAppWideForTitlebarRule)                  \
     ANGRY_ENTRY(sendsWindowTitlebarOverrideWhenPayloadLoads)                \
     ANGRY_ENTRY(fallsBackToDefaultWhenTitlebarRuleClears)                   \
+    ANGRY_ENTRY(keepsOneShotTitlebarWhenUnrelatedRuleIsRemoved)             \
     ANGRY_ENTRY(clearsWindowTitlebarWhenNoRuleMatches)                      \
     ANGRY_ENTRY(parsesRealFullscreenNewWindowConfig)                        \
     ANGRY_ENTRY(setsRealFullscreenMenubarDefaultFromConfig)                 \

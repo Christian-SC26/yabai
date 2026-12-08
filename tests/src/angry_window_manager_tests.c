@@ -1896,11 +1896,39 @@ ANGRY_TEST(fallsBackToDefaultWhenTitlebarRuleClears)
     struct application app = { .pid = 4425, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
     struct window win = { .id = 94026, .application = &app, .rfs_titlebar = RULE_PROP_OFF };
 
-    rfs_apply_window_titlebar(&win, RULE_PROP_UD);
+    rfs_apply_window_titlebar(&win, RULE_PROP_UD, false);
 
     ANGRY_ASSERT_ALL("expected a cleared window override to be sent the app default titlebar",
                      win.rfs_titlebar == RULE_PROP_UD,
                      angry_rfs_posted("com.asmvik.yabai.rfs.4425", "configure-window 94026 default"));
+}
+
+ANGRY_TEST(keepsOneShotTitlebarWhenUnrelatedRuleIsRemoved)
+{
+    struct application app = { .pid = 4428, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 94028, .application = &app, .is_root = true,
+                          .rfs_titlebar = RULE_PROP_OFF, .rfs_titlebar_oneshot = true };
+    window_manager_add_application(&g_window_manager, &app);
+    window_manager_add_window(&g_window_manager, &win);
+
+    rfs_recompute_titlebars();
+
+    ANGRY_ASSERT_ALL("expected a one-shot titlebar override to survive an unrelated rule removal",
+                     win.rfs_titlebar == RULE_PROP_OFF,
+                     win.rfs_titlebar_oneshot,
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4428", "configure-window 94028 default"));
+
+    struct rule rule = { .effects = { .rfs_titlebar = RULE_PROP_ON } };
+    rule_add(&rule);
+    rfs_recompute_titlebars();
+    rule_remove_by_index(0);
+    window_manager_remove_window(&g_window_manager, win.id);
+    window_manager_remove_application(&g_window_manager, app.pid);
+
+    ANGRY_ASSERT_ALL("expected a matching rule to replace the one-shot titlebar override",
+                     win.rfs_titlebar == RULE_PROP_ON,
+                     !win.rfs_titlebar_oneshot,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4428", "configure-window 94028 0"));
 }
 
 ANGRY_TEST(clearsWindowTitlebarWhenNoRuleMatches)

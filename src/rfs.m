@@ -535,10 +535,15 @@ void rfs_did_finish_load(struct rfs_load_result *result)
 //
 // NOTE: a titlebar rule belongs to the window it matched, so only menubar and dock are app wide.
 //
-void rfs_apply_window_titlebar(struct window *window, int titlebar)
+void rfs_apply_window_titlebar(struct window *window, int titlebar, bool one_shot)
 {
-    if (!window || window->rfs_titlebar == titlebar) return;
+    if (!window) return;
+    one_shot = one_shot && titlebar != RULE_PROP_UD;
+    bool changed = window->rfs_titlebar != titlebar;
+    if (!changed && window->rfs_titlebar_oneshot == one_shot) return;
     window->rfs_titlebar = titlebar;
+    window->rfs_titlebar_oneshot = one_shot;
+    if (!changed) return;
 
     struct application *application = window->application;
     if (application && application->rfs_state == RFS_STATE_LOADED) rfs_send_window_configuration(window);
@@ -617,7 +622,9 @@ void rfs_recompute_titlebars(void)
             if (rule->effects.rfs_titlebar) titlebar = rule->effects.rfs_titlebar;
         }
 
-        rfs_apply_window_titlebar(window, titlebar);
+        // NOTE: a one-shot titlebar override has no rule left to re-match here, so keep it.
+        if (titlebar == RULE_PROP_UD && window->rfs_titlebar_oneshot) continue;
+        rfs_apply_window_titlebar(window, titlebar, false);
     })
 }
 
