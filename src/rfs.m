@@ -665,10 +665,19 @@ void rfs_did_focus_window(struct window *window)
     })
 }
 
+static uint64_t rfs_resolve_created_window_space(struct window *window, uint64_t sid)
+{
+    if (sid) return sid;
+    struct view *view = window_manager_find_managed_window(&g_window_manager, window);
+    return view ? view->sid : window_space(window->id);
+}
+
 void rfs_did_create_window(struct window *window, uint64_t sid)
 {
     if (!window || g_rfs_new_window != RFS_NEW_WINDOW_ABOVE) return;
     if (!window->is_root || window_check_flag(window, WINDOW_REAL_FULLSCREEN) || window_check_flag(window, WINDOW_FLOAT)) return;
+
+    sid = rfs_resolve_created_window_space(window, sid);
     if (!sid) return;
 
     uint32_t rfs_wid = 0;

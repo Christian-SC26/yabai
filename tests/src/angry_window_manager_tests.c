@@ -1770,6 +1770,22 @@ ANGRY_TEST(resetsAboveRealFullscreenWindowWhenFullscreenEnds)
                      above_win.layer == LAYER_NORMAL);
 }
 
+ANGRY_TEST(resolvesManagedViewSpaceWhenCreatedWindowSidIsZero)
+{
+    struct window win = { .id = 94045, .is_root = true };
+    struct window_node root = { .window_count = 1, .window_list = { 94045 } };
+    struct view view = { .sid = 777, .layout = VIEW_BSP, .root = &root };
+    window_manager_add_managed_window(&g_window_manager, &win, &view);
+
+    uint64_t resolved = rfs_resolve_created_window_space(&win, 0);
+    uint64_t explicit_sid = rfs_resolve_created_window_space(&win, 888);
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    ANGRY_ASSERT_ALL("expected sid == 0 to fall back to the window's managed view space",
+                     resolved == 777,
+                     explicit_sid == 888);
+}
+
 ANGRY_TEST(doesNotSuspendRealFullscreenForChildWindow)
 {
     struct application rfs_app = { .pid = 4431, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
