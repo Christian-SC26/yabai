@@ -608,18 +608,16 @@ void rfs_recompute_titlebars(void)
         char *window_title = window_title_ts(window);
         char *window_role = window_role_ts(window);
         char *window_subrole = window_subrole_ts(window);
-        struct rule_effects effects = {0};
-        bool match = false;
+        int titlebar = RULE_PROP_UD;
 
         for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {
             struct rule *rule = &g_window_manager.rules[i];
             if (rule_check_flag(rule, RULE_ONE_SHOT)) continue;
             if (!window_manager_rule_matches_window(rule, window, window_title, window_role, window_subrole)) continue;
-            match = true;
-            rule_combine_effects(&rule->effects, &effects);
+            if (rule->effects.rfs_titlebar) titlebar = rule->effects.rfs_titlebar;
         }
 
-        rfs_apply_window_titlebar(window, match ? effects.rfs_titlebar : RULE_PROP_UD);
+        rfs_apply_window_titlebar(window, titlebar);
     })
 }
 
