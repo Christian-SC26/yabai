@@ -245,6 +245,14 @@ ANGRY_TEST(evaluatesWhetherWindowShouldBeManaged)
     ANGRY_ASSERT(!manage, "expected non-root window not to be managed");
 }
 
+ANGRY_TEST(ignoresRealFullscreenWindowWhenManaging)
+{
+    struct window win = { .is_root = true };
+    window_set_flag(&win, WINDOW_REAL_FULLSCREEN);
+    bool manage = window_manager_should_manage_window(&win);
+    ANGRY_ASSERT(!manage, "expected a real fullscreen window not to be managed");
+}
+
 ANGRY_TEST(adjustsWindowRatioReturningErrorOnUnmanagedWindow)
 {
     struct window win = { .id = 9305 };

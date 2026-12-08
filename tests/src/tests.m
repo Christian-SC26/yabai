@@ -1264,6 +1264,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(setsFocusFollowsMouseFlagWhenMatchingRuleEnablesIt)             \
     ANGRY_ENTRY(togglesGlobalWindowOpacityState)                                \
     ANGRY_ENTRY(evaluatesWhetherWindowShouldBeManaged)                          \
+    ANGRY_ENTRY(ignoresRealFullscreenWindowWhenManaging)                       \
     ANGRY_ENTRY(adjustsWindowRatioReturningErrorOnUnmanagedWindow)              \
     ANGRY_ENTRY(movesWindowRelativelyForUnmanagedWindow)                        \
     ANGRY_ENTRY(resizesWindowRelativeHandlingUnmanagedWindow)                   \
