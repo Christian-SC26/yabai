@@ -529,6 +529,7 @@ static void rfs_handle_command(NSString *command)
         g_menubar = parts[1].intValue;
         g_dock = parts[2].intValue;
         g_hide_titlebar = parts[3].intValue != 0;
+        [g_window_titlebar removeAllObjects];
         rfs_apply_configuration();
     } else if ([parts[0] isEqualToString:@"configure-window"] && parts.count == 3) {
         unsigned int wid = (unsigned int) parts[1].longLongValue;

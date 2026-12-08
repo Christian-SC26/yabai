@@ -1875,17 +1875,21 @@ ANGRY_TEST(sendsWindowTitlebarOverrideWhenPayloadLoads)
 {
     struct application app = { .pid = 4424, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING };
     struct window win = { .id = 94025, .application = &app, .rfs_titlebar = RULE_PROP_OFF };
+    struct window plain = { .id = 94035, .application = &app };
     table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.window, &plain.id, &plain);
     window_manager_add_application(&g_window_manager, &app);
 
     rfs_did_load(app.pid);
 
     table_remove(&g_window_manager.window, &win.id);
+    table_remove(&g_window_manager.window, &plain.id);
     window_manager_remove_application(&g_window_manager, app.pid);
 
-    ANGRY_ASSERT_ALL("expected the app default and the window override to be sent once loaded",
+    ANGRY_ASSERT_ALL("expected the app default, the window override, and a clean default for the other window",
                      angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure 0 0 0"),
-                     angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure-window 94025 1"));
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure-window 94025 1"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure-window 94035 default"));
 }
 
 ANGRY_TEST(fallsBackToDefaultWhenTitlebarRuleClears)

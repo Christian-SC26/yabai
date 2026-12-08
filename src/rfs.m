@@ -294,6 +294,8 @@ static void rfs_post(pid_t pid, const char *format, ...)
     CFRelease(name);
 }
 
+static void rfs_send_window_configuration(struct window *window);
+
 static void rfs_send_configuration(struct application *application)
 {
     struct rfs_options options = g_rfs_defaults;
@@ -302,6 +304,10 @@ static void rfs_send_configuration(struct application *application)
     if (application->rfs_options.titlebar) options.titlebar = application->rfs_options.titlebar;
 
     rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, options.titlebar == RULE_PROP_OFF);
+
+    table_for (struct window *window, g_window_manager.window, {
+        if (window->application == application) rfs_send_window_configuration(window);
+    })
 }
 
 //
@@ -495,10 +501,6 @@ void rfs_did_load(pid_t pid)
         rfs_post(pid, "enable");
         rfs_send_configuration(application);
 
-        table_for (struct window *window, g_window_manager.window, {
-            if (window->application == application && window->rfs_titlebar) rfs_send_window_configuration(window);
-        })
-
         if (application->rfs_pending_wid) {
             if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
                 rfs_post(pid, "toggle %u", application->rfs_pending_wid);
@@ -559,9 +561,10 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
         if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
     } else if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_LOADED) {
         rfs_post(application->pid, "enable");
+        rfs_send_configuration(application);
+    } else if (changed && application->rfs_state == RFS_STATE_LOADED) {
+        rfs_send_configuration(application);
     }
-
-    if (changed && application->rfs_state == RFS_STATE_LOADED) rfs_send_configuration(application);
 }
 
 void rfs_recompute_rule_off(void)
@@ -592,6 +595,28 @@ void rfs_recompute_rule_off(void)
         rfs_clear_suspended_windows_for_application(application);
         rfs_post(application->pid, "enable");
         rfs_send_configuration(application);
+    })
+}
+
+void rfs_recompute_titlebars(void)
+{
+    table_for (struct window *window, g_window_manager.window, {
+        if (!window->is_root) continue;
+        char *window_title = window_title_ts(window);
+        char *window_role = window_role_ts(window);
+        char *window_subrole = window_subrole_ts(window);
+        struct rule_effects effects = {0};
+        bool match = false;
+
+        for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {
+            struct rule *rule = &g_window_manager.rules[i];
+            if (rule_check_flag(rule, RULE_ONE_SHOT)) continue;
+            if (!window_manager_rule_matches_window(rule, window, window_title, window_role, window_subrole)) continue;
+            match = true;
+            rule_combine_effects(&rule->effects, &effects);
+        }
+
+        rfs_apply_window_titlebar(window, match ? effects.rfs_titlebar : RULE_PROP_UD);
     })
 }
 
