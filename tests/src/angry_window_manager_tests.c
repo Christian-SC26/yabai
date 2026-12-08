@@ -2037,3 +2037,169 @@ ANGRY_TEST(checksFinderBundleRealFullscreenCompatibility)
                      strstr(out_buf, "library-validation") != NULL,
                      err_buf[0] == '\0');
 }
+
+ANGRY_TEST(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)
+{
+    uint64_t sid = 0x7E575030ULL;
+    struct application app = { .pid = 4430 };
+    struct window a = { .id = 94030, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    struct window b = { .id = 94031, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    a.id_ptr = &a.id;
+    b.id_ptr = &b.id;
+
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    view.root->area = (struct area) { 0, 0, 1000, 800 };
+
+    table_add(&g_space_manager.view, &sid, &view);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+    angry_place_window(a.id, sid);
+    angry_place_window(b.id, sid);
+
+    view_add_window_node(&view, &a);
+    window_manager_add_managed_window(&g_window_manager, &a, &view);
+    view_add_window_node(&view, &b);
+    window_manager_add_managed_window(&g_window_manager, &b, &view);
+
+    struct window_node *b_node = view_find_window_node(&view, b.id);
+    b_node->insert_dir = STACK;
+    view.insertion_point = b.id;
+
+    enum window_op_error err = window_manager_warp_window(&g_space_manager, &g_window_manager, &a, &b);
+
+    bool a_managed_after_warp = window_manager_find_managed_window(&g_window_manager, &a) == &view;
+    bool b_managed_after_warp = window_manager_find_managed_window(&g_window_manager, &b) == &view;
+    uint32_t ip_after_warp = view.insertion_point;
+
+    uint32_t wids[2] = { a.id, b.id };
+    window_manager_check_for_windows_on_space(&g_window_manager, &view, wids, 2);
+
+    bool single_leaf = window_node_is_leaf(view.root);
+    int stack_count = view.root->window_count;
+
+    view_destroy(&view);
+    table_remove(&g_space_manager.view, &sid);
+    table_remove(&g_window_manager.managed_window, &a.id);
+    table_remove(&g_window_manager.managed_window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+    table_remove(&g_window_manager.window, &b.id);
+
+    ANGRY_ASSERT_ALL("expected sibling warp into a stack insertion point to keep both windows managed without duplicating nodes",
+                     err == WINDOW_OP_ERROR_SUCCESS,
+                     a_managed_after_warp,
+                     b_managed_after_warp,
+                     ip_after_warp == 0,
+                     single_leaf,
+                     stack_count == 2);
+}
+
+ANGRY_TEST(keepsWindowManagedAfterCrossSpaceWarp)
+{
+    uint64_t sid_a = 0x7E575031ULL;
+    uint64_t sid_b = 0x7E575032ULL;
+    struct application app = { .pid = 4431 };
+    struct window a = { .id = 94032, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    struct window b = { .id = 94033, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    a.id_ptr = &a.id;
+    b.id_ptr = &b.id;
+
+    struct view view_a = { .sid = sid_a, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    struct view view_b = { .sid = sid_b, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    view_a.root->area = (struct area) { 0, 0, 1000, 800 };
+    view_b.root->area = (struct area) { 0, 0, 1000, 800 };
+
+    table_add(&g_space_manager.view, &sid_a, &view_a);
+    table_add(&g_space_manager.view, &sid_b, &view_b);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+    angry_place_window(a.id, sid_a);
+    angry_place_window(b.id, sid_b);
+
+    view_add_window_node(&view_a, &a);
+    window_manager_add_managed_window(&g_window_manager, &a, &view_a);
+    view_add_window_node(&view_b, &b);
+    window_manager_add_managed_window(&g_window_manager, &b, &view_b);
+
+    enum window_op_error err = window_manager_warp_window(&g_space_manager, &g_window_manager, &a, &b);
+
+    bool a_managed_on_b = window_manager_find_managed_window(&g_window_manager, &a) == &view_b;
+    bool a_in_b = view_find_window_node(&view_b, a.id) != NULL;
+    bool a_not_in_a = view_find_window_node(&view_a, a.id) == NULL;
+
+    view_destroy(&view_a);
+    view_destroy(&view_b);
+    table_remove(&g_space_manager.view, &sid_a);
+    table_remove(&g_space_manager.view, &sid_b);
+    table_remove(&g_window_manager.managed_window, &a.id);
+    table_remove(&g_window_manager.managed_window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+    table_remove(&g_window_manager.window, &b.id);
+
+    ANGRY_ASSERT_ALL("expected cross-space warp to register the warped window as managed on the target view",
+                     err == WINDOW_OP_ERROR_SUCCESS,
+                     a_managed_on_b,
+                     a_in_b,
+                     a_not_in_a);
+}
+
+ANGRY_TEST(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
+{
+    uint64_t sid_a = 0x7E575033ULL;
+    uint64_t sid_b = 0x7E575034ULL;
+    struct application app = { .pid = 4432 };
+    struct window a1 = { .id = 94034, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    struct window a2 = { .id = 94035, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    struct window b1 = { .id = 94036, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    a1.id_ptr = &a1.id;
+    a2.id_ptr = &a2.id;
+    b1.id_ptr = &b1.id;
+
+    struct view view_a = { .sid = sid_a, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    struct view view_b = { .sid = sid_b, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    view_a.root->area = (struct area) { 0, 0, 1000, 800 };
+    view_b.root->area = (struct area) { 0, 0, 1000, 800 };
+
+    table_add(&g_space_manager.view, &sid_a, &view_a);
+    table_add(&g_space_manager.view, &sid_b, &view_b);
+    table_add(&g_window_manager.window, &a1.id, &a1);
+    table_add(&g_window_manager.window, &a2.id, &a2);
+    table_add(&g_window_manager.window, &b1.id, &b1);
+    angry_place_window(a1.id, sid_a);
+    angry_place_window(a2.id, sid_a);
+    angry_place_window(b1.id, sid_b);
+
+    view_add_window_node(&view_a, &a1);
+    window_manager_add_managed_window(&g_window_manager, &a1, &view_a);
+    view_stack_window_node(view_a.root, &a2);
+    window_manager_add_managed_window(&g_window_manager, &a2, &view_a);
+
+    view_add_window_node(&view_b, &b1);
+    window_manager_add_managed_window(&g_window_manager, &b1, &view_b);
+
+    enum window_op_error err = window_manager_swap_window(&g_space_manager, &g_window_manager, &a1, &b1);
+
+    bool a1_managed_on_b = window_manager_find_managed_window(&g_window_manager, &a1) == &view_b;
+    bool a2_managed_on_b = window_manager_find_managed_window(&g_window_manager, &a2) == &view_b;
+    bool b1_managed_on_a = window_manager_find_managed_window(&g_window_manager, &b1) == &view_a;
+    bool a_in_b = view_find_window_node(&view_b, a1.id) != NULL && view_find_window_node(&view_b, a2.id) != NULL;
+    bool b_in_a = view_find_window_node(&view_a, b1.id) != NULL;
+
+    view_destroy(&view_a);
+    view_destroy(&view_b);
+    table_remove(&g_space_manager.view, &sid_a);
+    table_remove(&g_space_manager.view, &sid_b);
+    table_remove(&g_window_manager.managed_window, &a1.id);
+    table_remove(&g_window_manager.managed_window, &a2.id);
+    table_remove(&g_window_manager.managed_window, &b1.id);
+    table_remove(&g_window_manager.window, &a1.id);
+    table_remove(&g_window_manager.window, &a2.id);
+    table_remove(&g_window_manager.window, &b1.id);
+
+    ANGRY_ASSERT_ALL("expected cross-space swap to register every swapped window on its destination view",
+                     err == WINDOW_OP_ERROR_SUCCESS,
+                     a1_managed_on_b,
+                     a2_managed_on_b,
+                     b1_managed_on_a,
+                     a_in_b,
+                     b_in_a);
+}

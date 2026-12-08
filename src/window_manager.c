@@ -2543,8 +2543,8 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
 
             view_remove_window_node(a_view, a);
             window_manager_remove_managed_window(wm, a->id);
-            window_manager_add_managed_window(wm, a, b_view);
             struct window_node *a_node_add = view_add_window_node_with_insertion_point(b_view, a, b->id);
+            window_manager_add_managed_window(wm, a, b_view);
 
             struct window_capture *window_list = NULL;
             if (a_node_add) window_node_capture_windows(a_node_add, &window_list);
@@ -2624,9 +2624,9 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
 
             space_manager_untile_window(a_view, a);
             window_manager_remove_managed_window(wm, a->id);
-            window_manager_add_managed_window(wm, a, b_view);
             space_manager_move_window_to_space(b_view->sid, a);
             space_manager_tile_window_on_space_with_insertion_point(sm, a, b_view->sid, b->id);
+            window_manager_add_managed_window(wm, a, b_view);
         }
     }
 
@@ -2700,19 +2700,21 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
     bool a_visible = space_is_visible(a_view->sid);
     bool b_visible = space_is_visible(b_view->sid);
 
+    window_node_swap_window_list(a_node, b_node);
+
     if (a_view->sid != b_view->sid) {
         for (int i = 0; i < a_node->window_count; ++i) {
             struct window *window = window_manager_find_window(wm, a_node->window_list[i]);
             window_manager_remove_managed_window(wm, a_node->window_list[i]);
-            space_manager_move_window_to_space(b_view->sid, window);
-            window_manager_add_managed_window(wm, window, b_view);
+            space_manager_move_window_to_space(a_view->sid, window);
+            window_manager_add_managed_window(wm, window, a_view);
         }
 
         for (int i = 0; i < b_node->window_count; ++i) {
             struct window *window = window_manager_find_window(wm, b_node->window_list[i]);
             window_manager_remove_managed_window(wm, b_node->window_list[i]);
-            space_manager_move_window_to_space(a_view->sid, window);
-            window_manager_add_managed_window(wm, window, a_view);
+            space_manager_move_window_to_space(b_view->sid, window);
+            window_manager_add_managed_window(wm, window, b_view);
         }
 
         if (a_visible && !b_visible && a->id == wm->focused_window_id) {
@@ -2722,7 +2724,6 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
         }
     }
 
-    window_node_swap_window_list(a_node, b_node);
     struct window_capture *window_list = NULL;
 
     if (a_visible) {

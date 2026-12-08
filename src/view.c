@@ -1590,6 +1590,10 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
             view->insertion_point = prev_insertion_point;
 
             if (leaf) {
+                if (window_node_contains_window(leaf, view->insertion_point)) {
+                    view->insertion_point = 0;
+                }
+
                 //
                 // NOTE: a stack holds at most NODE_MAX_WINDOW_COUNT windows. When the
                 // stack the window was meant for is full, the window gets a tile of its

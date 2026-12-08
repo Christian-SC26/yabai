@@ -1447,7 +1447,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(drawsStackIndicatorIconsForFocusedAndUnfocusedWindows)         \
     ANGRY_ENTRY(retriesIconLoadAfterApplicationWasNotYetRunning)                 \
     ANGRY_ENTRY(dropsStackIndicatorOfNodeLeftWithOneWindowAfterMouseSwap)       \
-    ANGRY_ENTRY(refreshesEveryStackIndicatorInViewAfterMouseWarp)
+    ANGRY_ENTRY(refreshesEveryStackIndicatorInViewAfterMouseWarp)               \
+    ANGRY_ENTRY(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)     \
+    ANGRY_ENTRY(keepsWindowManagedAfterCrossSpaceWarp)                          \
+    ANGRY_ENTRY(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
 
 static struct test {
     char *name;
