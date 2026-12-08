@@ -3051,6 +3051,7 @@ bool window_manager_check_real_fullscreen(struct window_manager *wm, struct wind
         if (fills_display) return true;
 
         window_clear_flag(window, WINDOW_REAL_FULLSCREEN);
+        rfs_did_leave_real_fullscreen(window);
         if (view || !window_manager_should_manage_window(window)) return false;
 
         uint64_t sid = window_space(window->id);

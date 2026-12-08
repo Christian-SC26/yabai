@@ -1734,6 +1734,125 @@ ANGRY_TEST(rejectsUnknownMenubarModeInRule)
     ANGRY_ASSERT(!parsed && strstr(buf, "invalid value 'sometimes'"), "expected an unknown menu bar mode to be refused");
 }
 
+ANGRY_TEST(suspendsRealFullscreenWhenAnotherAppTakesFocus)
+{
+    struct application rfs_app = { .pid = 4425, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct application other_app = { .pid = 4426, .name = "other_app", .rfs_state = RFS_STATE_NONE };
+    struct window rfs_win = { .id = 94025, .application = &rfs_app, .is_root = true };
+    struct window other_win = { .id = 94026, .application = &other_app, .is_root = true };
+    window_set_flag(&rfs_win, WINDOW_REAL_FULLSCREEN);
+    window_manager_add_window(&g_window_manager, &rfs_win);
+    window_manager_add_window(&g_window_manager, &other_win);
+
+    enum rfs_new_window saved = g_rfs_new_window;
+    g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+    rfs_did_focus_window(&other_win);
+    g_rfs_new_window = saved;
+
+    window_manager_remove_window(&g_window_manager, rfs_win.id);
+    window_manager_remove_window(&g_window_manager, other_win.id);
+    ANGRY_ASSERT_ALL("expected another app's window to suspend the real fullscreen window",
+                     rfs_win.rfs_suspended,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4425", "toggle 94025"));
+}
+
+ANGRY_TEST(resetsAboveRealFullscreenWindowWhenFullscreenEnds)
+{
+    struct window rfs_win = { .id = 94028 };
+    struct window above_win = { .id = 94029, .rfs_above_wid = 94028, .rfs_above_layer = LAYER_NORMAL, .layer = LAYER_ABOVE };
+    window_manager_add_window(&g_window_manager, &rfs_win);
+    window_manager_add_window(&g_window_manager, &above_win);
+    rfs_did_leave_real_fullscreen(&rfs_win);
+    window_manager_remove_window(&g_window_manager, rfs_win.id);
+    window_manager_remove_window(&g_window_manager, above_win.id);
+    ANGRY_ASSERT_ALL("expected the above window to return to its previous layer",
+                     above_win.rfs_above_wid == 0,
+                     above_win.layer == LAYER_NORMAL);
+}
+
+ANGRY_TEST(doesNotSuspendRealFullscreenForChildWindow)
+{
+    struct application rfs_app = { .pid = 4431, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct application child_app = { .pid = 4432, .name = "child_app", .rfs_state = RFS_STATE_LOADED };
+    struct window rfs_win = { .id = 94036, .application = &rfs_app, .is_root = true };
+    struct window child = { .id = 94037, .application = &child_app, .is_root = false };
+    window_set_flag(&rfs_win, WINDOW_REAL_FULLSCREEN);
+    window_manager_add_window(&g_window_manager, &rfs_win);
+    window_manager_add_window(&g_window_manager, &child);
+
+    enum rfs_new_window saved = g_rfs_new_window;
+    g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+    rfs_did_focus_window(&child);
+    g_rfs_new_window = saved;
+
+    window_manager_remove_window(&g_window_manager, rfs_win.id);
+    window_manager_remove_window(&g_window_manager, child.id);
+    ANGRY_ASSERT_ALL("expected a child window to leave real fullscreen alone",
+                     !rfs_win.rfs_suspended,
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4431", "toggle 94036"));
+}
+
+ANGRY_TEST(clearsSuspendedRealFullscreenWhenToggledByHand)
+{
+    struct application app = { .pid = 4433, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 94038, .application = &app, .rfs_suspended = true };
+    char *error = rfs_toggle_window(&win);
+    ANGRY_ASSERT_ALL("expected a manual toggle to clear the suspended state",
+                     error == NULL,
+                     !win.rfs_suspended,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4433", "toggle 94038"));
+}
+
+ANGRY_TEST(reentersRealFullscreenWhenSuspendedWindowIsFocused)
+{
+    struct application app = { .pid = 4434, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct window win = { .id = 94039, .application = &app, .is_root = true, .rfs_suspended = true };
+    rfs_did_focus_window(&win);
+    ANGRY_ASSERT_ALL("expected the suspended window to re-enter real fullscreen",
+                     !win.rfs_suspended,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4434", "toggle 94039"));
+}
+
+ANGRY_TEST(suspendsEveryRealFullscreenWindowOnTheFocusedSpace)
+{
+    struct application rfs_app = { .pid = 4438, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct application other_app = { .pid = 4439, .name = "other_app", .rfs_state = RFS_STATE_NONE };
+    struct window first = { .id = 94042, .application = &rfs_app, .is_root = true };
+    struct window second = { .id = 94043, .application = &rfs_app, .is_root = true };
+    struct window other = { .id = 94044, .application = &other_app, .is_root = true };
+    window_set_flag(&first, WINDOW_REAL_FULLSCREEN);
+    window_set_flag(&second, WINDOW_REAL_FULLSCREEN);
+    window_manager_add_window(&g_window_manager, &first);
+    window_manager_add_window(&g_window_manager, &second);
+    window_manager_add_window(&g_window_manager, &other);
+
+    enum rfs_new_window saved = g_rfs_new_window;
+    g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+    rfs_did_focus_window(&other);
+    g_rfs_new_window = saved;
+
+    window_manager_remove_window(&g_window_manager, first.id);
+    window_manager_remove_window(&g_window_manager, second.id);
+    window_manager_remove_window(&g_window_manager, other.id);
+    ANGRY_ASSERT_ALL("expected every real fullscreen window on the space to suspend",
+                     first.rfs_suspended,
+                     second.rfs_suspended);
+}
+
+ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
+{
+    enum rfs_new_window saved = g_rfs_new_window;
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "real_fullscreen_new_window\0suspend\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+    handle_domain_config(f, dom, msg);
+    fclose(f);
+    enum rfs_new_window parsed = g_rfs_new_window;
+    g_rfs_new_window = saved;
+    ANGRY_ASSERT(parsed == RFS_NEW_WINDOW_SUSPEND, "expected suspend to parse");
+}
+
 ANGRY_TEST(setsRealFullscreenMenubarDefaultFromConfig)
 {
     struct rfs_options saved = g_rfs_defaults;

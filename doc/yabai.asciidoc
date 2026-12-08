@@ -171,6 +171,9 @@ Global Settings
 *real_fullscreen_titlebar* ['<BOOL_SEL>']::
     Keep the title bar and toolbar of a window in real-fullscreen. 'off' removes them while it is in real-fullscreen. Default 'on'.
 
+*real_fullscreen_new_window* ['legacy|suspend|above']::
+    Behavior when another non-float window takes focus while a window is in real-fullscreen. 'legacy' leaves the new window in the normal layout behind the real-fullscreen window. 'suspend' leaves real-fullscreen while the other window is focused and re-enters when the real-fullscreen window is focused again. 'above' keeps real-fullscreen and puts a newly created window above it until it loses focus. Default 'legacy'.
+
 *mouse_follows_focus* ['<BOOL_SEL>']::
     When focusing a window, put the mouse at its center.
 

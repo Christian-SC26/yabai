@@ -1364,6 +1364,13 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(keepsLibraryValidatedAppsFromRealFullscreen)                \
     ANGRY_ENTRY(parsesRealFullscreenRuleOptions)                            \
     ANGRY_ENTRY(rejectsUnknownMenubarModeInRule)                            \
+    ANGRY_ENTRY(suspendsRealFullscreenWhenAnotherAppTakesFocus)              \
+    ANGRY_ENTRY(resetsAboveRealFullscreenWindowWhenFullscreenEnds)           \
+    ANGRY_ENTRY(doesNotSuspendRealFullscreenForChildWindow)                  \
+    ANGRY_ENTRY(clearsSuspendedRealFullscreenWhenToggledByHand)              \
+    ANGRY_ENTRY(reentersRealFullscreenWhenSuspendedWindowIsFocused)          \
+    ANGRY_ENTRY(suspendsEveryRealFullscreenWindowOnTheFocusedSpace)          \
+    ANGRY_ENTRY(parsesRealFullscreenNewWindowConfig)                        \
     ANGRY_ENTRY(setsRealFullscreenMenubarDefaultFromConfig)                 \
     ANGRY_ENTRY(classifiesRealFullscreenSigningAndRosetta)                  \
     ANGRY_ENTRY(checksMissingRealFullscreenTargetApp)                       \

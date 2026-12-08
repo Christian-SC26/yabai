@@ -25,6 +25,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_RFS_MENUBAR           "real_fullscreen_menubar"
 #define COMMAND_CONFIG_RFS_DOCK              "real_fullscreen_dock"
 #define COMMAND_CONFIG_RFS_TITLEBAR          "real_fullscreen_titlebar"
+#define COMMAND_CONFIG_RFS_NEW_WINDOW        "real_fullscreen_new_window"
 #define COMMAND_CONFIG_FFM                   "focus_follows_mouse"
 #define COMMAND_CONFIG_DISPLAY_ORDER         "display_arrangement_order"
 #define COMMAND_CONFIG_WINDOW_ORIGIN         "window_origin_display"
@@ -1253,6 +1254,19 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 rfs_reconfigure_all();
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_RFS_NEW_WINDOW)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", g_rfs_new_window == RFS_NEW_WINDOW_SUSPEND ? "suspend" : g_rfs_new_window == RFS_NEW_WINDOW_ABOVE ? "above" : "legacy");
+            } else if (token_equals(value, "legacy")) {
+                g_rfs_new_window = RFS_NEW_WINDOW_LEGACY;
+            } else if (token_equals(value, "suspend")) {
+                g_rfs_new_window = RFS_NEW_WINDOW_SUSPEND;
+            } else if (token_equals(value, "above")) {
+                g_rfs_new_window = RFS_NEW_WINDOW_ABOVE;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s', expected legacy, suspend, or above.\n", value.length, value.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_FFM)) {
             struct token value = get_token(&message);

@@ -237,6 +237,11 @@ Dock of an app while one of its windows is in real\-fullscreen. Default \fIhide\
 Keep the title bar and toolbar of a window in real\-fullscreen. \fIoff\fP removes them while it is in real\-fullscreen. Default \fIon\fP.
 .RE
 .sp
+\fBreal_fullscreen_new_window\fP [\fIlegacy|suspend|above\fP]
+.RS 4
+Behavior when another non\-float window takes focus while a window is in real\-fullscreen. \fIlegacy\fP leaves the new window in the normal layout behind the real\-fullscreen window. \fIsuspend\fP leaves real\-fullscreen while the other window is focused and re\-enters when the real\-fullscreen window is focused again. \fIabove\fP keeps real\-fullscreen and puts a newly created window above it until it loses focus. Default \fIlegacy\fP.
+.RE
+.sp
 \fBmouse_follows_focus\fP [\fI<BOOL_SEL>\fP]
 .RS 4
 When focusing a window, put the mouse at its center.

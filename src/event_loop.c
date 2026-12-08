@@ -1055,6 +1055,8 @@ static EVENT_HANDLER(WINDOW_CREATED)
         }
     }
 
+    uint64_t sid = 0;
+
     if (window_manager_should_manage_window(window) && !window_manager_find_managed_window(&g_window_manager, window) &&
         !tabbed_window_adopt_hidden(window)) {
         // NOTE: a new window whose same-app predecessor just left the space is that group's incoming
@@ -1081,8 +1083,6 @@ static EVENT_HANDLER(WINDOW_CREATED)
         if (floated) tabbed_window_hand_over_float(a, window);
 
         if (!swapped && !floated) {
-            uint64_t sid;
-
             if (g_window_manager.window_origin_mode == WINDOW_ORIGIN_DEFAULT) {
                 // NOTE: a window is on no space yet at this event, and window_space then guesses the
                 // active space of a display resolved from unsettled bounds -- the predecessor names
@@ -1102,6 +1102,7 @@ static EVENT_HANDLER(WINDOW_CREATED)
     }
 
     if (window_manager_is_window_eligible(window)) {
+        rfs_did_create_window(window, sid);
         event_signal_push(SIGNAL_WINDOW_CREATED, window);
     }
 
@@ -1316,6 +1317,7 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
     }
 
     window_did_receive_focus(&g_window_manager, &g_mouse_state, window);
+    rfs_did_focus_window(window);
     event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, g_space_manager.current_space_id);
 }

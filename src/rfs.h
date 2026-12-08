@@ -26,6 +26,13 @@ enum rfs_state
     RFS_STATE_FAILED
 };
 
+enum rfs_new_window
+{
+    RFS_NEW_WINDOW_LEGACY = 0,
+    RFS_NEW_WINDOW_SUSPEND,
+    RFS_NEW_WINDOW_ABOVE
+};
+
 enum rfs_load_status
 {
     RFS_LOAD_OK,
@@ -68,6 +75,7 @@ struct window;
 struct rule_effects;
 
 extern struct rfs_options g_rfs_defaults;
+extern enum rfs_new_window g_rfs_new_window;
 
 int rfs_bar_from_string(char *value);
 char *rfs_bar_to_string(int bar);
@@ -79,6 +87,10 @@ char *rfs_load(struct application *application);
 char *rfs_toggle_window(struct window *window);
 void rfs_did_load(pid_t pid);
 void rfs_did_destroy_window(struct window *window);
+void rfs_did_focus_window(struct window *window);
+void rfs_did_create_window(struct window *window, uint64_t sid);
+void rfs_did_destroy_window(struct window *window);
+void rfs_did_leave_real_fullscreen(struct window *window);
 void rfs_did_finish_load(struct rfs_load_result *result);
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects);
 void rfs_recompute_rule_off(void);
