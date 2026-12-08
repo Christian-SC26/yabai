@@ -814,7 +814,7 @@ ARGUMENT
     'off' keeps real-fullscreen out of the app and disables it in an app that already has it loaded, including *window --toggle real-fullscreen*.
 
 *titlebar='<BOOL_SEL>'*::
-    Overrides *real_fullscreen_titlebar* for the app.
+    Overrides *real_fullscreen_titlebar* for the matching window only.
 
 *menubar='hide|hover|show'*::
     Overrides *real_fullscreen_menubar* for the app.

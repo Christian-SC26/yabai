@@ -1,4 +1,4 @@
-struct rfs_options g_rfs_defaults = { RFS_BAR_HIDE, RFS_BAR_HIDE, RULE_PROP_ON };
+struct rfs_defaults g_rfs_defaults = { RFS_BAR_HIDE, RFS_BAR_HIDE, RULE_PROP_ON };
 enum rfs_new_window g_rfs_new_window = RFS_NEW_WINDOW_LEGACY;
 
 static char *rfs_bar_str[] = { "", "hide", "hover", "show" };
@@ -294,14 +294,34 @@ static void rfs_post(pid_t pid, const char *format, ...)
     CFRelease(name);
 }
 
+static void rfs_send_window_configuration(struct window *window);
+
+static void rfs_send_window_configurations(struct application *application)
+{
+    table_for (struct window *window, g_window_manager.window, {
+        if (window->application == application) rfs_send_window_configuration(window);
+    })
+}
+
 static void rfs_send_configuration(struct application *application)
 {
-    struct rfs_options options = g_rfs_defaults;
-    if (application->rfs_options.menubar)  options.menubar  = application->rfs_options.menubar;
-    if (application->rfs_options.dock)     options.dock     = application->rfs_options.dock;
-    if (application->rfs_options.titlebar) options.titlebar = application->rfs_options.titlebar;
+    struct rfs_options options = { g_rfs_defaults.menubar, g_rfs_defaults.dock };
+    if (application->rfs_options.menubar) options.menubar = application->rfs_options.menubar;
+    if (application->rfs_options.dock)    options.dock    = application->rfs_options.dock;
 
-    rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, options.titlebar == RULE_PROP_OFF);
+    rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, g_rfs_defaults.titlebar == RULE_PROP_OFF);
+}
+
+//
+// NOTE: a titlebar rule targets the window it matched; a window without one follows the app default.
+//
+static void rfs_send_window_configuration(struct window *window)
+{
+    if (window->rfs_titlebar) {
+        rfs_post(window->application->pid, "configure-window %u %d", window->id, window->rfs_titlebar == RULE_PROP_OFF);
+    } else {
+        rfs_post(window->application->pid, "configure-window %u default", window->id);
+    }
 }
 
 struct rfs_load_attempt
@@ -482,6 +502,7 @@ void rfs_did_load(pid_t pid)
     } else {
         rfs_post(pid, "enable");
         rfs_send_configuration(application);
+        rfs_send_window_configurations(application);
 
         if (application->rfs_pending_wid) {
             if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
@@ -511,12 +532,28 @@ void rfs_did_finish_load(struct rfs_load_result *result)
     debug("%s: real-fullscreen load %s for %s (%d)\n", __FUNCTION__, result->status == RFS_LOAD_TIMEOUT ? "timed out" : "failed", application->name, application->pid);
 }
 
+//
+// NOTE: a titlebar rule belongs to the window it matched, so only menubar and dock are app wide.
+//
+void rfs_apply_window_titlebar(struct window *window, int titlebar, bool one_shot)
+{
+    if (!window) return;
+    one_shot = one_shot && titlebar != RULE_PROP_UD;
+    bool changed = window->rfs_titlebar != titlebar;
+    if (!changed && window->rfs_titlebar_oneshot == one_shot) return;
+    window->rfs_titlebar = titlebar;
+    window->rfs_titlebar_oneshot = one_shot;
+    if (!changed) return;
+
+    struct application *application = window->application;
+    if (application && application->rfs_state == RFS_STATE_LOADED) rfs_send_window_configuration(window);
+}
+
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects)
 {
     bool changed = false;
     if (effects->rfs_menubar)  { application->rfs_options.menubar  = effects->rfs_menubar;  changed = true; }
     if (effects->rfs_dock)     { application->rfs_options.dock     = effects->rfs_dock;     changed = true; }
-    if (effects->rfs_titlebar) { application->rfs_options.titlebar = effects->rfs_titlebar; changed = true; }
     if (effects->real_fullscreen) application->rfs_rule = effects->real_fullscreen;
 
     if (application->rfs_rule == RULE_PROP_OFF) {
@@ -532,9 +569,10 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
         if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
     } else if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_LOADED) {
         rfs_post(application->pid, "enable");
+        if (changed) rfs_send_configuration(application);
+    } else if (changed && application->rfs_state == RFS_STATE_LOADED) {
+        rfs_send_configuration(application);
     }
-
-    if (changed && application->rfs_state == RFS_STATE_LOADED) rfs_send_configuration(application);
 }
 
 void rfs_recompute_rule_off(void)
@@ -565,6 +603,28 @@ void rfs_recompute_rule_off(void)
         rfs_clear_suspended_windows_for_application(application);
         rfs_post(application->pid, "enable");
         rfs_send_configuration(application);
+    })
+}
+
+void rfs_recompute_titlebars(void)
+{
+    table_for (struct window *window, g_window_manager.window, {
+        if (!window->is_root) continue;
+        char *window_title = window_title_ts(window);
+        char *window_role = window_role_ts(window);
+        char *window_subrole = window_subrole_ts(window);
+        int titlebar = RULE_PROP_UD;
+
+        for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {
+            struct rule *rule = &g_window_manager.rules[i];
+            if (rule_check_flag(rule, RULE_ONE_SHOT)) continue;
+            if (!window_manager_rule_matches_window(rule, window, window_title, window_role, window_subrole)) continue;
+            if (rule->effects.rfs_titlebar) titlebar = rule->effects.rfs_titlebar;
+        }
+
+        // NOTE: a one-shot titlebar override has no rule left to re-match here, so keep it.
+        if (titlebar == RULE_PROP_UD && window->rfs_titlebar_oneshot) continue;
+        rfs_apply_window_titlebar(window, titlebar, false);
     })
 }
 

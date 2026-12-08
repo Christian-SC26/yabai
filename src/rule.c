@@ -173,14 +173,17 @@ bool rule_reapply_by_label(char *label)
 
 void rule_apply(struct rule *rule)
 {
+    struct rule_effects effects = rule->effects;
+    effects.rfs_titlebar_oneshot = rule_check_flag(rule, RULE_ONE_SHOT);
+
     table_for (struct window *window, g_window_manager.window, {
         if (window->is_root) {
             if (window_manager_rule_matches_window(rule, window, window_title_ts(window), window_role_ts(window), window_subrole_ts(window))) {
-                window_manager_apply_manage_rule_effects_to_window(&g_space_manager, &g_window_manager, window, &rule->effects);
+                window_manager_apply_manage_rule_effects_to_window(&g_space_manager, &g_window_manager, window, &effects);
 
                 if (window_manager_is_window_eligible(window)) {
                     window->is_eligible = true;
-                    window_manager_apply_rule_effects_to_window(&g_space_manager, &g_window_manager, window, &rule->effects);
+                    window_manager_apply_rule_effects_to_window(&g_space_manager, &g_window_manager, window, &effects);
                 }
             }
         }

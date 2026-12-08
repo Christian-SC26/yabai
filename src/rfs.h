@@ -65,6 +65,12 @@ enum rfs_check_status
 
 struct rfs_options
 {
+    int8_t menubar; // enum rfs_bar
+    int8_t dock;    // enum rfs_bar
+};
+
+struct rfs_defaults
+{
     int8_t menubar;  // enum rfs_bar
     int8_t dock;     // enum rfs_bar
     int8_t titlebar; // RULE_PROP_*, on shows the title bar
@@ -74,7 +80,7 @@ struct application;
 struct window;
 struct rule_effects;
 
-extern struct rfs_options g_rfs_defaults;
+extern struct rfs_defaults g_rfs_defaults;
 extern enum rfs_new_window g_rfs_new_window;
 
 int rfs_bar_from_string(char *value);
@@ -89,11 +95,12 @@ void rfs_did_load(pid_t pid);
 void rfs_did_destroy_window(struct window *window);
 void rfs_did_focus_window(struct window *window);
 void rfs_did_create_window(struct window *window, uint64_t sid);
-void rfs_did_destroy_window(struct window *window);
 void rfs_did_leave_real_fullscreen(struct window *window);
 void rfs_did_finish_load(struct rfs_load_result *result);
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects);
 void rfs_recompute_rule_off(void);
+void rfs_recompute_titlebars(void);
+void rfs_apply_window_titlebar(struct window *window, int titlebar, bool one_shot);
 void rfs_reconfigure_all(void);
 void rfs_observe(void);
 

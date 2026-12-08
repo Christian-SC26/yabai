@@ -10,6 +10,7 @@
 //
 //     hello                     -> the payload answers with com.asmvik.yabai.rfs.loaded
 //     configure <m> <d> <t>     -> menu bar and Dock (0 hide, 1 hover, 2 show), title bar (1 hide)
+//     configure-window <w> <t>  -> title bar of one window (1 hide, default clears it), over the configured default
 //     toggle <wid>              -> toggle real fullscreen for the window with that window number
 //     disable                   -> stop installing, leave real fullscreen
 //     enable                    -> install eligible windows again
@@ -52,6 +53,7 @@ static bool g_auto_install = false;
 static bool g_observers_installed = false;
 static bool g_applying_locked_bounds = false;
 static NSMapTable<NSWindow *, RFSRegistration *> *g_registrations;
+static NSMutableDictionary<NSNumber *, NSNumber *> *g_window_titlebar;
 static NSMutableSet<NSString *> *g_hooked;
 
 static RFSRegistration *rfs_registration(NSWindow *window)
@@ -62,6 +64,16 @@ static RFSRegistration *rfs_registration(NSWindow *window)
 static bool rfs_is_installed(NSWindow *window) { return rfs_registration(window) != nil; }
 static bool rfs_is_active(NSWindow *window)    { return rfs_registration(window).saved != nil; }
 static bool rfs_titlebar_hidden(NSWindow *window) { return rfs_registration(window).saved.isTitlebarHidden; }
+
+//
+// NOTE: a window with an override (a titlebar rule matched it) keeps that value over the configured
+// default; every other window follows the default.
+//
+static bool rfs_effective_titlebar_hidden(NSWindow *window)
+{
+    NSNumber *override = window ? [g_window_titlebar objectForKey:@((unsigned int) window.windowNumber)] : nil;
+    return override ? override.boolValue : g_hide_titlebar;
+}
 
 //
 // NOTE: a popover, menu or sheet of a window in real fullscreen keeps the menu bar and Dock hidden.
@@ -206,7 +218,7 @@ static void rfs_enter(NSWindow *window)
     saved.toolbar = window.toolbar;
     saved.hadToolbar = window.toolbar != nil;
     saved.toolbarWasVisible = window.toolbar.isVisible;
-    saved.isTitlebarHidden = g_hide_titlebar;
+    saved.isTitlebarHidden = rfs_effective_titlebar_hidden(window);
     registration.saved = saved;
 
     window.hasShadow = NO;
@@ -276,19 +288,26 @@ static void rfs_uninstall(NSWindow *window)
     rfs_sync_presentation_options();
 }
 
+static void rfs_apply_titlebar(NSWindow *window, bool hide)
+{
+    RFSRegistration *registration = rfs_registration(window);
+    RFSSavedState *saved = registration.saved;
+    if (!saved) return;
+
+    if (hide) {
+        saved.isTitlebarHidden = YES;
+        rfs_hide_titlebar(window);
+    } else if (saved.isTitlebarHidden) {
+        saved.isTitlebarHidden = NO;
+        rfs_restore_titlebar(window, saved);
+    }
+}
+
 static void rfs_apply_configuration(void)
 {
     for (NSWindow *window in g_registrations.keyEnumerator.allObjects) {
-        RFSSavedState *saved = rfs_registration(window).saved;
-        if (!saved) continue;
-
-        if (g_hide_titlebar) {
-            saved.isTitlebarHidden = YES;
-            rfs_hide_titlebar(window);
-        } else if (saved.isTitlebarHidden) {
-            saved.isTitlebarHidden = NO;
-            rfs_restore_titlebar(window, saved);
-        }
+        if (!rfs_is_active(window)) continue;
+        rfs_apply_titlebar(window, rfs_effective_titlebar_hidden(window));
     }
     rfs_sync_presentation_options();
 }
@@ -450,7 +469,9 @@ static void rfs_install_observers(void)
         }];
     }
     [center addObserverForName:NSWindowWillCloseNotification object:nil queue:main usingBlock:^(NSNotification *note) {
-        rfs_uninstall(note.object);
+        NSWindow *window = note.object;
+        if (window) [g_window_titlebar removeObjectForKey:@((unsigned int) window.windowNumber)];
+        rfs_uninstall(window);
     }];
     for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidMoveNotification]) {
         [center addObserverForName:name object:nil queue:main usingBlock:^(NSNotification *note) {
@@ -509,6 +530,16 @@ static void rfs_handle_command(NSString *command)
         g_dock = parts[2].intValue;
         g_hide_titlebar = parts[3].intValue != 0;
         rfs_apply_configuration();
+    } else if ([parts[0] isEqualToString:@"configure-window"] && parts.count == 3) {
+        unsigned int wid = (unsigned int) parts[1].longLongValue;
+        bool clear = [parts[2] isEqualToString:@"default"];
+        if (clear) [g_window_titlebar removeObjectForKey:@(wid)];
+        else [g_window_titlebar setObject:@(parts[2].intValue != 0) forKey:@(wid)];
+        for (NSWindow *window in NSApp.windows) {
+            if ((unsigned int) window.windowNumber != wid) continue;
+            rfs_apply_titlebar(window, clear ? rfs_effective_titlebar_hidden(window) : parts[2].intValue != 0);
+            break;
+        }
     } else if ([parts[0] isEqualToString:@"toggle"] && parts.count == 2) {
         if (!g_auto_install) return;
         unsigned int wid = (unsigned int) parts[1].longLongValue;
@@ -534,6 +565,7 @@ static void rfs_payload_load(void)
 
         g_registrations = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
                                                 valueOptions:NSPointerFunctionsStrongMemory];
+        g_window_titlebar = [NSMutableDictionary dictionary];
         g_hooked = [NSMutableSet set];
 
         NSString *channel = [NSString stringWithFormat:RFS_CHANNEL_FORMAT, getpid()];

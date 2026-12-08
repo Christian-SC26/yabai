@@ -3295,12 +3295,14 @@ static void handle_domain_rule(FILE *rsp, struct token domain, char *message)
                 daemon_fail(rsp, "rule with index '%d' not found.\n", value.int_value);
             } else {
                 rfs_recompute_rule_off();
+                rfs_recompute_titlebars();
             }
         } else if (value.type == TOKEN_TYPE_STRING) {
             if (!rule_remove_by_label(value.string_value)) {
                 daemon_fail(rsp, "rule with label '%s' not found.\n", value.string_value);
             } else {
                 rfs_recompute_rule_off();
+                rfs_recompute_titlebars();
             }
         } else {
             daemon_fail(rsp, "value '%.*s' is not a valid option for RULE_SEL\n", value.token.length, value.token.text);
