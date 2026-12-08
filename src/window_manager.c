@@ -164,12 +164,12 @@ void window_manager_apply_rule_effects_to_window(struct space_manager *sm, struc
         window_set_rule_flag(window, WINDOW_RULE_FULLSCREEN);
     }
 
-    if (effects->rfs_titlebar) {
-        rfs_apply_window_titlebar(window, effects->rfs_titlebar);
-    }
-
     if (effects->real_fullscreen || effects->rfs_menubar || effects->rfs_dock) {
         rfs_apply_rule_effects(window->application, effects);
+    }
+
+    if (effects->rfs_titlebar) {
+        rfs_apply_window_titlebar(window, effects->rfs_titlebar);
     }
 
     if (effects->scratchpad) {

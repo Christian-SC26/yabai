@@ -1,4 +1,4 @@
-struct rfs_options g_rfs_defaults = { RFS_BAR_HIDE, RFS_BAR_HIDE, RULE_PROP_ON };
+struct rfs_defaults g_rfs_defaults = { RFS_BAR_HIDE, RFS_BAR_HIDE, RULE_PROP_ON };
 enum rfs_new_window g_rfs_new_window = RFS_NEW_WINDOW_LEGACY;
 
 static char *rfs_bar_str[] = { "", "hide", "hover", "show" };
@@ -296,18 +296,20 @@ static void rfs_post(pid_t pid, const char *format, ...)
 
 static void rfs_send_window_configuration(struct window *window);
 
-static void rfs_send_configuration(struct application *application)
+static void rfs_send_window_configurations(struct application *application)
 {
-    struct rfs_options options = g_rfs_defaults;
-    if (application->rfs_options.menubar)  options.menubar  = application->rfs_options.menubar;
-    if (application->rfs_options.dock)     options.dock     = application->rfs_options.dock;
-    if (application->rfs_options.titlebar) options.titlebar = application->rfs_options.titlebar;
-
-    rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, options.titlebar == RULE_PROP_OFF);
-
     table_for (struct window *window, g_window_manager.window, {
         if (window->application == application) rfs_send_window_configuration(window);
     })
+}
+
+static void rfs_send_configuration(struct application *application)
+{
+    struct rfs_options options = { g_rfs_defaults.menubar, g_rfs_defaults.dock };
+    if (application->rfs_options.menubar) options.menubar = application->rfs_options.menubar;
+    if (application->rfs_options.dock)    options.dock    = application->rfs_options.dock;
+
+    rfs_post(application->pid, "configure %d %d %d", options.menubar - 1, options.dock - 1, g_rfs_defaults.titlebar == RULE_PROP_OFF);
 }
 
 //
@@ -500,6 +502,7 @@ void rfs_did_load(pid_t pid)
     } else {
         rfs_post(pid, "enable");
         rfs_send_configuration(application);
+        rfs_send_window_configurations(application);
 
         if (application->rfs_pending_wid) {
             if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
@@ -561,7 +564,7 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
         if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
     } else if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_LOADED) {
         rfs_post(application->pid, "enable");
-        rfs_send_configuration(application);
+        if (changed) rfs_send_configuration(application);
     } else if (changed && application->rfs_state == RFS_STATE_LOADED) {
         rfs_send_configuration(application);
     }

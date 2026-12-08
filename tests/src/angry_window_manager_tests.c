@@ -1515,17 +1515,17 @@ ANGRY_TEST(refusesRealFullscreenForAppThatCanNotLoadIt)
 ANGRY_TEST(configuresAppAndSendsPendingToggleOnceLoaded)
 {
     struct application app = { .pid = 4413, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING, .rfs_pending_wid = 94013,
-                               .rfs_options = { .menubar = RFS_BAR_HOVER, .titlebar = RULE_PROP_OFF } };
+                               .rfs_options = { .menubar = RFS_BAR_HOVER } };
     struct window win = { .id = 94013, .application = &app };
     window_manager_add_application(&g_window_manager, &app);
     window_manager_add_window(&g_window_manager, &win);
     rfs_did_load(app.pid);
     window_manager_remove_window(&g_window_manager, win.id);
     window_manager_remove_application(&g_window_manager, app.pid);
-    ANGRY_ASSERT_ALL("expected the app to be enabled, get its options (hover menu bar, default dock, no title bar), and the waiting toggle",
+    ANGRY_ASSERT_ALL("expected the app to be enabled, get its options (hover menu bar, default dock), and the waiting toggle",
                      app.rfs_state == RFS_STATE_LOADED,
                      angry_rfs_posted("com.asmvik.yabai.rfs.4413", "enable"),
-                     angry_rfs_posted("com.asmvik.yabai.rfs.4413", "configure 1 0 1"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4413", "configure 1 0 0"),
                      angry_rfs_posted("com.asmvik.yabai.rfs.4413", "toggle 94013"),
                      app.rfs_pending_wid == 0);
 }
@@ -1866,7 +1866,6 @@ ANGRY_TEST(keepsMenubarAndDockAppWideForTitlebarRule)
     ANGRY_ASSERT_ALL("expected menu bar and Dock on the app and titlebar on the window",
                      app.rfs_options.menubar == RFS_BAR_HOVER,
                      app.rfs_options.dock == RFS_BAR_SHOW,
-                     app.rfs_options.titlebar == RULE_PROP_UD,
                      angry_rfs_posted("com.asmvik.yabai.rfs.4423", "configure 1 2 0"),
                      angry_rfs_posted("com.asmvik.yabai.rfs.4423", "configure-window 94024 1"));
 }
@@ -1917,20 +1916,6 @@ ANGRY_TEST(clearsWindowTitlebarWhenNoRuleMatches)
                      angry_rfs_posted("com.asmvik.yabai.rfs.4427", "configure-window 94027 default"));
 }
 
-ANGRY_TEST(keepsGlobalTitlebarOnConfigureCommand)
-{
-    struct application app = { .pid = 4426, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_rule = RULE_PROP_ON,
-                               .rfs_options = { .titlebar = RULE_PROP_OFF } };
-    struct rule_effects effects = { .rfs_menubar = RFS_BAR_HIDE };
-
-    rfs_apply_rule_effects(&app, &effects);
-
-    ANGRY_ASSERT_ALL("expected the app titlebar default to stay on the app wide configure command",
-                     app.rfs_options.titlebar == RULE_PROP_OFF,
-                     angry_rfs_posted("com.asmvik.yabai.rfs.4426", "configure 0 0 1"),
-                     g_mock_distributed_post_count == 2);
-}
-
 ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
 {
     enum rfs_new_window saved = g_rfs_new_window;
@@ -1947,7 +1932,7 @@ ANGRY_TEST(parsesRealFullscreenNewWindowConfig)
 
 ANGRY_TEST(setsRealFullscreenMenubarDefaultFromConfig)
 {
-    struct rfs_options saved = g_rfs_defaults;
+    struct rfs_defaults saved = g_rfs_defaults;
     char buf[256] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
     char msg[] = "real_fullscreen_menubar\0hover\0\0";

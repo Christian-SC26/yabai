@@ -65,6 +65,12 @@ enum rfs_check_status
 
 struct rfs_options
 {
+    int8_t menubar; // enum rfs_bar
+    int8_t dock;    // enum rfs_bar
+};
+
+struct rfs_defaults
+{
     int8_t menubar;  // enum rfs_bar
     int8_t dock;     // enum rfs_bar
     int8_t titlebar; // RULE_PROP_*, on shows the title bar
@@ -74,7 +80,7 @@ struct application;
 struct window;
 struct rule_effects;
 
-extern struct rfs_options g_rfs_defaults;
+extern struct rfs_defaults g_rfs_defaults;
 extern enum rfs_new_window g_rfs_new_window;
 
 int rfs_bar_from_string(char *value);

@@ -71,7 +71,7 @@ static bool rfs_titlebar_hidden(NSWindow *window) { return rfs_registration(wind
 //
 static bool rfs_effective_titlebar_hidden(NSWindow *window)
 {
-    NSNumber *override = window ? [g_window_titlebar objectForKey:@(window.windowNumber)] : nil;
+    NSNumber *override = window ? [g_window_titlebar objectForKey:@((unsigned int) window.windowNumber)] : nil;
     return override ? override.boolValue : g_hide_titlebar;
 }
 
@@ -470,7 +470,7 @@ static void rfs_install_observers(void)
     }
     [center addObserverForName:NSWindowWillCloseNotification object:nil queue:main usingBlock:^(NSNotification *note) {
         NSWindow *window = note.object;
-        if (window) [g_window_titlebar removeObjectForKey:@(window.windowNumber)];
+        if (window) [g_window_titlebar removeObjectForKey:@((unsigned int) window.windowNumber)];
         rfs_uninstall(window);
     }];
     for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidMoveNotification]) {
@@ -529,7 +529,6 @@ static void rfs_handle_command(NSString *command)
         g_menubar = parts[1].intValue;
         g_dock = parts[2].intValue;
         g_hide_titlebar = parts[3].intValue != 0;
-        [g_window_titlebar removeAllObjects];
         rfs_apply_configuration();
     } else if ([parts[0] isEqualToString:@"configure-window"] && parts.count == 3) {
         unsigned int wid = (unsigned int) parts[1].longLongValue;
