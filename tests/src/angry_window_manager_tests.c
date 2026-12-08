@@ -1897,7 +1897,7 @@ ANGRY_TEST(fallsBackToDefaultWhenTitlebarRuleClears)
 
     ANGRY_ASSERT_ALL("expected a cleared window override to be sent the app default titlebar",
                      win.rfs_titlebar == RULE_PROP_UD,
-                     angry_rfs_posted("com.asmvik.yabai.rfs.4425", "configure-window 94026 0"));
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4425", "configure-window 94026 default"));
 }
 
 ANGRY_TEST(clearsWindowTitlebarWhenNoRuleMatches)
@@ -1910,7 +1910,7 @@ ANGRY_TEST(clearsWindowTitlebarWhenNoRuleMatches)
 
     ANGRY_ASSERT_ALL("expected a titlebar rule that no longer matches to be cleared",
                      win.rfs_titlebar == RULE_PROP_UD,
-                     angry_rfs_posted("com.asmvik.yabai.rfs.4427", "configure-window 94027 0"));
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4427", "configure-window 94027 default"));
 }
 
 ANGRY_TEST(keepsGlobalTitlebarOnConfigureCommand)

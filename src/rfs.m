@@ -309,12 +309,11 @@ static void rfs_send_configuration(struct application *application)
 //
 static void rfs_send_window_configuration(struct window *window)
 {
-    int titlebar = window->rfs_titlebar;
-    if (!titlebar) {
-        titlebar = window->application->rfs_options.titlebar;
-        if (!titlebar) titlebar = g_rfs_defaults.titlebar;
+    if (window->rfs_titlebar) {
+        rfs_post(window->application->pid, "configure-window %u %d", window->id, window->rfs_titlebar == RULE_PROP_OFF);
+    } else {
+        rfs_post(window->application->pid, "configure-window %u default", window->id);
     }
-    rfs_post(window->application->pid, "configure-window %u %d", window->id, titlebar == RULE_PROP_OFF);
 }
 
 struct rfs_load_attempt

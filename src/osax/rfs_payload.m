@@ -532,11 +532,12 @@ static void rfs_handle_command(NSString *command)
         rfs_apply_configuration();
     } else if ([parts[0] isEqualToString:@"configure-window"] && parts.count == 3) {
         unsigned int wid = (unsigned int) parts[1].longLongValue;
-        bool hide = parts[2].intValue != 0;
-        [g_window_titlebar setObject:@(hide) forKey:@(wid)];
+        bool clear = [parts[2] isEqualToString:@"default"];
+        if (clear) [g_window_titlebar removeObjectForKey:@(wid)];
+        else [g_window_titlebar setObject:@(parts[2].intValue != 0) forKey:@(wid)];
         for (NSWindow *window in NSApp.windows) {
             if ((unsigned int) window.windowNumber != wid) continue;
-            rfs_apply_titlebar(window, hide);
+            rfs_apply_titlebar(window, clear ? rfs_effective_titlebar_hidden(window) : parts[2].intValue != 0);
             break;
         }
     } else if ([parts[0] isEqualToString:@"toggle"] && parts.count == 2) {
