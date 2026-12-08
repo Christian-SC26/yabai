@@ -185,6 +185,7 @@ static void rfs_install(NSWindow *window);
 
 static void rfs_enter(NSWindow *window)
 {
+    if (!rfs_is_eligible(window)) return;
     if (!rfs_is_installed(window)) rfs_install(window);
     RFSRegistration *registration = rfs_registration(window);
     if (!registration || registration.saved) return;
