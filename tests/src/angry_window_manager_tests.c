@@ -1612,6 +1612,46 @@ ANGRY_TEST(clearsPendingRealFullscreenToggleWhenWindowIsDestroyed)
     ANGRY_ASSERT(app.rfs_pending_wid == 0, "expected destroying the pending window to drop the toggle");
 }
 
+ANGRY_TEST(disablesLoadedRealFullscreenWhenRuleTurnsOff)
+{
+    struct application app = { .pid = 4419, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_pending_wid = 94019 };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_OFF;
+    rfs_apply_rule_effects(&app, &effects);
+    ANGRY_ASSERT_ALL("expected a loaded app to be disabled and its waiting toggle cleared",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4419", "disable"));
+}
+
+ANGRY_TEST(enablesLoadedRealFullscreenWhenRuleTurnsOn)
+{
+    struct application app = { .pid = 4420, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_ON;
+    rfs_apply_rule_effects(&app, &effects);
+    ANGRY_ASSERT_ALL("expected a loaded app to be enabled again",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4420", "enable"));
+}
+
+ANGRY_TEST(disablesRealFullscreenWhenPayloadAnswersAfterRuleTurnsOff)
+{
+    struct application app = { .pid = 4421, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING,
+                               .rfs_rule = RULE_PROP_ON, .rfs_pending_wid = 94021 };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_OFF;
+    rfs_apply_rule_effects(&app, &effects);
+    window_manager_add_application(&g_window_manager, &app);
+    rfs_did_load(app.pid);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a late hello to disable the app and drop the waiting toggle",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4421", "disable"),
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4421", "toggle 94021"));
+}
+
 ANGRY_TEST(keepsLibraryValidatedAppsFromRealFullscreen)
 {
     ANGRY_ASSERT_ALL("expected library-validation and restrict to refuse the payload unless AMFI is out of the way",

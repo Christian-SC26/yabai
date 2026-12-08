@@ -438,13 +438,19 @@ void rfs_did_load(pid_t pid)
 
     debug("%s: real-fullscreen loaded into %s (%d)\n", __FUNCTION__, application->name, pid);
     application->rfs_state = RFS_STATE_LOADED;
-    rfs_send_configuration(application);
-
-    if (application->rfs_pending_wid) {
-        if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
-            rfs_post(pid, "toggle %u", application->rfs_pending_wid);
-        }
+    if (application->rfs_rule == RULE_PROP_OFF) {
         application->rfs_pending_wid = 0;
+        rfs_post(pid, "disable");
+    } else {
+        rfs_post(pid, "enable");
+        rfs_send_configuration(application);
+
+        if (application->rfs_pending_wid) {
+            if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
+                rfs_post(pid, "toggle %u", application->rfs_pending_wid);
+            }
+            application->rfs_pending_wid = 0;
+        }
     }
 }
 
@@ -481,11 +487,17 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
     if (effects->rfs_titlebar) { application->rfs_options.titlebar = effects->rfs_titlebar; changed = true; }
     if (effects->real_fullscreen) application->rfs_rule = effects->real_fullscreen;
 
-    if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_NONE) {
-        char *error = rfs_load(application);
-        if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
-    } else if (changed && application->rfs_state == RFS_STATE_LOADED) {
-        rfs_send_configuration(application);
+    if (application->rfs_rule == RULE_PROP_OFF) {
+        application->rfs_pending_wid = 0;
+        if (application->rfs_state == RFS_STATE_LOADED) rfs_post(application->pid, "disable");
+    } else if (application->rfs_rule == RULE_PROP_ON) {
+        if (application->rfs_state == RFS_STATE_NONE) {
+            char *error = rfs_load(application);
+            if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
+        } else if (application->rfs_state == RFS_STATE_LOADED) {
+            rfs_post(application->pid, "enable");
+            if (changed) rfs_send_configuration(application);
+        }
     }
 }
 
