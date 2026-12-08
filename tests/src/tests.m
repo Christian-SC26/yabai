@@ -1348,6 +1348,13 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(refusesRealFullscreenForAppTurnedOffByRule)                 \
     ANGRY_ENTRY(refusesRealFullscreenForAppThatCanNotLoadIt)                \
     ANGRY_ENTRY(configuresAppAndSendsPendingToggleOnceLoaded)               \
+    ANGRY_ENTRY(ignoresRealFullscreenLoadStartWhenPayloadAnswers)           \
+    ANGRY_ENTRY(failsRealFullscreenLoadWhenLoaderFails)                     \
+    ANGRY_ENTRY(ignoresStaleRealFullscreenLoadResult)                       \
+    ANGRY_ENTRY(failsRealFullscreenLoadAfterTimeout)                        \
+    ANGRY_ENTRY(promotesFailedRealFullscreenLoadWhenPayloadAnswers)          \
+    ANGRY_ENTRY(acceptsManualRealFullscreenLoadWhenPayloadAnswers)           \
+    ANGRY_ENTRY(clearsPendingRealFullscreenToggleWhenWindowIsDestroyed)      \
     ANGRY_ENTRY(keepsLibraryValidatedAppsFromRealFullscreen)                \
     ANGRY_ENTRY(parsesRealFullscreenRuleOptions)                            \
     ANGRY_ENTRY(rejectsUnknownMenubarModeInRule)                            \

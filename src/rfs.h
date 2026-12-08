@@ -26,6 +26,21 @@ enum rfs_state
     RFS_STATE_FAILED
 };
 
+enum rfs_load_status
+{
+    RFS_LOAD_OK,
+    RFS_LOAD_FAILED,
+    RFS_LOAD_TIMEOUT,
+    RFS_LOAD_START
+};
+
+struct rfs_load_result
+{
+    pid_t pid;
+    uint64_t generation;
+    int status; // enum rfs_load_status
+};
+
 enum rfs_support
 {
     RFS_SUPPORT_UNKNOWN,
@@ -63,6 +78,8 @@ int rfs_check(const char *target);
 char *rfs_load(struct application *application);
 char *rfs_toggle_window(struct window *window);
 void rfs_did_load(pid_t pid);
+void rfs_did_destroy_window(struct window *window);
+void rfs_did_finish_load(struct rfs_load_result *result);
 void rfs_apply_rule_effects(struct application *application, struct rule_effects *effects);
 void rfs_reconfigure_all(void);
 void rfs_observe(void);
