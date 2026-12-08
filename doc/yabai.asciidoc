@@ -41,7 +41,11 @@ Options
 *--load-rfs* '<pid>'::
     Load real-fullscreen into the app with the given pid. Must be run as root, for an app of the user that ran sudo. +
     The daemon runs 'sudo -n yabai --load-rfs <pid>' by itself, so this needs a sudoers entry without a password, like the one for --load-sa. +
-    The payload is installed by --load-sa, next to the scripting-addition.
+    The payload is installed by --load-sa, next to the scripting-addition. +
+    After upgrading yabai, run --load-sa again and relaunch an app that already has real-fullscreen loaded; a running app keeps the payload it was loaded with. +
+    Real-fullscreen injects code into the target app. It requires System Integrity Protection to be partially disabled, which weakens system protections for every app until SIP is enabled again. +
+    Apps with library validation additionally require 'amfi_get_out_of_my_way=1' in boot-args, which weakens code-injection protection for every app on the system. +
+    Only use real-fullscreen where that trade-off is acceptable.
 
 *--check-rfs* ['<app|path|pid>']::
     Show whether 'amfi_get_out_of_my_way=1' is set in boot-args and list running GUI apps grouped by whether they are ready for real-fullscreen or require 'amfi_get_out_of_my_way=1' (library-validation). +
@@ -803,7 +807,8 @@ ARGUMENT
     Window should enter native macOS fullscreen mode.
 
 *real-fullscreen='<BOOL_SEL>'*::
-    'on' loads real-fullscreen into the app as soon as one of its windows matches, so its green button and ctrl+cmd+f enter real-fullscreen. 'off' keeps real-fullscreen out of the app, also for *window --toggle real-fullscreen*.
+    'on' loads real-fullscreen into the app as soon as one of its windows matches, so its green button and ctrl+cmd+f enter real-fullscreen. +
+    'off' keeps real-fullscreen out of the app and disables it in an app that already has it loaded, including *window --toggle real-fullscreen*.
 
 *titlebar='<BOOL_SEL>'*::
     Overrides *real_fullscreen_titlebar* for the app.

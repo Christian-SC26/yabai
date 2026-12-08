@@ -1476,8 +1476,9 @@ ANGRY_TEST(sendsToggleForWindowToLoadedRealFullscreenApp)
     struct application app = { .pid = 4410, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
     struct window win = { .id = 94010, .application = &app };
     char *error = rfs_toggle_window(&win);
-    ANGRY_ASSERT_ALL("expected the app to be asked to toggle that window",
+    ANGRY_ASSERT_ALL("expected the app to be enabled and asked to toggle that window",
                      error == NULL,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4410", "enable"),
                      angry_rfs_posted("com.asmvik.yabai.rfs.4410", "toggle 94010"));
 }
 
@@ -1521,8 +1522,9 @@ ANGRY_TEST(configuresAppAndSendsPendingToggleOnceLoaded)
     rfs_did_load(app.pid);
     window_manager_remove_window(&g_window_manager, win.id);
     window_manager_remove_application(&g_window_manager, app.pid);
-    ANGRY_ASSERT_ALL("expected the app to get its options (hover menu bar, default dock, no title bar) and the waiting toggle",
+    ANGRY_ASSERT_ALL("expected the app to be enabled, get its options (hover menu bar, default dock, no title bar), and the waiting toggle",
                      app.rfs_state == RFS_STATE_LOADED,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4413", "enable"),
                      angry_rfs_posted("com.asmvik.yabai.rfs.4413", "configure 1 0 1"),
                      angry_rfs_posted("com.asmvik.yabai.rfs.4413", "toggle 94013"),
                      app.rfs_pending_wid == 0);
@@ -1610,6 +1612,85 @@ ANGRY_TEST(clearsPendingRealFullscreenToggleWhenWindowIsDestroyed)
     struct window win = { .id = 94040, .application = &app };
     rfs_did_destroy_window(&win);
     ANGRY_ASSERT(app.rfs_pending_wid == 0, "expected destroying the pending window to drop the toggle");
+}
+
+ANGRY_TEST(disablesLoadedRealFullscreenWhenRuleTurnsOff)
+{
+    struct application app = { .pid = 4419, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED, .rfs_pending_wid = 94019 };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_OFF;
+    rfs_apply_rule_effects(&app, &effects);
+    ANGRY_ASSERT_ALL("expected a loaded app to be disabled and its waiting toggle cleared",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4419", "disable"));
+}
+
+ANGRY_TEST(enablesLoadedRealFullscreenWhenRuleTurnsOn)
+{
+    struct application app = { .pid = 4420, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_ON;
+    rfs_apply_rule_effects(&app, &effects);
+    ANGRY_ASSERT_ALL("expected a loaded app to be enabled again",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4420", "enable"));
+}
+
+ANGRY_TEST(disablesRealFullscreenWhenPayloadAnswersAfterRuleTurnsOff)
+{
+    struct application app = { .pid = 4421, .name = "rfs_app", .rfs_state = RFS_STATE_LOADING,
+                               .rfs_rule = RULE_PROP_ON, .rfs_pending_wid = 94021 };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_OFF;
+    rfs_apply_rule_effects(&app, &effects);
+    window_manager_add_application(&g_window_manager, &app);
+    rfs_did_load(app.pid);
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected a late hello to disable the app and drop the waiting toggle",
+                     app.rfs_state == RFS_STATE_LOADED,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4421", "disable"),
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4421", "toggle 94021"));
+}
+
+ANGRY_TEST(disablesRealFullscreenWhenRuleTurnsOffWithoutLoadedState)
+{
+    struct application app = { .pid = 4423, .name = "rfs_app", .rfs_state = RFS_STATE_NONE,
+                               .rfs_pending_wid = 94023 };
+    struct rule_effects effects = {0};
+    effects.real_fullscreen = RULE_PROP_OFF;
+    rfs_apply_rule_effects(&app, &effects);
+    ANGRY_ASSERT_ALL("expected a rule turned off after a restart to disable the payload and clear pending state",
+                     app.rfs_state == RFS_STATE_NONE,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4423", "disable"));
+}
+
+ANGRY_TEST(configuresManuallyLoadedAppWhenRuleOptionsChange)
+{
+    struct application app = { .pid = 4424, .name = "rfs_app", .rfs_state = RFS_STATE_LOADED };
+    struct rule_effects effects = {0};
+    effects.rfs_menubar = RFS_BAR_HOVER;
+    rfs_apply_rule_effects(&app, &effects);
+    ANGRY_ASSERT_ALL("expected an app without a real-fullscreen rule to get the changed options",
+                     app.rfs_rule == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4424", "configure 1 0 0"),
+                     !angry_rfs_posted("com.asmvik.yabai.rfs.4424", "enable"));
+}
+
+ANGRY_TEST(clearsRealFullscreenRuleWhenOffRuleIsRemoved)
+{
+    struct application app = { .pid = 4437, .name = "rfs_app", .rfs_state = RFS_STATE_NONE,
+                               .rfs_rule = RULE_PROP_OFF, .rfs_pending_wid = 94041 };
+    window_manager_add_application(&g_window_manager, &app);
+    rfs_recompute_rule_off();
+    window_manager_remove_application(&g_window_manager, app.pid);
+    ANGRY_ASSERT_ALL("expected removing the off rule to unblock the app after restart and re-enable the payload",
+                     app.rfs_rule == RULE_PROP_UD,
+                     app.rfs_pending_wid == 0,
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4437", "enable"),
+                     angry_rfs_posted("com.asmvik.yabai.rfs.4437", "configure 0 0 0"));
 }
 
 ANGRY_TEST(keepsLibraryValidatedAppsFromRealFullscreen)

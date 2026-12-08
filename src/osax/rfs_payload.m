@@ -11,6 +11,8 @@
 //     hello                     -> the payload answers with com.asmvik.yabai.rfs.loaded
 //     configure <m> <d> <t>     -> menu bar and Dock (0 hide, 1 hover, 2 show), title bar (1 hide)
 //     toggle <wid>              -> toggle real fullscreen for the window with that window number
+//     disable                   -> stop installing, leave real fullscreen
+//     enable                    -> install eligible windows again
 //
 
 #import <Cocoa/Cocoa.h>
@@ -508,10 +510,17 @@ static void rfs_handle_command(NSString *command)
         g_hide_titlebar = parts[3].intValue != 0;
         rfs_apply_configuration();
     } else if ([parts[0] isEqualToString:@"toggle"] && parts.count == 2) {
+        if (!g_auto_install) return;
         unsigned int wid = (unsigned int) parts[1].longLongValue;
         for (NSWindow *window in NSApp.windows) {
             if ((unsigned int) window.windowNumber == wid) { rfs_toggle(window); break; }
         }
+    } else if ([parts[0] isEqualToString:@"disable"] && parts.count == 1) {
+        g_auto_install = false;
+        for (NSWindow *window in g_registrations.keyEnumerator.allObjects) rfs_uninstall(window);
+    } else if ([parts[0] isEqualToString:@"enable"] && parts.count == 1) {
+        g_auto_install = true;
+        for (NSWindow *window in NSApp.windows) rfs_install_if_eligible(window);
     }
 }
 

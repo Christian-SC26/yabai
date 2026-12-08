@@ -423,6 +423,7 @@ char *rfs_toggle_window(struct window *window)
     if (error) return error;
 
     if (application->rfs_state == RFS_STATE_LOADED) {
+        rfs_post(application->pid, "enable");
         rfs_post(application->pid, "toggle %u", window->id);
     } else {
         application->rfs_pending_wid = window->id;
@@ -438,13 +439,19 @@ void rfs_did_load(pid_t pid)
 
     debug("%s: real-fullscreen loaded into %s (%d)\n", __FUNCTION__, application->name, pid);
     application->rfs_state = RFS_STATE_LOADED;
-    rfs_send_configuration(application);
-
-    if (application->rfs_pending_wid) {
-        if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
-            rfs_post(pid, "toggle %u", application->rfs_pending_wid);
-        }
+    if (application->rfs_rule == RULE_PROP_OFF) {
         application->rfs_pending_wid = 0;
+        rfs_post(pid, "disable");
+    } else {
+        rfs_post(pid, "enable");
+        rfs_send_configuration(application);
+
+        if (application->rfs_pending_wid) {
+            if (window_manager_find_window(&g_window_manager, application->rfs_pending_wid)) {
+                rfs_post(pid, "toggle %u", application->rfs_pending_wid);
+            }
+            application->rfs_pending_wid = 0;
+        }
     }
 }
 
@@ -481,12 +488,50 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
     if (effects->rfs_titlebar) { application->rfs_options.titlebar = effects->rfs_titlebar; changed = true; }
     if (effects->real_fullscreen) application->rfs_rule = effects->real_fullscreen;
 
+    if (application->rfs_rule == RULE_PROP_OFF) {
+        application->rfs_pending_wid = 0;
+        rfs_post(application->pid, "disable");
+        return;
+    }
+
     if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_NONE) {
         char *error = rfs_load(application);
         if (error) debug("%s: %s: %s\n", __FUNCTION__, application->name, error);
-    } else if (changed && application->rfs_state == RFS_STATE_LOADED) {
-        rfs_send_configuration(application);
+    } else if (application->rfs_rule == RULE_PROP_ON && application->rfs_state == RFS_STATE_LOADED) {
+        rfs_post(application->pid, "enable");
     }
+
+    if (changed && application->rfs_state == RFS_STATE_LOADED) rfs_send_configuration(application);
+}
+
+void rfs_recompute_rule_off(void)
+{
+    table_for (struct application *application, g_window_manager.application, {
+        if (application->rfs_rule != RULE_PROP_OFF) continue;
+
+        bool still_off = false;
+        table_for (struct window *window, g_window_manager.window, {
+            if (still_off || window->application != application || !window->is_root) continue;
+            char *window_title = window_title_ts(window);
+            char *window_role = window_role_ts(window);
+            char *window_subrole = window_subrole_ts(window);
+            for (int i = 0; i < buf_len(g_window_manager.rules); ++i) {
+                struct rule *rule = &g_window_manager.rules[i];
+                if (rule_check_flag(rule, RULE_ONE_SHOT)) continue;
+                if (rule->effects.real_fullscreen != RULE_PROP_OFF) continue;
+                if (!window_manager_rule_matches_window(rule, window, window_title, window_role, window_subrole)) continue;
+                still_off = true;
+                break;
+            }
+        })
+
+        if (still_off) continue;
+
+        application->rfs_rule = RULE_PROP_UD;
+        application->rfs_pending_wid = 0;
+        rfs_post(application->pid, "enable");
+        rfs_send_configuration(application);
+    })
 }
 
 void rfs_reconfigure_all(void)
