@@ -363,11 +363,12 @@ static void *mouse_handler_thread(void *context)
 }
 
 //
-// NOTE: Creating the event tap fails when macOS refuses Input Monitoring access to the process. This has been
-// observed on macOS 27.3 beta for yabai started as a launchd agent, even with yabai enabled in Input Monitoring.
-// Instead of aborting (KeepAlive would then restart yabai forever), we run without the mouse features and keep
-// retrying in the background until access is granted. The last requested mask is remembered, so that a change
-// to focus_follows_mouse while the tap is missing is applied once it can be created.
+// NOTE: Creating an active (kCGEventTapOptionDefault) event tap requires global kTCCServicePostEvent and
+// kTCCServiceListenEvent, which macOS grants through full Accessibility access (on macOS 27.3+: System & App
+// Protection Override -> Override System Protections / "Control your entire Mac and all apps"; Input Monitoring
+// alone is not sufficient). If the tap still cannot be created, keep running without the mouse features instead
+// of aborting in a KeepAlive loop and retry in the background. The last requested mask is remembered, so that a
+// change to focus_follows_mouse while the tap is missing is applied once it can be created.
 //
 #define MOUSE_HANDLER_RETRY_INTERVAL 5.0f
 
@@ -421,7 +422,7 @@ bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask)
 
     if (!mouse_handler_unavailable) {
         mouse_handler_unavailable = true;
-        warn("yabai: could not create the mouse event tap (Input Monitoring access was refused)! "
+        warn("yabai: could not create the mouse event tap (full Accessibility / System & App Protection Override access is required)! "
              "running without mouse features (focus_follows_mouse, mouse_modifier actions); retrying every %.0fs..\n",
              MOUSE_HANDLER_RETRY_INTERVAL);
     }
