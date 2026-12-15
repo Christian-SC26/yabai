@@ -486,14 +486,47 @@ static void exec_config_file(char *config_file, int config_file_size)
     }
 }
 
-static inline bool ax_privilege(void)
+//
+// NOTE: On macOS 27.3+, AXIsProcessTrusted() and AXIsProcessTrustedWithOptions() without a target
+// return true even when the user only granted per-app access ("Choose Apps") instead of global
+// "Override System Protections" ("Control your entire Mac and all apps"). With per-app access,
+// unmanaged apps fail with kAXErrorAPIDisabled and CGEventTapCreate(kCGEventTapOptionDefault) fails
+// because global kTCCServicePostEvent is not granted. Passing kAXTrustedCheckTargetAllApplications
+// checks strictly for global access and asks for all-app access when prompt is true.
+//
+static inline bool ax_is_trusted(bool prompt)
 {
-    const void *keys[] = { kAXTrustedCheckOptionPrompt };
-    const void *values[] = { kCFBooleanTrue };
-    CFDictionaryRef options = CFDictionaryCreate(NULL, keys, values, array_count(keys), &kCFCopyStringDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    static CFStringRef target_key;
+    static CFStringRef all_apps;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        CFStringRef *k = (CFStringRef *) dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier");
+        CFStringRef *v = (CFStringRef *) dlsym(RTLD_DEFAULT, "kAXTrustedCheckTargetAllApplications");
+        if (k && v && *k && *v) {
+            target_key = *k;
+            all_apps = *v;
+        }
+    });
+
+    const void *keys[2] = { kAXTrustedCheckOptionPrompt };
+    const void *values[2] = { prompt ? kCFBooleanTrue : kCFBooleanFalse };
+    CFIndex count = 1;
+
+    if (target_key && all_apps) {
+        keys[count] = target_key;
+        values[count] = all_apps;
+        ++count;
+    }
+
+    CFDictionaryRef options = CFDictionaryCreate(NULL, keys, values, count, &kCFCopyStringDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     bool result = AXIsProcessTrustedWithOptions(options);
     CFRelease(options);
     return result;
+}
+
+static inline bool ax_privilege(void)
+{
+    return ax_is_trusted(true);
 }
 
 static inline uint32_t ax_window_id(AXUIElementRef ref)

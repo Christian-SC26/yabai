@@ -42,6 +42,7 @@
 #include <pwd.h>
 #include <spawn.h>
 #include <libproc.h>
+#include <dlfcn.h>
 
 #include "misc/extern.h"
 #include "misc/macros.h"

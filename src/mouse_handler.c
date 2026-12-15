@@ -22,7 +22,7 @@ static inline uint8_t mouse_mod_from_cgflags(uint32_t cgflags)
 //
 static void mouse_handler_quit_if_untrusted(struct mouse_state *mouse_state)
 {
-    if (AXIsProcessTrusted()) return;
+    if (ax_is_trusted(false)) return;
 
     CFMachPortRef handle = __atomic_load_n(&mouse_state->handle, __ATOMIC_RELAXED);
     if (handle) CGEventTapEnable(handle, false);

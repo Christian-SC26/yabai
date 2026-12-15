@@ -325,3 +325,27 @@ ANGRY_TEST(reenablesMouseTapWhileTrusted)
     CFRelease(event);
     ANGRY_ASSERT(passed_on, "expected a trusted yabai to keep running and pass the event on when its tap timed out");
 }
+
+ANGRY_TEST(checksAllApplicationsTrustWithPromptAtStartup)
+{
+    bool has_target_api = dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier") &&
+                          dlsym(RTLD_DEFAULT, "kAXTrustedCheckTargetAllApplications");
+    bool trusted = ax_privilege();
+    ANGRY_ASSERT_ALL("ax_privilege must prompt and request all-applications trust when supported",
+                     trusted,
+                     g_mock_ax_trusted_calls == 1,
+                     g_mock_ax_last_prompt == true,
+                     g_mock_ax_last_target_all == has_target_api);
+}
+
+ANGRY_TEST(checksAllApplicationsTrustWithoutPromptOnMouseTap)
+{
+    bool has_target_api = dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier") &&
+                          dlsym(RTLD_DEFAULT, "kAXTrustedCheckTargetAllApplications");
+    bool trusted = ax_is_trusted(false);
+    ANGRY_ASSERT_ALL("ax_is_trusted(false) must check all-applications trust without prompting",
+                     trusted,
+                     g_mock_ax_trusted_calls == 1,
+                     g_mock_ax_last_prompt == false,
+                     g_mock_ax_last_target_all == has_target_api);
+}

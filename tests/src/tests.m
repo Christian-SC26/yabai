@@ -356,7 +356,28 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
 static char g_mock_ax_action[64];
 
 static bool g_mock_ax_untrusted;
+static int g_mock_ax_trusted_calls;
+static bool g_mock_ax_last_prompt;
+static bool g_mock_ax_last_target_all;
 Boolean AXIsProcessTrusted(void) { return !g_mock_ax_untrusted; }
+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
+{
+    ++g_mock_ax_trusted_calls;
+    g_mock_ax_last_prompt = false;
+    g_mock_ax_last_target_all = false;
+    if (options) {
+        CFTypeRef prompt = CFDictionaryGetValue(options, kAXTrustedCheckOptionPrompt);
+        if (prompt == kCFBooleanTrue) g_mock_ax_last_prompt = true;
+
+        CFStringRef *k = (CFStringRef *) dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier");
+        CFStringRef *v = (CFStringRef *) dlsym(RTLD_DEFAULT, "kAXTrustedCheckTargetAllApplications");
+        if (k && v && *k && *v) {
+            CFTypeRef target = CFDictionaryGetValue(options, *k);
+            if (target && CFEqual(target, *v)) g_mock_ax_last_target_all = true;
+        }
+    }
+    return !g_mock_ax_untrusted;
+}
 
 static struct { char name[64]; char object[64]; } g_mock_distributed_posts[8];
 static int g_mock_distributed_post_count;
@@ -868,6 +889,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(ignoresSameBuildOnPath)                                     \
     ANGRY_ENTRY(skipsRunningExecutableOnPath)                               \
     ANGRY_ENTRY(reenablesMouseTapWhileTrusted)                              \
+    ANGRY_ENTRY(checksAllApplicationsTrustWithPromptAtStartup)              \
+    ANGRY_ENTRY(checksAllApplicationsTrustWithoutPromptOnMouseTap)          \
     ANGRY_ENTRY(ensuresDirectoryPathExistsBeforeWriting)                        \
     ANGRY_ENTRY(installsServiceInternalToFile)                                  \
     ANGRY_ENTRY(removesLegacyServicePlist)                                      \
@@ -1512,6 +1535,9 @@ static void tests_reset_shared_state(void)
     g_mock_ax_action[0] = '\0';
     g_mock_distributed_post_count = 0;
     g_mock_ax_untrusted = false;
+    g_mock_ax_trusted_calls = 0;
+    g_mock_ax_last_prompt = false;
+    g_mock_ax_last_target_all = false;
     g_mock_ax_read = false;
     g_mock_ax_frame = CGRectZero;
     g_mock_ax_fullscreen_button = false;
