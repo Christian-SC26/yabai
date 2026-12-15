@@ -6,6 +6,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [7.11.1] - 2026-12-15
+### Fixed
+- **macOS 27.3 Accessibility trust check**: on macOS 27.3+, `AXIsProcessTrusted()` and `AXIsProcessTrustedWithOptions()` without a target return true even when only per-app access (*Choose Apps*) is granted instead of global *Override System Protections*. yabai now passes `kAXTrustedCheckOptionTargetBundleIdentifier = kAXTrustedCheckTargetAllApplications` (resolved via `dlsym` for backwards compatibility) at startup and in the runtime revocation watcher so partial per-app access is rejected instead of starting with a broken mouse event tap and `kAXErrorAPIDisabled` errors on unmanaged apps ([#19](https://github.com/Christian-SC26/yabai/issues/19))
+- **Mouse event tap refusal warning**: point the non-fatal event tap retry warning to full Accessibility / *System & App Protection Override* access instead of *Input Monitoring*, since active (`kCGEventTapOptionDefault`) taps require global `kTCCServicePostEvent` ([#19](https://github.com/Christian-SC26/yabai/issues/19))
+- **Managed window registration on BSP stack, warp, and swap**: register managed windows after inserting or swapping them into the target view tree during sibling warp onto an insertion point (e.g. `--insert stack` + `--warp`), cross-space warp, and cross-space swap, and clear consumed `insertion_point`. Fixes windows being silently dropped from `managed_window`, becoming unresponsive to window/mouse actions, and duplicating into a second leaf with layout holes ([#30](https://github.com/Christian-SC26/yabai/issues/30))
+
+### Changed
+- **macOS 27.3 documentation**: document the macOS 27.3+ *System Settings → Privacy & Security → System & App Protection Override → Override System Protections* setup flow in `README.md` and note verified macOS 27.3 scripting addition support ([#19](https://github.com/Christian-SC26/yabai/issues/19))
+
 ## [7.11.0] - 2026-12-08
 ### Added
 - **Real fullscreen new-window policy (`real_fullscreen_new_window`)**: configure how yabai handles focus moving to another non-float window while a window is in real fullscreen (`legacy`, `suspend`, or `above`). `suspend` leaves real fullscreen while another window on the same space is focused and re-enters when the real-fullscreen window is focused again; `above` raises newly created non-float windows onto `LAYER_ABOVE` until they lose focus or real fullscreen ends ([#28](https://github.com/Christian-SC26/yabai/pull/28))
