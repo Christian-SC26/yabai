@@ -77,7 +77,12 @@ brew install christian-sc26/formulae/yabai
 yabai --start-service
 ```
 
-macOS asks for Accessibility access on first launch. Grant it in System Settings → Privacy & Security → Accessibility, then run `yabai --restart-service`. The entry to allow is `~/Library/Application Support/yabai/yabai`.
+macOS asks for Accessibility access on first launch. The entry to allow is `~/Library/Application Support/yabai/yabai`:
+
+- **macOS 27.3 and later:** open **System Settings → Privacy & Security → System & App Protection Override** (not *Accessibility*, which is reserved for assistive apps). Add `~/Library/Application Support/yabai/yabai`, click **Override System Protections** (the left button, not *Choose Apps*), confirm each item in the review window, and click **Allow System & App Protection Override** so the entry reads *Control your entire Mac and all apps*. Per-app access and *Input Monitoring* are not enough.
+- **macOS 27.2 and earlier:** grant access in **System Settings → Privacy & Security → Accessibility**.
+
+Then run `yabai --restart-service`.
 
 Use the full name `christian-sc26/formulae/yabai` in every brew command. If the upstream tap `asmvik/formulae` is also installed, `brew upgrade yabai` stops with "Formulae found in multiple taps".
 
@@ -90,7 +95,7 @@ yabai --restart-service
 
 The service runs a copy of yabai at `~/Library/Application Support/yabai/yabai`, and `yabai --start-service` or `--restart-service` refreshes that copy. macOS keeps Accessibility and Screen Recording access by path and signature, so access granted once stays after upgrades. Run `yabai --restart-service` after every upgrade so the service picks up the new version.
 
-Coming from a release before 7.9.0, grant access once more for the new path, then remove the old `yabai` entries from the Accessibility list.
+Coming from a release before 7.9.0, grant access once more for the new path, then remove the old `yabai` entries from the Accessibility / System & App Protection Override list.
 
 ### Switching from upstream yabai
 
