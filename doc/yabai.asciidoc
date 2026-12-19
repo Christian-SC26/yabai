@@ -126,7 +126,8 @@ EASING      := ease_in_sine  | ease_out_sine  | ease_in_out_sine  |
                ease_in_quart | ease_out_quart | ease_in_out_quart |
                ease_in_quint | ease_out_quint | ease_in_out_quint |
                ease_in_expo  | ease_out_expo  | ease_in_out_expo  |
-               ease_in_circ  | ease_out_circ  | ease_in_out_circ
+               ease_in_circ  | ease_out_circ  | ease_in_out_circ |
+               ease_out_back
 ----
 
 Domains
@@ -274,15 +275,18 @@ Global Settings
     'slide' moves the old windows out and the new windows in from the opposite side. 'parallax' moves the old windows a shorter distance for depth. 'fade' (or 'crossfade') fades the old windows out and the new windows in with a short slide. 'zoom' scales the old windows up while fading out and the new windows up from below while fading in. 'cover' slides the new windows over the old ones while the old windows shift slightly. 'stagger' is a slide where each window starts a little later than the one to its left. 'fade_dim' fades the windows while a dark veil covers the display. +
     The desktop wallpaper still changes instantly. +
     Requires Screen Recording permissions. +
-    System Integrity Protection must be partially disabled.
+    System Integrity Protection must be partially disabled. +
+    Default: 'none'.
 
 *space_animation_duration* ['<FLOAT_SEL>']::
     Duration of the space switch animation. +
     Requires Screen Recording permissions. +
-    System Integrity Protection must be partially disabled.
+    System Integrity Protection must be partially disabled. +
+    Default: 0.35.
 
 *space_animation_easing* ['<EASING>']::
     Easing function to use for the space switch animation. +
+    Default: 'ease_out_circ'. +
     See https://easings.net for details.
 
 *insert_feedback_color* ['0xAARRGGBB']::

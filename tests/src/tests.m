@@ -857,6 +857,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(computesEaseOutExpoBoundaryValues)                              \
     ANGRY_ENTRY(computesEaseInOutExpoBoundaryValues)                           \
     ANGRY_ENTRY(computesEaseInCircBoundaryValues)                               \
+    ANGRY_ENTRY(computesEaseOutBackOvershootAndBoundaries)                     \
     ANGRY_ENTRY(computesEaseOutCircBoundaryValues)                              \
     ANGRY_ENTRY(computesEaseInOutCircBoundaryValues)                            \
     ANGRY_ENTRY(formatsOptionalBoolJsonValues)                                  \
@@ -1183,6 +1184,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(parsesRuleSpecifyingAppFilterAndManageEffect)                   \
     ANGRY_ENTRY(dispatchesConfigDomainModifyingRuntimeSettings)                 \
     ANGRY_ENTRY(configuresSpaceGestureNaturalScrollingMode)                     \
+    ANGRY_ENTRY(parsesSpaceAnimationEasingAndDisabledType)                      \
+    ANGRY_ENTRY(rejectsInvalidSpaceAnimationDurationAndAcceptsZero)             \
     ANGRY_ENTRY(rejectsFocusOfMissingDisplay)                                   \
     ANGRY_ENTRY(rejectsLayoutChangeOfMissingSpace)                              \
     ANGRY_ENTRY(rejectsToggleOfMissingWindow)                                   \
@@ -1301,6 +1304,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(createsWindowProxySkippingNullImage)                            \
     ANGRY_ENTRY(destroysWindowProxyCleaningUpResources)                         \
     ANGRY_ENTRY(processesWindowAnimationListStepInThreadProc)                  \
+    ANGRY_ENTRY(positionsSlideParallaxAndCoverSpaceAnimationProxiesByRole)      \
+    ANGRY_ENTRY(scalesAndFadesSpaceAnimationProxiesByRole)                      \
     ANGRY_ENTRY(findsClosestManagedWindowInDirection)                          \
     ANGRY_ENTRY(findsPrevManagedWindowOnActiveSpace)                            \
     ANGRY_ENTRY(findsNextManagedWindowOnActiveSpace)                            \

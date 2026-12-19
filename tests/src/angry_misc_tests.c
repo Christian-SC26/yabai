@@ -272,6 +272,17 @@ ANGRY_TEST(computesEaseInCircBoundaryValues)
     ANGRY_ASSERT(fabs(val - 0.0f) < 0.001f, "ease_in_circ at t=0.0 must equal 0.0");
 }
 
+ANGRY_TEST(computesEaseOutBackOvershootAndBoundaries)
+{
+    float start = ease_out_back(0.0f);
+    float end = ease_out_back(1.0f);
+    float overshoot = ease_out_back(0.5f) > 1.0f;
+    ANGRY_ASSERT_ALL("ease_out_back must start at zero, end at one, and overshoot in between",
+                     fabs(start - 0.0f) < 0.001f,
+                     fabs(end - 1.0f) < 0.001f,
+                     overshoot);
+}
+
 ANGRY_TEST(computesEaseOutCircBoundaryValues)
 {
     float val = ease_out_circ(1.0f);

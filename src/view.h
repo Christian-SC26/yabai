@@ -100,6 +100,7 @@ struct window_animation_context
     float dim_peak_alpha;
     CVDisplayLinkRef display_link;
     bool cancel;
+    bool is_space_animation;
 };
 
 struct balance_node

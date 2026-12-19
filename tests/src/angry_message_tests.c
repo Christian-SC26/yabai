@@ -218,6 +218,70 @@ ANGRY_TEST(configuresSpaceGestureNaturalScrollingMode) {
     ANGRY_ASSERT(g_space_manager.gesture_natural_scrolling == SPACE_GESTURE_NATURAL_SCROLL_OFF, "handle_domain_config failed setting natural scrolling");
 }
 
+ANGRY_TEST(parsesSpaceAnimationEasingAndDisabledType)
+{
+    int saved_type = g_window_manager.space_animation_type;
+    int saved_easing = g_window_manager.space_animation_easing;
+    struct token dom = { .text = "config", .length = 6 };
+
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char easing_msg[] = "space_animation_easing\0" "ease_out_back\0\0";
+    handle_domain_config(f, dom, easing_msg);
+    fclose(f);
+    int easing = g_window_manager.space_animation_easing;
+
+    memset(buf, 0, sizeof(buf));
+    FILE *g = fmemopen(buf, sizeof(buf), "w");
+    char none_msg[] = "space_animation\0" "none\0\0";
+    handle_domain_config(g, dom, none_msg);
+    fclose(g);
+    int type = g_window_manager.space_animation_type;
+
+    g_window_manager.space_animation_type = saved_type;
+    g_window_manager.space_animation_easing = saved_easing;
+
+    ANGRY_ASSERT_ALL("space_animation_easing must map ease_out_back and space_animation must accept none without permission gates",
+                     easing == ease_out_back_type,
+                     type == SPACE_ANIMATION_NONE);
+}
+
+ANGRY_TEST(rejectsInvalidSpaceAnimationDurationAndAcceptsZero)
+{
+    float saved_duration = g_window_manager.space_animation_duration;
+    struct token dom = { .text = "config", .length = 6 };
+    char buf[512] = {0};
+
+    g_window_manager.space_animation_duration = 0.5f;
+
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char negative_msg[] = "space_animation_duration\0" "-1.0\0\0";
+    handle_domain_config(f, dom, negative_msg);
+    fclose(f);
+    float after_negative = g_window_manager.space_animation_duration;
+
+    memset(buf, 0, sizeof(buf));
+    FILE *g = fmemopen(buf, sizeof(buf), "w");
+    char nan_msg[] = "space_animation_duration\0" "nan\0\0";
+    handle_domain_config(g, dom, nan_msg);
+    fclose(g);
+    float after_nan = g_window_manager.space_animation_duration;
+
+    memset(buf, 0, sizeof(buf));
+    FILE *h = fmemopen(buf, sizeof(buf), "w");
+    char zero_msg[] = "space_animation_duration\0" "0.0\0\0";
+    handle_domain_config(h, dom, zero_msg);
+    fclose(h);
+    float after_zero = g_window_manager.space_animation_duration;
+
+    g_window_manager.space_animation_duration = saved_duration;
+
+    ANGRY_ASSERT_ALL("space_animation_duration must reject negative and non-finite values while accepting zero",
+                     after_negative == 0.5f,
+                     after_nan == 0.5f,
+                     after_zero == 0.0f);
+}
+
 ANGRY_TEST(setsFloatLayerToFocused) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

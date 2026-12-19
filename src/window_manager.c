@@ -574,12 +574,71 @@ static CGImageRef window_manager_capture_window_image(int animation_connection, 
 {
     CFArrayRef image_array = SLSHWCaptureWindowList(animation_connection, &wid, 1, (1 << 11) | (1 << 8));
     if (!image_array) return NULL;
+    if (CFArrayGetCount(image_array) == 0) {
+        CFRelease(image_array);
+        return NULL;
+    }
 
     CGImageRef image = alpha == 1.0f
                      ? (CGImageRef) CFRetain(CFArrayGetValueAtIndex(image_array, 0))
                      : cgimage_restore_alpha((CGImageRef) CFArrayGetValueAtIndex(image_array, 0));
     CFRelease(image_array);
     return image;
+}
+
+static void window_manager_space_animation_pose(struct window_animation *animation, float *proxy_alpha)
+{
+    if (!animation->space_animation_type) return;
+
+    animation->x = animation->proxy.frame.origin.x;
+    animation->y = animation->proxy.frame.origin.y;
+    animation->w = animation->proxy.frame.size.width;
+    animation->h = animation->proxy.frame.size.height;
+
+    bool is_source = animation->space_animation_role < 0;
+    switch (animation->space_animation_type) {
+        case SPACE_ANIMATION_SLIDE:
+        case SPACE_ANIMATION_STAGGER:
+            if (is_source) animation->x -= animation->space_animation_dx;
+            else           animation->proxy.frame.origin.x += animation->space_animation_dx;
+            break;
+        case SPACE_ANIMATION_PARALLAX:
+            if (is_source) animation->x -= animation->space_animation_dx * 0.35f;
+            else           animation->proxy.frame.origin.x += animation->space_animation_dx;
+            break;
+        case SPACE_ANIMATION_FADE:
+            if (is_source) animation->x -= animation->space_animation_dx;
+            else           animation->proxy.frame.origin.x += animation->space_animation_dx;
+            if (!is_source) *proxy_alpha = 0.0f;
+            break;
+        case SPACE_ANIMATION_ZOOM:
+            if (is_source) {
+                float nw = animation->proxy.frame.size.width  * 1.04f;
+                float nh = animation->proxy.frame.size.height * 1.04f;
+                animation->x -= (nw - animation->proxy.frame.size.width)  / 2.0f;
+                animation->y -= (nh - animation->proxy.frame.size.height) / 2.0f;
+                animation->w  = nw;
+                animation->h  = nh;
+            } else {
+                float nw = animation->proxy.frame.size.width  * 0.92f;
+                float nh = animation->proxy.frame.size.height * 0.92f;
+                animation->proxy.frame.origin.x += (animation->proxy.frame.size.width  - nw) / 2.0f;
+                animation->proxy.frame.origin.y += (animation->proxy.frame.size.height - nh) / 2.0f;
+                animation->proxy.frame.size.width  = nw;
+                animation->proxy.frame.size.height = nh;
+                *proxy_alpha = 0.0f;
+            }
+            break;
+        case SPACE_ANIMATION_COVER:
+            if (is_source) animation->x -= animation->space_animation_dx * 0.1f;
+            else           animation->proxy.frame.origin.x += animation->space_animation_dx;
+            break;
+        case SPACE_ANIMATION_FADE_DIM:
+            if (!is_source) *proxy_alpha = 0.0f;
+            break;
+        default:
+            break;
+    }
 }
 
 static void *window_manager_build_window_proxy_thread_proc(void *data)
@@ -592,58 +651,7 @@ static void *window_manager_build_window_proxy_thread_proc(void *data)
     animation->proxy.level = window_level(animation->wid);
     animation->proxy.sub_level = window_sub_level(animation->wid);
     SLSGetWindowBounds(animation->cid, animation->wid, &animation->proxy.frame);
-
-    if (animation->space_animation_type) {
-        animation->x = animation->proxy.frame.origin.x;
-        animation->y = animation->proxy.frame.origin.y;
-        animation->w = animation->proxy.frame.size.width;
-        animation->h = animation->proxy.frame.size.height;
-
-        bool is_source = animation->space_animation_role < 0;
-        switch (animation->space_animation_type) {
-            case SPACE_ANIMATION_SLIDE:
-            case SPACE_ANIMATION_STAGGER:
-                if (is_source) animation->x -= animation->space_animation_dx;
-                else           animation->proxy.frame.origin.x += animation->space_animation_dx;
-                break;
-            case SPACE_ANIMATION_PARALLAX:
-                if (is_source) animation->x -= animation->space_animation_dx * 0.35f;
-                else           animation->proxy.frame.origin.x += animation->space_animation_dx;
-                break;
-            case SPACE_ANIMATION_FADE:
-                if (is_source) animation->x -= animation->space_animation_dx;
-                else           animation->proxy.frame.origin.x += animation->space_animation_dx;
-                if (!is_source) proxy_alpha = 0.0f;
-                break;
-            case SPACE_ANIMATION_ZOOM:
-                if (is_source) {
-                    float nw = animation->proxy.frame.size.width  * 1.04f;
-                    float nh = animation->proxy.frame.size.height * 1.04f;
-                    animation->x -= (nw - animation->proxy.frame.size.width)  / 2.0f;
-                    animation->y -= (nh - animation->proxy.frame.size.height) / 2.0f;
-                    animation->w  = nw;
-                    animation->h  = nh;
-                } else {
-                    float nw = animation->proxy.frame.size.width  * 0.92f;
-                    float nh = animation->proxy.frame.size.height * 0.92f;
-                    animation->proxy.frame.origin.x += (animation->proxy.frame.size.width  - nw) / 2.0f;
-                    animation->proxy.frame.origin.y += (animation->proxy.frame.size.height - nh) / 2.0f;
-                    animation->proxy.frame.size.width  = nw;
-                    animation->proxy.frame.size.height = nh;
-                    proxy_alpha = 0.0f;
-                }
-                break;
-            case SPACE_ANIMATION_COVER:
-                if (is_source) animation->x -= animation->space_animation_dx * 0.1f;
-                else           animation->proxy.frame.origin.x += animation->space_animation_dx;
-                break;
-            case SPACE_ANIMATION_FADE_DIM:
-                if (!is_source) proxy_alpha = 0.0f;
-                break;
-            default:
-                break;
-        }
-    }
+    window_manager_space_animation_pose(animation, &proxy_alpha);
 
     animation->proxy.tx = animation->proxy.frame.origin.x;
     animation->proxy.ty = animation->proxy.frame.origin.y;
@@ -672,14 +680,21 @@ static float window_manager_apply_easing(int easing, float t)
 }
 
 static struct window_animation_context *g_space_animation_context = NULL;
+static pthread_mutex_t g_space_animation_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_space_animation_cooldown_until = 0;
 
 static void window_manager_cancel_space_animation(void)
 {
+    pthread_mutex_lock(&g_space_animation_lock);
     struct window_animation_context *context = __atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE);
-    if (!context || !context->display_link) return;
+    if (!context || !__atomic_load_n(&context->display_link, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_unlock(&g_space_animation_lock);
+        return;
+    }
 
     __atomic_store_n(&context->cancel, true, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_space_animation_lock);
+
     for (int i = 0; i < 250; ++i) {
         if (!__atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE)) return;
         usleep(1000);
@@ -766,8 +781,14 @@ cleanup:
     pthread_mutex_unlock(&g_window_manager.window_animations_lock);
 
     SLSReleaseConnection(context->animation_connection);
-    context->display_link = NULL;
-    __atomic_store_n(&g_space_animation_context, NULL, __ATOMIC_RELEASE);
+    if (context->is_space_animation) {
+        pthread_mutex_lock(&g_space_animation_lock);
+        __atomic_store_n(&context->display_link, NULL, __ATOMIC_RELEASE);
+        if (__atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE) == context) {
+            __atomic_store_n(&g_space_animation_context, NULL, __ATOMIC_RELEASE);
+        }
+        pthread_mutex_unlock(&g_space_animation_lock);
+    }
     free(context->animation_list);
     free(context);
 
@@ -808,7 +829,7 @@ static void window_manager_animate_window_list_internal(struct window_animation_
         memset(&context->animation_list[i].proxy, 0, sizeof(struct window_proxy));
 
         struct window_animation *existing_animation = table_find(&g_window_manager.window_animations_table, &context->animation_list[i].wid);
-        if (existing_animation) {
+        if (existing_animation && !context->space_animation_type) {
             __atomic_store_n(&existing_animation->skip, true, __ATOMIC_RELEASE);
 
             context->animation_list[i].proxy.frame.origin.x    = (int)(existing_animation->proxy.tx);
@@ -841,6 +862,13 @@ static void window_manager_animate_window_list_internal(struct window_animation_
             table_remove(&g_window_manager.window_animations_table, &context->animation_list[i].wid);
             window_manager_destroy_window_proxy(existing_animation->cid, &existing_animation->proxy);
         } else {
+            if (existing_animation) {
+                __atomic_store_n(&existing_animation->skip, true, __ATOMIC_RELEASE);
+                window_manager_notify_jankyborders(existing_animation, 1, 1326, false, false);
+                table_remove(&g_window_manager.window_animations_table, &context->animation_list[i].wid);
+                window_manager_destroy_window_proxy(existing_animation->cid, &existing_animation->proxy);
+            }
+
             pthread_t thread;
             if (pthread_create(&thread, NULL, &window_manager_build_window_proxy_thread_proc, &context->animation_list[i]) == 0) {
                 threads[thread_count++] = thread;
@@ -887,7 +915,7 @@ static void window_manager_animate_window_list_internal(struct window_animation_
     SLSReenableUpdate(context->animation_connection);
     CVDisplayLinkCreateWithActiveCGDisplays(&link);
     CVDisplayLinkSetOutputCallback(link, window_manager_animate_window_list_thread_proc, context);
-    context->display_link = link;
+    __atomic_store_n(&context->display_link, link, __ATOMIC_RELEASE);
     CVDisplayLinkStart(link);
 }
 
@@ -908,7 +936,7 @@ static void *window_manager_capture_window_thread_proc(void *data)
 
 static bool window_manager_is_space_animation_window(struct window *window)
 {
-    if (!window) return false;
+    if (!window || !window->application) return false;
     if (window->application->is_hidden) return false;
     if (window_check_flag(window, WINDOW_MINIMIZE)) return false;
     if (window_check_flag(window, WINDOW_STICKY) || window_is_sticky(window->id)) return false;
@@ -926,8 +954,11 @@ static void window_manager_release_capture_list(struct window_capture *window_li
 
 static void window_manager_destroy_animation_context(struct window_animation_context *context)
 {
-    struct window_animation_context *expected = context;
-    __atomic_compare_exchange_n(&g_space_animation_context, &expected, NULL, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    pthread_mutex_lock(&g_space_animation_lock);
+    if (__atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE) == context) {
+        __atomic_store_n(&g_space_animation_context, NULL, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&g_space_animation_lock);
     window_manager_release_capture_list(context->source_window_list, context->source_window_count);
     if (context->dim_proxy.id) window_manager_destroy_window_proxy(context->animation_connection, &context->dim_proxy);
     SLSReenableUpdate(context->animation_connection);
@@ -937,8 +968,12 @@ static void window_manager_destroy_animation_context(struct window_animation_con
 
 bool window_manager_prepare_space_animation(void)
 {
-    if (g_space_animation_context) {
-        if (!g_space_animation_context->display_link) {
+    pthread_mutex_lock(&g_space_animation_lock);
+    struct window_animation_context *existing = __atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE);
+    bool existing_running = existing && __atomic_load_n(&existing->display_link, __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(&g_space_animation_lock);
+    if (existing) {
+        if (!existing_running) {
             window_manager_abort_space_animation();
         } else {
             window_manager_cancel_space_animation();
@@ -978,6 +1013,7 @@ bool window_manager_prepare_space_animation(void)
     context->animation_duration    = g_window_manager.space_animation_duration;
     context->animation_easing      = g_window_manager.space_animation_easing;
     context->space_animation_type  = g_window_manager.space_animation_type;
+    context->is_space_animation    = true;
     context->source_window_list    = source_list;
     context->source_window_count   = source_window_count;
 
@@ -999,14 +1035,27 @@ bool window_manager_prepare_space_animation(void)
         free(requests);
     }
 
+    pthread_mutex_lock(&g_space_animation_lock);
     __atomic_store_n(&g_space_animation_context, context, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_space_animation_lock);
     return true;
 }
 
 void window_manager_abort_space_animation(void)
 {
-    struct window_animation_context *context = __atomic_exchange_n(&g_space_animation_context, NULL, __ATOMIC_ACQ_REL);
-    if (!context) return;
+    pthread_mutex_lock(&g_space_animation_lock);
+    struct window_animation_context *context = __atomic_load_n(&g_space_animation_context, __ATOMIC_ACQUIRE);
+    if (!context) {
+        pthread_mutex_unlock(&g_space_animation_lock);
+        return;
+    }
+    if (__atomic_load_n(&context->display_link, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_unlock(&g_space_animation_lock);
+        window_manager_cancel_space_animation();
+        return;
+    }
+    __atomic_store_n(&g_space_animation_context, NULL, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_space_animation_lock);
     window_manager_destroy_animation_context(context);
 }
 

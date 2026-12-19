@@ -1531,7 +1531,7 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             struct token_value value = token_to_value(get_token(&message));
             if (value.type == TOKEN_TYPE_INVALID) {
                 fprintf(rsp, "%f\n", g_window_manager.space_animation_duration);
-            } else if (value.type == TOKEN_TYPE_FLOAT) {
+            } else if (value.type == TOKEN_TYPE_FLOAT && isfinite(value.float_value) && value.float_value >= 0.0f) {
                 if (value.float_value == 0.0f) {
                     g_window_manager.space_animation_duration = value.float_value;
                 } else if (!scripting_addition_is_sip_friendly()) {

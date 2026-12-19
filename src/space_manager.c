@@ -1235,7 +1235,7 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
 
     bool animate_space = false;
     int direction = 1;
-    if (!disable_sa && cur_did == new_did) {
+    if (!disable_sa && cur_did == new_did && !space_is_fullscreen(cur_sid) && !space_is_fullscreen(sid)) {
         int cur_index = space_manager_mission_control_index(cur_sid);
         int new_index = space_manager_mission_control_index(sid);
         if (cur_index != new_index) direction = new_index > cur_index ? 1 : -1;
@@ -1313,7 +1313,7 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
 
     bool animate_space = false;
     int direction = 1;
-    if (!disable_sa) {
+    if (!disable_sa && !space_is_fullscreen(cur_sid) && !space_is_fullscreen(sid)) {
         int cur_index = space_manager_mission_control_index(cur_sid);
         int new_index = space_manager_mission_control_index(sid);
         if (cur_index != new_index) direction = new_index > cur_index ? 1 : -1;

@@ -176,7 +176,8 @@ EASING\&      := ease_in_sine\&  | ease_out_sine\&  | ease_in_out_sine\&  |
                ease_in_quart | ease_out_quart | ease_in_out_quart |
                ease_in_quint | ease_out_quint | ease_in_out_quint |
                ease_in_expo\&  | ease_out_expo\&  | ease_in_out_expo\&  |
-               ease_in_circ\&  | ease_out_circ\&  | ease_in_out_circ
+               ease_in_circ\&  | ease_out_circ\&  | ease_in_out_circ \&
+               ease_out_back
 .fam
 .fi
 .if n .RE
@@ -406,6 +407,43 @@ System Integrity Protection must be partially disabled.
 \fBwindow_animation_easing\fP [\fI<EASING>\fP]
 .RS 4
 Easing function to use for window animations.
+.br
+See \c
+.URL "https://easings.net" "" ""
+for details.
+.RE
+.sp
+\fBspace_animation\fP [\fInone|slide|parallax|fade|crossfade|zoom|cover|stagger|fade_dim\fP]
+.RS 4
+Animation played when switching to another space on the same display. Both the old and the new space's windows are animated.
+.br
+\fIslide\fP moves the old windows out and the new windows in from the opposite side. \fIparallax\fP moves the old windows a shorter distance for depth. \fIfade\fP (or \fIcrossfade\fP) fades the old windows out and the new windows in with a short slide. \fIzoom\fP scales the old windows up while fading out and the new windows up from below while fading in. \fIcover\fP slides the new windows over the old ones while the old windows shift slightly. \fIstagger\fP is a slide where each window starts a little later than the one to its left. \fIfade_dim\fP fades the windows while a dark veil covers the display.
+.br
+The desktop wallpaper still changes instantly.
+.br
+Requires Screen Recording permissions.
+.br
+System Integrity Protection must be partially disabled.
+.br
+Default: \fInone\fP.
+.RE
+.sp
+\fBspace_animation_duration\fP [\fI<FLOAT_SEL>\fP]
+.RS 4
+Duration of the space switch animation.
+.br
+Requires Screen Recording permissions.
+.br
+System Integrity Protection must be partially disabled.
+.br
+Default: 0.35.
+.RE
+.sp
+\fBspace_animation_easing\fP [\fI<EASING>\fP]
+.RS 4
+Easing function to use for the space switch animation.
+.br
+Default: \fIease_out_circ\fP.
 .br
 See \c
 .URL "https://easings.net" "" ""

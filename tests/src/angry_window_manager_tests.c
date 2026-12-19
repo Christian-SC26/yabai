@@ -346,6 +346,68 @@ ANGRY_TEST(processesWindowAnimationListStepInThreadProc)
     ANGRY_ASSERT(ret == kCVReturnSuccess, "expected animate_window_list_thread_proc to return success");
 }
 
+ANGRY_TEST(positionsSlideParallaxAndCoverSpaceAnimationProxiesByRole)
+{
+    struct window_animation source = { .space_animation_type = SPACE_ANIMATION_SLIDE, .space_animation_role = -1, .space_animation_dx = 100.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    float alpha = 1.0f;
+    window_manager_space_animation_pose(&source, &alpha);
+    bool slide_source = source.x == -90.0f && source.proxy.frame.origin.x == 10.0f && source.w == 300.0f && alpha == 1.0f;
+
+    struct window_animation dest = { .space_animation_type = SPACE_ANIMATION_SLIDE, .space_animation_role = 1, .space_animation_dx = 100.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    alpha = 1.0f;
+    window_manager_space_animation_pose(&dest, &alpha);
+    bool slide_dest = dest.x == 10.0f && dest.proxy.frame.origin.x == 110.0f && alpha == 1.0f;
+
+    struct window_animation parallax = { .space_animation_type = SPACE_ANIMATION_PARALLAX, .space_animation_role = -1, .space_animation_dx = 100.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    window_manager_space_animation_pose(&parallax, &alpha);
+    bool parallax_source = parallax.x == -25.0f && parallax.proxy.frame.origin.x == 10.0f;
+
+    struct window_animation cover = { .space_animation_type = SPACE_ANIMATION_COVER, .space_animation_role = 1, .space_animation_dx = 100.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    window_manager_space_animation_pose(&cover, &alpha);
+    bool cover_dest = cover.x == 10.0f && cover.proxy.frame.origin.x == 110.0f;
+
+    ANGRY_ASSERT_ALL("slide, parallax, and cover must offset source and destination proxies in opposite roles",
+                     slide_source,
+                     slide_dest,
+                     parallax_source,
+                     cover_dest);
+}
+
+ANGRY_TEST(scalesAndFadesSpaceAnimationProxiesByRole)
+{
+    float alpha = 1.0f;
+    struct window_animation fade_source = { .space_animation_type = SPACE_ANIMATION_FADE, .space_animation_role = -1, .space_animation_dx = 12.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    window_manager_space_animation_pose(&fade_source, &alpha);
+    bool fade_out = fade_source.x == -2.0f && fade_source.proxy.frame.origin.x == 10.0f && alpha == 1.0f;
+
+    struct window_animation fade_dest = { .space_animation_type = SPACE_ANIMATION_FADE, .space_animation_role = 1, .space_animation_dx = 12.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    alpha = 1.0f;
+    window_manager_space_animation_pose(&fade_dest, &alpha);
+    bool fade_in = fade_dest.x == 10.0f && fade_dest.proxy.frame.origin.x == 22.0f && alpha == 0.0f;
+
+    struct window_animation dim_dest = { .space_animation_type = SPACE_ANIMATION_FADE_DIM, .space_animation_role = 1, .space_animation_dx = 100.0f, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    alpha = 1.0f;
+    window_manager_space_animation_pose(&dim_dest, &alpha);
+    bool dim_in = dim_dest.x == 10.0f && dim_dest.proxy.frame.origin.x == 10.0f && alpha == 0.0f;
+
+    struct window_animation zoom_source = { .space_animation_type = SPACE_ANIMATION_ZOOM, .space_animation_role = -1, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    alpha = 1.0f;
+    window_manager_space_animation_pose(&zoom_source, &alpha);
+    bool zoom_out = fabsf(zoom_source.x - 4.0f) < 0.01f && fabsf(zoom_source.y - 16.0f) < 0.01f && fabsf(zoom_source.w - 312.0f) < 0.01f && fabsf(zoom_source.h - 208.0f) < 0.01f;
+
+    struct window_animation zoom_dest = { .space_animation_type = SPACE_ANIMATION_ZOOM, .space_animation_role = 1, .proxy = { .frame = {{ 10, 20 }, { 300, 200 }} } };
+    alpha = 1.0f;
+    window_manager_space_animation_pose(&zoom_dest, &alpha);
+    bool zoom_in = fabsf(zoom_dest.proxy.frame.origin.x - 22.0f) < 0.01f && fabsf(zoom_dest.proxy.frame.origin.y - 28.0f) < 0.01f && fabsf(zoom_dest.proxy.frame.size.width - 276.0f) < 0.01f && fabsf(zoom_dest.proxy.frame.size.height - 184.0f) < 0.01f && zoom_dest.x == 10.0f && alpha == 0.0f;
+
+    ANGRY_ASSERT_ALL("fade, fade_dim, and zoom must position and fade destination proxies around their source frames",
+                     fade_out,
+                     fade_in,
+                     dim_in,
+                     zoom_out,
+                     zoom_in);
+}
+
 ANGRY_TEST(findsClosestManagedWindowInDirection)
 {
     struct window win = { .id = 9320 };
