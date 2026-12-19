@@ -407,6 +407,26 @@ static bool token_is_positive_integer(struct token token, int *value)
     return true;
 }
 
+static bool token_is_integer(struct token token, int *value)
+{
+    if (!token_is_valid(token)) return false;
+
+    int start = token.text[0] == '-' ? 1 : 0;
+    if (start == token.length) return false;
+
+    long long parsed = 0;
+    for (int i = start; i < token.length; ++i) {
+        char c = token.text[i];
+        if (!(c >= '0' && c <= '9')) return false;
+        parsed = parsed * 10 + token_char_int_table[(int)c];
+        if (parsed > 2147483648LL) return false;
+    }
+
+    if (start == 0 && parsed > 2147483647LL) return false;
+    *value = start ? (int)(-parsed) : (int)parsed;
+    return true;
+}
+
 static bool token_is_hexadecimal(struct token token, uint32_t *value)
 {
     *value = 0;
@@ -465,6 +485,25 @@ static struct token_value token_to_value(struct token token)
     }
 
     return value;
+}
+
+static bool token_to_split_algorithm(struct token value, enum split_algorithm *algorithm)
+{
+    if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST)) {
+        *algorithm = SPLIT_ALGO_LONGEST_SIDE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST)) {
+        *algorithm = SPLIT_ALGO_SHORTEST_SIDE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE)) {
+        *algorithm = SPLIT_ALGO_ALTERNATE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL) || token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE)) {
+        *algorithm = SPLIT_ALGO_SPIRAL;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN)) {
+        *algorithm = SPLIT_ALGO_GOLDEN;
+    } else {
+        return false;
+    }
+
+    return true;
 }
 
 static inline void daemon_fail(FILE *rsp, char *fmt, ...)
@@ -1877,44 +1916,21 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             }
         } else if (token_equals(command, COMMAND_CONFIG_SPLIT_ALGO)) {
             struct token value = get_token(&message);
-            if (sel_sid) {
-                struct view *view = space_manager_find_view(&g_space_manager, sel_sid);
-                if (!token_is_valid(value)) {
-                    fprintf(rsp, "%s\n", split_algorithm_str[view->split_algorithm]);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST)) {
+            struct view *view = sel_sid ? space_manager_find_view(&g_space_manager, sel_sid) : NULL;
+            enum split_algorithm algorithm;
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", split_algorithm_str[view ? view->split_algorithm : g_space_manager.split_algorithm]);
+            } else if (token_to_split_algorithm(value, &algorithm)) {
+                if (view) {
                     view_set_flag(view, VIEW_SPLIT_ALGO);
-                    view->split_algorithm = SPLIT_ALGO_LONGEST_SIDE;
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST)) {
-                    view_set_flag(view, VIEW_SPLIT_ALGO);
-                    view->split_algorithm = SPLIT_ALGO_SHORTEST_SIDE;
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE)) {
-                    view_set_flag(view, VIEW_SPLIT_ALGO);
-                    view->split_algorithm = SPLIT_ALGO_ALTERNATE;
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL) || token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE)) {
-                    view_set_flag(view, VIEW_SPLIT_ALGO);
-                    view->split_algorithm = SPLIT_ALGO_SPIRAL;
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN)) {
-                    view_set_flag(view, VIEW_SPLIT_ALGO);
-                    view->split_algorithm = SPLIT_ALGO_GOLDEN;
+                    view->split_algorithm = algorithm;
+                    view_update(view);
+                    view_flush(view);
                 } else {
-                    daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, algorithm);
                 }
             } else {
-                if (!token_is_valid(value)) {
-                    fprintf(rsp, "%s\n", split_algorithm_str[g_space_manager.split_algorithm]);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST)) {
-                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_LONGEST_SIDE);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST)) {
-                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_SHORTEST_SIDE);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE)) {
-                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_ALTERNATE);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL) || token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE)) {
-                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_SPIRAL);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN)) {
-                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_GOLDEN);
-                } else {
-                    daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
-                }
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_SCROLL_COLUMN_WIDTH)) {
             struct token_value value = token_to_value(get_token(&message));
@@ -1922,6 +1938,7 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 fprintf(rsp, "%.4f\n", g_window_manager.scroll_column_width);
             } else if (value.type == TOKEN_TYPE_FLOAT) {
                 g_window_manager.scroll_column_width = clampf_range(value.float_value, 0.1f, 0.9f);
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
             }
@@ -1931,8 +1948,10 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 fprintf(rsp, "%s\n", bool_str[g_window_manager.scroll_reversed]);
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
                 g_window_manager.scroll_reversed = false;
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 g_window_manager.scroll_reversed = true;
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
@@ -1942,6 +1961,7 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 fprintf(rsp, "%d\n", g_window_manager.accordion_ribbon_width);
             } else if (value.type == TOKEN_TYPE_INT) {
                 g_window_manager.accordion_ribbon_width = value.int_value;
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_ACCORDION);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
             }
@@ -2320,7 +2340,7 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
         } else if (token_equals(command, COMMAND_SPACE_SCROLL)) {
             int columns;
             struct token value = get_token(&message);
-            if (sscanf(value.text, "%d", &columns) == 1) {
+            if (token_is_integer(value, &columns)) {
                 struct view *view = space_manager_find_view(&g_space_manager, acting_sid);
                 if (view->layout != VIEW_SCROLL) {
                     daemon_fail(rsp, "cannot scroll a space that is not using the scroll layout.\n");

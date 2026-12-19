@@ -333,7 +333,7 @@ Space Settings
     Default: 'off'.
 
 *accordion_ribbon_width* ['<integer number>']::
-    Height of each collapsed window ribbon in the accordion layout. +
+    Height of each collapsed window ribbon in the accordion layout, capped so all windows fit in the available height. +
     Default: 24.
 
 *focus_loop* ['on|off']::

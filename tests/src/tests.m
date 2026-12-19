@@ -1000,6 +1000,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(swapsWindowsBetweenNodesUpdatingInsertionPoints)                \
     ANGRY_ENTRY(consumesMouseClickWhenModifiersMatchAndFreesOnRelease)          \
     ANGRY_ENTRY(stacksWindowIntoDestinationNodeOnMouseDropActionStack)          \
+    ANGRY_ENTRY(relayoutsScrollDestinationViewAfterMouseSwap)                   \
     ANGRY_ENTRY(warpsWindowBetweenSiblingsWithMatchingSplitSwappingNodes)       \
     ANGRY_ENTRY(handlesMouseRightMouseDownConsumingWhenModifierMatches)         \
     ANGRY_ENTRY(handlesMouseDraggedEventSettingDragDetectedFlag)                \
@@ -1093,6 +1094,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(scrollsFocusedColumnIntoView)                                   \
     ANGRY_ENTRY(clampsScrollOffsetPastFirstAndLastColumn)                       \
     ANGRY_ENTRY(reversesScrollColumnOrderWhenScrollReversed)                    \
+    ANGRY_ENTRY(clampsReversedScrollOffsetAtBothEnds)                            \
+    ANGRY_ENTRY(reflowsScrollColumnsAfterRemovingWindow)                        \
+    ANGRY_ENTRY(clampsOversizedAccordionRibbonToFitAllWindows)                  \
     ANGRY_ENTRY(stacksAccordionRibbonsAroundFocusedColumn)                      \
     ANGRY_ENTRY(splitsAlongLongestSideWhenConfigured)                           \
     ANGRY_ENTRY(splitsAcrossShortestSideWhenConfigured)                         \
@@ -1140,6 +1144,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(queriesSpacesForDisplaysToJsonStream)                           \
     ANGRY_ENTRY(returnsSameViewOnRepeatedLookupOfSpace)                         \
     ANGRY_ENTRY(marksViewInvalidForSpace)                                       \
+    ANGRY_ENTRY(updatesOnlyViewsOfRequestedLayout)                              \
     ANGRY_ENTRY(untilesWindowFromSpaceView)                                     \
     ANGRY_ENTRY(managesSpaceLabelsSettingAndQueryingAndRemoving)                \
     ANGRY_ENTRY(configuresSpaceLayoutAndValidates)                              \
@@ -1194,6 +1199,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesConfigDomainModifyingRuntimeSettings)                 \
     ANGRY_ENTRY(configuresSpaceGestureNaturalScrollingMode)                     \
     ANGRY_ENTRY(clampsScrollColumnWidthConfigToSupportedRange)                  \
+    ANGRY_ENTRY(parsesSignedIntegerTokensAndRejectsOverflowOrJunk)              \
+    ANGRY_ENTRY(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)              \
     ANGRY_ENTRY(rejectsFocusOfMissingDisplay)                                   \
     ANGRY_ENTRY(rejectsLayoutChangeOfMissingSpace)                              \
     ANGRY_ENTRY(rejectsToggleOfMissingWindow)                                   \
@@ -1486,6 +1493,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(refreshesEveryStackIndicatorInViewAfterMouseWarp)               \
     ANGRY_ENTRY(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)     \
     ANGRY_ENTRY(keepsWindowManagedAfterCrossSpaceWarp)                          \
+    ANGRY_ENTRY(relayoutsAccordionViewAfterSameSpaceSwap)                       \
     ANGRY_ENTRY(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
 
 static struct test {

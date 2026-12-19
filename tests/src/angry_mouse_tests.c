@@ -147,6 +147,34 @@ ANGRY_TEST(stacksWindowIntoDestinationNodeOnMouseDropActionStack) {
     ANGRY_ASSERT(stacked, "mouse_drop_action_stack failed to stack source window into target node");
 }
 
+ANGRY_TEST(relayoutsScrollDestinationViewAfterMouseSwap)
+{
+    struct window src_w = { .id = 8171 };
+    struct window dst_w = { .id = 8172 };
+    struct window other_w = { .id = 8173 };
+    struct window_node src_n = { .window_count = 1, .window_list = { 8171 }, .window_order = { 8171 }, .area = { 0, 0, 400, 300 } };
+    struct window_node dst_n = { .window_count = 1, .window_list = { 8172 }, .window_order = { 8172 } };
+    struct window_node other_n = { .window_count = 1, .window_list = { 8173 }, .window_order = { 8173 } };
+    struct window_node dst_root = { .left = &dst_n, .right = &other_n };
+    dst_n.parent = other_n.parent = &dst_root;
+    struct view src_v = { .sid = space_manager_active_space(), .layout = VIEW_BSP, .root = &src_n };
+    struct view dst_v = { .sid = space_manager_active_space(), .layout = VIEW_SCROLL, .root = &dst_root, .flags = VIEW_ENABLE_GAP };
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = other_w.id;
+
+    mouse_drop_action_swap(&g_window_manager, &src_v, &src_n, &src_w, &dst_v, &dst_n, &dst_w);
+
+    float left_w = dst_n.area.w, right_w = other_n.area.w;
+    float left_x = dst_n.area.x, right_x = other_n.area.x;
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("mouse swap must relayout a scroll destination even when source is BSP",
+                     dst_n.window_list[0] == 8171,
+                     left_w > 0.0f,
+                     left_w == right_w,
+                     right_x > left_x);
+}
+
 ANGRY_TEST(warpsWindowBetweenSiblingsWithMatchingSplitSwappingNodes) {
     struct window_node parent = { .split = SPLIT_X };
     struct window_node src_n = { .parent = &parent, .window_count = 1, .window_list = { 301 }, .window_order = { 301 } };

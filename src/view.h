@@ -244,6 +244,11 @@ struct view
     uint64_t flags;
 };
 
+static inline bool view_is_linear_layout(struct view *view)
+{
+    return view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION;
+}
+
 #define view_check_flag(v, x) ((v)->flags  &  (x))
 #define view_clear_flag(v, x) ((v)->flags &= ~(x))
 #define view_set_flag(v, x)   ((v)->flags |=  (x))

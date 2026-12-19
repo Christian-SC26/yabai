@@ -330,6 +330,116 @@ ANGRY_TEST(reversesScrollColumnOrderWhenScrollReversed)
                      third_x == -520.0f);
 }
 
+ANGRY_TEST(clampsOversizedAccordionRibbonToFitAllWindows)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_ACCORDION);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    int saved_ribbon     = g_window_manager.accordion_ribbon_width;
+    g_window_manager.focused_window_id = 8102;
+    g_window_manager.accordion_ribbon_width = 500;
+
+    window_node_update(&cols.view, &cols.root);
+
+    struct area first = cols.first.area, focused = cols.second.area, third = cols.third.area;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+
+    ANGRY_ASSERT_ALL("accordion layout must cap oversized ribbons so every window fits",
+                     first.h == 200.0f,
+                     focused.y == 200.0f,
+                     focused.h == 200.0f,
+                     third.y == 400.0f,
+                     third.h == 200.0f);
+}
+
+ANGRY_TEST(clampsReversedScrollOffsetAtBothEnds)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    bool saved_reversed  = g_window_manager.scroll_reversed;
+    g_window_manager.focused_window_id = 8103;
+    g_window_manager.scroll_reversed = true;
+
+    window_node_update(&cols.view, &cols.root);
+    float initial_offset = cols.view.scroll_offset;
+
+    view_scroll_by(&cols.view, 10);
+    float right_offset = cols.view.scroll_offset;
+    float right_first_x = cols.first.area.x;
+    float right_third_x = cols.third.area.x;
+
+    view_scroll_by(&cols.view, -10);
+    float left_offset = cols.view.scroll_offset;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_reversed = saved_reversed;
+
+    ANGRY_ASSERT_ALL("reversed scroll columns must clamp at both ends",
+                     initial_offset == 0.0f,
+                     right_offset == 520.0f,
+                     right_first_x == 500.0f,
+                     right_third_x == -520.0f,
+                     left_offset == 0.0f);
+}
+
+ANGRY_TEST(reflowsScrollColumnsAfterRemovingWindow)
+{
+    struct window_node *root   = calloc(1, sizeof(struct window_node));
+    struct window_node *branch = calloc(1, sizeof(struct window_node));
+    struct window_node *first  = calloc(1, sizeof(struct window_node));
+    struct window_node *second = calloc(1, sizeof(struct window_node));
+    struct window_node *third  = calloc(1, sizeof(struct window_node));
+    root->left  = branch;
+    root->right = third;
+    branch->parent = root;
+    branch->left   = first;
+    branch->right  = second;
+    first->parent  = branch;
+    second->parent = branch;
+    third->parent  = root;
+    first->window_count = second->window_count = third->window_count = 1;
+    first->window_list[0] = first->window_order[0] = 8161;
+    second->window_list[0] = second->window_order[0] = 8162;
+    third->window_list[0] = third->window_order[0] = 8163;
+
+    struct view view = { .sid = space_manager_active_space(), .layout = VIEW_SCROLL, .root = root, .window_gap = 10, .flags = VIEW_ENABLE_GAP };
+    struct window second_window = { .id = 8162 };
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    float saved_width    = g_window_manager.scroll_column_width;
+    bool saved_reversed  = g_window_manager.scroll_reversed;
+    g_window_manager.focused_window_id = 8161;
+    g_window_manager.scroll_column_width = 0.5f;
+    g_window_manager.scroll_reversed = false;
+
+    view_update(&view);
+    float root_w = root->area.w;
+    float col_w = root_w * 0.5f;
+    float third_x_before = third->area.x;
+
+    view_remove_window_node(&view, &second_window);
+
+    bool second_gone = view_find_window_node(&view, 8162) == NULL;
+    bool reflowed = ANGRY_ALL((third->area.x == root->area.x + col_w + 10.0f),
+                              (third->area.w == col_w),
+                              (third->area.x < third_x_before));
+
+    free(root);
+    free(branch);
+    free(third);
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_column_width = saved_width;
+    g_window_manager.scroll_reversed = saved_reversed;
+
+    ANGRY_ASSERT_ALL("removing a window from scroll layout must reflow remaining columns",
+                     second_gone,
+                     reflowed);
+}
+
 ANGRY_TEST(stacksAccordionRibbonsAroundFocusedColumn)
 {
     struct angry_three_columns cols;

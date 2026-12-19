@@ -357,6 +357,20 @@ void space_manager_set_split_algorithm_for_all_spaces(struct space_manager *sm, 
     table_for (struct view *view, sm->view, {
         if (!view_check_flag(view, VIEW_SPLIT_ALGO)) {
             view->split_algorithm = split_algorithm;
+            if (view->layout == VIEW_BSP) {
+                view_update(view);
+                view_flush(view);
+            }
+        }
+    })
+}
+
+void space_manager_update_views_for_layout(struct space_manager *sm, enum view_type layout)
+{
+    table_for (struct view *view, sm->view, {
+        if (view->layout == layout) {
+            view_update(view);
+            view_flush(view);
         }
     })
 }
@@ -491,7 +505,7 @@ struct view *space_manager_tile_window_on_space_with_insertion_point(struct spac
     }
 
     if (space_is_visible(view->sid)) {
-        if (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION) {
+        if (view_is_linear_layout(view)) {
             window_node_flush(view->root);
         } else {
             window_node_flush(node);

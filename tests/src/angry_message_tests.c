@@ -249,6 +249,36 @@ ANGRY_TEST(clampsScrollColumnWidthConfigToSupportedRange)
                      narrow_ratio == 0.1f);
 }
 
+ANGRY_TEST(parsesSignedIntegerTokensAndRejectsOverflowOrJunk)
+{
+    int value = 0;
+    bool negative = token_is_integer((struct token) { .text = "-12", .length = 3 }, &value) && value == -12;
+    bool minimum = token_is_integer((struct token) { .text = "-2147483648", .length = 11 }, &value) && value == -2147483648;
+    bool junk = !token_is_integer((struct token) { .text = "12x", .length = 3 }, &value);
+    bool dash = !token_is_integer((struct token) { .text = "-", .length = 1 }, &value);
+    bool overflow = !token_is_integer((struct token) { .text = "2147483648", .length = 10 }, &value);
+
+    ANGRY_ASSERT_ALL("signed integer token parser must accept valid bounds and reject junk or overflow",
+                     negative,
+                     minimum,
+                     junk,
+                     dash,
+                     overflow);
+}
+
+ANGRY_TEST(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)
+{
+    enum split_algorithm algorithm = SPLIT_ALGO_LONGEST_SIDE;
+    bool dwindle = token_to_split_algorithm((struct token) { .text = "dwindle", .length = 7 }, &algorithm) && algorithm == SPLIT_ALGO_SPIRAL;
+    bool longest = token_to_split_algorithm((struct token) { .text = "longest_side", .length = 12 }, &algorithm) && algorithm == SPLIT_ALGO_LONGEST_SIDE;
+    bool unknown = !token_to_split_algorithm((struct token) { .text = "balanced", .length = 8 }, &algorithm);
+
+    ANGRY_ASSERT_ALL("split algorithm token mapping must handle aliases and reject unknown values",
+                     dwindle,
+                     longest,
+                     unknown);
+}
+
 ANGRY_TEST(setsFloatLayerToFocused) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

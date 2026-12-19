@@ -84,6 +84,33 @@ ANGRY_TEST(marksViewInvalidForSpace) {
     ANGRY_ASSERT(!valid, "space_manager_mark_view_invalid failed to clear valid flag");
 }
 
+ANGRY_TEST(updatesOnlyViewsOfRequestedLayout)
+{
+    uint64_t scroll_sid = ANGRY_PRIVATE_SID(21);
+    uint64_t accordion_sid = ANGRY_PRIVATE_SID(22);
+    struct view *scroll = angry_private_bsp_view(scroll_sid);
+    struct view *accordion = angry_private_bsp_view(accordion_sid);
+    scroll->layout = VIEW_SCROLL;
+    accordion->layout = VIEW_ACCORDION;
+
+    view_clear_flag(scroll, VIEW_IS_VALID);
+    view_clear_flag(scroll, VIEW_IS_DIRTY);
+    view_clear_flag(accordion, VIEW_IS_VALID);
+    view_clear_flag(accordion, VIEW_IS_DIRTY);
+
+    space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
+
+    bool scroll_updated = view_check_flag(scroll, VIEW_IS_VALID) && view_check_flag(scroll, VIEW_IS_DIRTY);
+    bool accordion_untouched = !view_check_flag(accordion, VIEW_IS_VALID) && !view_check_flag(accordion, VIEW_IS_DIRTY);
+
+    scroll->layout = VIEW_BSP;
+    accordion->layout = VIEW_BSP;
+
+    ANGRY_ASSERT_ALL("layout update helper must only relayout views matching the requested layout",
+                     scroll_updated,
+                     accordion_untouched);
+}
+
 ANGRY_TEST(untilesWindowFromSpaceView) {
     uint64_t sid = ANGRY_PRIVATE_SID(2);
     struct view *view = angry_private_bsp_view(sid);

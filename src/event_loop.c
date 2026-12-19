@@ -1323,7 +1323,7 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
 
     if (window_space(window->id) == g_space_manager.current_space_id) {
         struct view *view = space_manager_find_view(&g_space_manager, g_space_manager.current_space_id);
-        if (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION) {
+        if (view_is_linear_layout(view)) {
             view_update(view);
             view_flush(view);
         }

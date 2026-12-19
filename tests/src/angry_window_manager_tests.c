@@ -2189,6 +2189,35 @@ ANGRY_TEST(keepsWindowManagedAfterCrossSpaceWarp)
                      a_not_in_a);
 }
 
+ANGRY_TEST(relayoutsAccordionViewAfterSameSpaceSwap)
+{
+    struct angry_tiled_pair pair;
+    angry_tiled_pair_begin(&pair);
+    enum view_type saved_layout = pair.view->layout;
+    int saved_ribbon = g_window_manager.accordion_ribbon_width;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    pair.view->layout = VIEW_ACCORDION;
+    g_window_manager.accordion_ribbon_width = 100;
+    g_window_manager.focused_window_id = pair.small.id;
+    angry_place_window(pair.small.id, g_mock_active_space);
+    angry_place_window(pair.large.id, g_mock_active_space);
+
+    enum window_op_error err = window_manager_swap_window(&g_space_manager, &g_window_manager, &pair.small, &pair.large);
+
+    bool swapped = pair.left.window_list[0] == pair.large.id && pair.right.window_list[0] == pair.small.id;
+    bool relaid_out = pair.left.area.h == 100.0f && pair.right.area.y == pair.root.area.y + 100.0f && pair.right.area.h > 100.0f;
+
+    pair.view->layout = saved_layout;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+    g_window_manager.focused_window_id = saved_focus;
+    angry_tiled_pair_end(&pair);
+
+    ANGRY_ASSERT_ALL("swapping windows in an accordion view must swap nodes and relayout around the focused window",
+                     err == WINDOW_OP_ERROR_SUCCESS,
+                     swapped,
+                     relaid_out);
+}
+
 ANGRY_TEST(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
 {
     uint64_t sid_a = 0x7E575033ULL;

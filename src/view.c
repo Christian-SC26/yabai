@@ -1010,6 +1010,8 @@ static void window_node_split(struct view *view, struct window_node *node, struc
     node->right = right;
     node->zoom  = NULL;
 
+    if (view_is_linear_layout(view)) return;
+
     if (g_space_manager.window_size_constraints) {
         window_node_update(view, node);
     } else {
@@ -1058,6 +1060,20 @@ static void view_scroll_apply(struct view *view, float col_w, int gap, int count
     }
 }
 
+static int view_linear_leaf_state(struct view *view, int *focused)
+{
+    int count = 0;
+    if (focused) *focused = -1;
+
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+        if (focused && window_node_contains_window(node, g_window_manager.focused_window_id)) *focused = count;
+        ++count;
+    }
+
+    return count;
+}
+
 static void view_layout_scroll(struct view *view)
 {
     if (window_node_is_leaf(view->root)) {
@@ -1067,13 +1083,8 @@ static void view_layout_scroll(struct view *view)
 
     float col_w = view_column_width(view);
     int gap = window_node_get_gap(view);
-    int count = 0, focused = -1;
-
-    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-        if (!window_node_is_occupied(node)) continue;
-        if (window_node_contains_window(node, g_window_manager.focused_window_id)) focused = count;
-        ++count;
-    }
+    int focused;
+    int count = view_linear_leaf_state(view, &focused);
     if (!count) return;
     if (focused < 0) focused = 0;
     if (view->scroll_offset < 0) view->scroll_offset = 0;
@@ -1095,12 +1106,7 @@ void view_scroll_by(struct view *view, int columns)
 
     float col_w = view_column_width(view);
     int gap = window_node_get_gap(view);
-    int count = 0;
-
-    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-        if (!window_node_is_occupied(node)) continue;
-        ++count;
-    }
+    int count = view_linear_leaf_state(view, NULL);
     if (!count) return;
 
     view->scroll_offset += columns * (col_w + gap);
@@ -1112,14 +1118,18 @@ static void view_layout_accordion(struct view *view)
     if (window_node_is_leaf(view->root) && !window_node_is_occupied(view->root)) return;
 
     int ribbon = g_window_manager.accordion_ribbon_width;
-    int count = 0, focused = -1;
-    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-        if (!window_node_is_occupied(node)) continue;
-        if (window_node_contains_window(node, g_window_manager.focused_window_id)) focused = count;
-        ++count;
-    }
+    if (ribbon < 0) ribbon = 0;
+
+    int focused;
+    int count = view_linear_leaf_state(view, &focused);
     if (!count) return;
     if (focused < 0) focused = 0;
+
+    if (count > 1) {
+        int max_ribbon = (int)(view->root->area.h / count);
+        if (max_ribbon < 0) max_ribbon = 0;
+        if (ribbon > max_ribbon) ribbon = max_ribbon;
+    }
 
     float y = view->root->area.y;
     int i = 0;
@@ -1152,12 +1162,9 @@ static void window_node_update_tree(struct view *view, struct window_node *node)
 
 void window_node_update(struct view *view, struct window_node *node)
 {
-    if (view->layout == VIEW_SCROLL) {
-        view_layout_scroll(view);
-        return;
-    }
-    if (view->layout == VIEW_ACCORDION) {
-        view_layout_accordion(view);
+    if (view_is_linear_layout(view)) {
+        if (view->layout == VIEW_SCROLL) view_layout_scroll(view);
+        else view_layout_accordion(view);
         return;
     }
     window_node_update_tree(view, window_node_layout_root(node));
@@ -1660,10 +1667,10 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
             window_node_clear_zoom(parent);
         }
 
-        window_node_update(view, parent);
+        if (!view_is_linear_layout(view)) window_node_update(view, parent);
     } else if (g_space_manager.window_size_constraints) {
         // NOTE: the limits of the window that is gone may have moved splits anywhere above it.
-        window_node_update(view, parent);
+        if (!view_is_linear_layout(view)) window_node_update(view, parent);
     }
 
     insert_feedback_destroy(node);
@@ -1680,7 +1687,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     free(child);
     free(node);
 
-    if (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION) {
+    if (view_is_linear_layout(view)) {
         view_update(view);
         return view->root;
     }
@@ -1726,7 +1733,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
         view->root->window_order[0] = window->id;
         view->root->window_count = 1;
         return view->root;
-    } else if (view->layout == VIEW_BSP || view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION) {
+    } else if (view->layout == VIEW_BSP || view_is_linear_layout(view)) {
         uint32_t prev_insertion_point = 0;
         struct window_node *leaf = NULL;
 
@@ -1775,7 +1782,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
 
         window_node_split(view, leaf, window);
 
-        if (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION) {
+        if (view_is_linear_layout(view)) {
             view_update(view);
         } else if (view->auto_balance != SPLIT_NONE) {
             window_node_balance(view->root, view->auto_balance);
