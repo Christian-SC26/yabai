@@ -1320,6 +1320,14 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
     rfs_did_focus_window(window);
     event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, g_space_manager.current_space_id);
+
+    if (window_space(window->id) == g_space_manager.current_space_id) {
+        struct view *view = space_manager_find_view(&g_space_manager, g_space_manager.current_space_id);
+        if (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION) {
+            view_update(view);
+            view_flush(view);
+        }
+    }
 }
 
 static bool tabbed_window_swap(struct view *view, struct window *a, struct window *b)

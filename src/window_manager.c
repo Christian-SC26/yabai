@@ -1256,7 +1256,12 @@ struct window *window_manager_find_prev_managed_window(struct space_manager *sm,
     if (!node) return NULL;
 
     struct window_node *prev = window_node_find_prev_leaf(node);
-    if (!prev) return NULL;
+    if (!prev) {
+        if (g_window_manager.focus_loop && (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION)) {
+            prev = window_node_find_last_leaf(view->root);
+        }
+        if (!prev) return NULL;
+    }
 
     return window_manager_find_window(wm, prev->window_order[0]);
 }
@@ -1270,7 +1275,12 @@ struct window *window_manager_find_next_managed_window(struct space_manager *sm,
     if (!node) return NULL;
 
     struct window_node *next = window_node_find_next_leaf(node);
-    if (!next) return NULL;
+    if (!next) {
+        if (g_window_manager.focus_loop && (view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION)) {
+            next = window_node_find_first_leaf(view->root);
+        }
+        if (!next) return NULL;
+    }
 
     return window_manager_find_window(wm, next->window_order[0]);
 }
@@ -2576,7 +2586,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
             //
 
             struct area cf, cs;
-            area_make_pair(window_node_get_split(b_view, b_node), window_node_get_gap(b_view), window_node_get_ratio(b_node), &b_node->area, &cf, &cs);
+            area_make_pair(window_node_get_split(b_view, b_node), window_node_get_gap(b_view), window_node_get_ratio(b_view, b_node), &b_node->area, &cf, &cs);
 
             CGPoint ca = { (int)(0.5f + a_node->area.x + a_node->area.w / 2.0f), (int)(0.5f + a_node->area.y + a_node->area.h / 2.0f) };
             float dcf = powf((ca.x - (int)(0.5f + cf.x + cf.w / 2.0f)), 2.0f) + powf((ca.y - (int)(0.5f + cf.y + cf.h / 2.0f)), 2.0f);
@@ -2688,6 +2698,51 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
         return WINDOW_OP_ERROR_SUCCESS;
     }
 
+    bool a_visible = space_is_visible(a_view->sid);
+    bool b_visible = space_is_visible(b_view->sid);
+
+    if (a_view->layout == VIEW_SCROLL || a_view->layout == VIEW_ACCORDION) {
+        if (b_view->layout != a_view->layout) return WINDOW_OP_ERROR_INVALID_DST_VIEW;
+
+        if (window_node_contains_window(a_node, a_view->insertion_point)) {
+            a_view->insertion_point = b->id;
+        } else if (window_node_contains_window(b_node, b_view->insertion_point)) {
+            b_view->insertion_point = a->id;
+        }
+
+        if (a_view->sid != b_view->sid) {
+            for (int i = 0; i < a_node->window_count; ++i) {
+                struct window *window = window_manager_find_window(wm, a_node->window_list[i]);
+                window_manager_remove_managed_window(wm, a_node->window_list[i]);
+                space_manager_move_window_to_space(b_view->sid, window);
+                window_manager_add_managed_window(wm, window, b_view);
+            }
+
+            for (int i = 0; i < b_node->window_count; ++i) {
+                struct window *window = window_manager_find_window(wm, b_node->window_list[i]);
+                window_manager_remove_managed_window(wm, b_node->window_list[i]);
+                space_manager_move_window_to_space(a_view->sid, window);
+                window_manager_add_managed_window(wm, window, a_view);
+            }
+
+            if (a_visible && !b_visible && a->id == wm->focused_window_id) {
+                window_manager_focus_window_with_raise(&b->application->psn, b->id, b->ref);
+            } else if (b_visible && !a_visible && b->id == wm->focused_window_id) {
+                window_manager_focus_window_with_raise(&a->application->psn, a->id, a->ref);
+            }
+        }
+
+        window_node_swap_window_list(a_node, b_node);
+        view_update(a_view);
+        view_update(b_view);
+
+        struct window_capture *window_list = NULL;
+        window_node_capture_windows(a_node, &window_list);
+        window_node_capture_windows(b_node, &window_list);
+        window_manager_animate_window_list(window_list, ts_buf_len(window_list));
+        return WINDOW_OP_ERROR_SUCCESS;
+    }
+
     if (a_view->layout != VIEW_BSP) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
     if (b_view->layout != VIEW_BSP) return WINDOW_OP_ERROR_INVALID_DST_VIEW;
 
@@ -2696,9 +2751,6 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
     } else if (window_node_contains_window(b_node, b_view->insertion_point)) {
         b_view->insertion_point = a->id;
     }
-
-    bool a_visible = space_is_visible(a_view->sid);
-    bool b_visible = space_is_visible(b_view->sid);
 
     window_node_swap_window_list(a_node, b_node);
 
@@ -3550,6 +3602,10 @@ void window_manager_init(struct window_manager *wm)
     wm->normal_window_opacity = 1.0f;
     wm->window_opacity_duration = 0.0f;
     wm->window_native_tabs = false;
+    wm->scroll_column_width = 0.5f;
+    wm->scroll_reversed = false;
+    wm->accordion_ribbon_width = 24;
+    wm->focus_loop = true;
     wm->window_animation_duration = 0.0f;
     wm->window_animation_easing = ease_out_circ_type;
     wm->insert_feedback_color = rgba_color_from_hex(0xffd75f5f);

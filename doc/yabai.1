@@ -469,9 +469,13 @@ Default: \fIon\fP.
 .RE
 .SS "Space Settings"
 .sp
-\fBlayout\fP [\fIbsp|stack|float\fP]
+\fBlayout\fP [\fIbsp|stack|float|scroll|accordion\fP]
 .RS 4
 Set the layout of the selected space.
+.br
+\fIscroll\fP: Lay out windows as horizontal columns whose width is \fBscroll_column_width\fP, scrolling to keep the focused column visible.
+.br
+\fIaccordion\fP: Give the focused window the full height and collapse the other windows into \fBaccordion_ribbon_width\fP ribbons.
 .RE
 .sp
 \fBsplit_type\fP [\fIvertical|horizontal|auto\fP]
@@ -483,6 +487,49 @@ Specify how a window should be split.
 \fIhorizontal\fP: The window is split along the x\-axis.
 .br
 \fIauto\fP: The axis is determined based on width/height ratio.
+.RE
+.sp
+\fBsplit_algorithm\fP [\fIlongest_side|shortest_side|alternate_axis|spiral|dwindle|golden\fP]
+.RS 4
+Specify how a tree chooses its split axis.
+.br
+\fIlongest_side\fP: Split the longer side (default).
+.br
+\fIshortest_side\fP: Split the shorter side.
+.br
+\fIalternate_axis\fP: Alternate the axis at each depth.
+.br
+\fIspiral\fP/\fIdwindle\fP: Alternate vertical and horizontal splits by depth.
+.br
+\fIgolden\fP: Split the longer side using the golden ratio.
+.RE
+.sp
+\fBscroll_column_width\fP [\fI<FLOAT>\fP]
+.RS 4
+Width of each column in the scroll layout as a ratio of the space width, clamped between 0.1 and 0.9.
+.br
+Default: 0.5.
+.RE
+.sp
+\fBscroll_reversed\fP [\fIon|off\fP]
+.RS 4
+Place scroll layout columns in reverse order.
+.br
+Default: \fIoff\fP.
+.RE
+.sp
+\fBaccordion_ribbon_width\fP [\fI<integer number>\fP]
+.RS 4
+Height of each collapsed window ribbon in the accordion layout.
+.br
+Default: 24.
+.RE
+.sp
+\fBfocus_loop\fP [\fIon|off\fP]
+.RS 4
+Wrap previous/next focus through the ends of the windows in scroll and accordion layouts.
+.br
+Default: \fIon\fP.
 .RE
 .sp
 \fBtop_padding\fP [\fI<integer number>\fP]
@@ -633,6 +680,13 @@ Flip the tree of the selected space along the given axis.
 Rotate the tree of the selected space.
 .RE
 .sp
+\fB\-\-scroll\fP \fI<integer>\fP
+.RS 4
+Scroll a space using the scroll layout by the signed number of columns, without changing focus.
+.br
+Fails if the selected space is not using the scroll layout.
+.RE
+.sp
 \fB\-\-padding\fP \fIabs|rel:<top>:<bottom>:<left>:<right>\fP
 .RS 4
 Padding added at the sides of the selected space.
@@ -648,7 +702,7 @@ Size of the gap that separates windows on the selected space.
 Toggle space setting on or off for the selected space.
 .RE
 .sp
-\fB\-\-layout\fP \fIbsp|stack|float\fP
+\fB\-\-layout\fP \fIbsp|stack|float|scroll|accordion\fP
 .RS 4
 Set the layout of the selected space.
 .RE

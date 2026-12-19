@@ -305,14 +305,40 @@ Global Settings
 Space Settings
 ^^^^^^^^^^^^^^
 
-*layout* ['bsp|stack|float']::
-    Set the layout of the selected space.
+*layout* ['bsp|stack|float|scroll|accordion']::
+    Set the layout of the selected space. +
+    'scroll': Lay out windows as horizontal columns whose width is *scroll_column_width*, scrolling to keep the focused column visible. +
+    'accordion': Give the focused window the full height and collapse the other windows into *accordion_ribbon_width* ribbons.
 
 *split_type* ['vertical|horizontal|auto']::
     Specify how a window should be split. +
     'vertical': The window is split along the y-axis. +
     'horizontal': The window is split along the x-axis. +
     'auto': The axis is determined based on width/height ratio.
+
+*split_algorithm* ['longest_side|shortest_side|alternate_axis|spiral|dwindle|golden']::
+    Specify how a tree chooses its split axis. +
+    'longest_side': Split the longer side (default). +
+    'shortest_side': Split the shorter side. +
+    'alternate_axis': Alternate the axis at each depth. +
+    'spiral'/'dwindle': Alternate vertical and horizontal splits by depth. +
+    'golden': Split the longer side using the golden ratio.
+
+*scroll_column_width* ['<FLOAT>']::
+    Width of each column in the scroll layout as a ratio of the space width, clamped between 0.1 and 0.9. +
+    Default: 0.5.
+
+*scroll_reversed* ['on|off']::
+    Place scroll layout columns in reverse order. +
+    Default: 'off'.
+
+*accordion_ribbon_width* ['<integer number>']::
+    Height of each collapsed window ribbon in the accordion layout. +
+    Default: 24.
+
+*focus_loop* ['on|off']::
+    Wrap previous/next focus through the ends of the windows in scroll and accordion layouts. +
+    Default: 'on'.
 
 *top_padding* ['<integer number>']::
     Padding added at the upper side of the selected space.
@@ -415,6 +441,10 @@ COMMAND
 *--rotate* '90|180|270'::
     Rotate the tree of the selected space.
 
+*--scroll* '<integer>'::
+    Scroll a space using the scroll layout by the signed number of columns, without changing focus. +
+    Fails if the selected space is not using the scroll layout.
+
 *--padding* 'abs|rel:<top>:<bottom>:<left>:<right>'::
     Padding added at the sides of the selected space.
 
@@ -424,7 +454,7 @@ COMMAND
 *--toggle* 'padding|gap|mission-control|show-desktop'::
     Toggle space setting on or off for the selected space.
 
-*--layout* 'bsp|stack|float'::
+*--layout* 'bsp|stack|float|scroll|accordion'::
     Set the layout of the selected space.
 
 *--label* ['<LABEL>']::
