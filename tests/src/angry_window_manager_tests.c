@@ -18,6 +18,34 @@ ANGRY_TEST(keepsInsertionPointOnTabSwap)
     ANGRY_ASSERT(view.insertion_point == 9506, "expected a pending insertion to follow the visible tab");
 }
 
+ANGRY_TEST(recoversWindowAfterEventRefreshesRoles)
+{
+    struct application app = { .pid = 4490 };
+    struct window win = { .id = 94090, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 } };
+    struct view view = { .sid = 0x7E575090ULL, .layout = VIEW_BSP, .root = &root };
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, view.sid);
+
+    window_manager_configure_window(&g_space_manager, &g_window_manager, &win, "", "", "", true);
+    bool pending = window_check_flag(&win, WINDOW_PENDING_ROLE) && !win.is_eligible;
+
+    // A deminimize event can fill both caches before the next space check.
+    win.role = kAXWindowRole;
+    win.subrole = kAXStandardWindowSubrole;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == &view;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
+
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    ANGRY_ASSERT_ALL("expected validation to finish capture and tile the window once",
+                     pending, win.is_eligible, tiled, root.window_count == 1,
+                     !window_check_flag(&win, WINDOW_PENDING_ROLE),
+                     !window_check_flag(&win, WINDOW_PENDING_ONE_SHOT));
+}
+
 ANGRY_TEST(releasesCaptureFloatOnExplicitFloat)
 {
     struct window win = { .id = 9520, .is_root = true };
@@ -2072,7 +2100,7 @@ ANGRY_TEST(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)
     uint32_t ip_after_warp = view.insertion_point;
 
     uint32_t wids[2] = { a.id, b.id };
-    window_manager_check_for_windows_on_space(&g_window_manager, &view, wids, 2);
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, wids, 2);
 
     bool single_leaf = window_node_is_leaf(view.root);
     int stack_count = view.root->window_count;
