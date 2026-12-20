@@ -92,6 +92,7 @@ struct window
     AXUIElementRef ref;
     uint32_t id;
     uint32_t *volatile id_ptr;
+    uint64_t pending_rule_generation;
     CFStringRef role;
     CFStringRef subrole;
     CFStringRef title;

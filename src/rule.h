@@ -49,6 +49,7 @@ struct rule_effects
 
 struct rule
 {
+    uint64_t generation;
     char *label;
     char *app;
     char *title;

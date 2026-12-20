@@ -27,9 +27,14 @@ ANGRY_TEST(recoversWindowAfterEventRefreshesRoles)
     struct view view = { .sid = 0x7E575090ULL, .layout = VIEW_BSP, .root = &root };
     table_add(&g_window_manager.window, &win.id, &win);
     angry_place_window(win.id, view.sid);
+    g_mock_active_space = view.sid;
+    win.frame = CGRectMake(0, 0, 800, 600);
 
     window_manager_configure_window(&g_space_manager, &g_window_manager, &win, "", "", "", true);
     bool pending = window_check_flag(&win, WINDOW_PENDING_ROLE) && !win.is_eligible;
+
+    struct rule later = { .flags = RULE_ONE_SHOT, .effects = { .manage = RULE_PROP_OFF } };
+    rule_add(&later);
 
     // A deminimize event can fill both caches before the next space check.
     win.role = kAXWindowRole;
@@ -38,12 +43,84 @@ ANGRY_TEST(recoversWindowAfterEventRefreshesRoles)
     bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == &view;
     window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
 
+    bool kept_rule = rule_remove_by_index(0);
     table_remove(&g_window_manager.managed_window, &win.id);
     table_remove(&g_window_manager.window, &win.id);
     ANGRY_ASSERT_ALL("expected validation to finish capture and tile the window once",
-                     pending, win.is_eligible, tiled, root.window_count == 1,
+                     pending, win.is_eligible, tiled, kept_rule, root.window_count == 1,
                      !window_check_flag(&win, WINDOW_PENDING_ROLE),
                      !window_check_flag(&win, WINDOW_PENDING_ONE_SHOT));
+}
+
+ANGRY_TEST(recoversPendingWindowFromApplicationList)
+{
+    struct application app = { .ref = (AXUIElementRef) CFSTR("app"), .pid = 4491 };
+    struct window win = { .id = 94091, .application = &app, .is_root = true, .notification = AX_WINDOW_ALL,
+                          .ref = (AXUIElementRef) CFSTR("stale"), .role = kAXWindowRole };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 1800, 1100 } };
+    struct view view = { .sid = 0x7E575091ULL, .layout = VIEW_BSP, .root = &root };
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, view.sid);
+    g_mock_active_space = view.sid;
+    g_mock_ax_read = true;
+    g_mock_ax_window = (AXUIElementRef) CFSTR("visible");
+    g_mock_ax_frame = CGRectMake(50, 30, 1718, 1042);
+    window_manager_configure_window(&g_space_manager, &g_window_manager, &win, "", "AXWindow", "", false);
+
+    g_mock_ax_cannot_complete = true;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
+    bool intact = CFEqual(win.ref, CFSTR("stale")) && win.notification == AX_WINDOW_ALL && !g_mock_ax_removed;
+    g_mock_ax_cannot_complete = false;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
+
+    bool recovered = win.ref == g_mock_ax_window && win.title && CFEqual(win.title, CFSTR("Recovered"));
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == &view;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    window_unobserve(&win);
+    if (win.role) CFRelease(win.role);
+    if (win.subrole) CFRelease(win.subrole);
+    if (win.title) CFRelease(win.title);
+    CFRelease(win.ref);
+    ANGRY_ASSERT_ALL("expected the visible AX window to replace the stale reference without losing observation",
+                     intact, recovered, tiled && win.is_eligible, window_can_move(&win), window_can_resize(&win),
+                     CGRectEqualToRect(win.frame, g_mock_ax_frame), g_mock_ax_observed_context == &win,
+                     g_mock_ax_removed == 3);
+}
+
+ANGRY_TEST(allowsExplicitManageWithMissingSubrole)
+{
+    struct application app = { .is_hidden = true };
+    struct window win = { .id = 94093, .application = &app, .is_root = true, .role = kAXWindowRole };
+    struct rule rule = { .flags = RULE_SUBROLE_VALID, .effects = { .manage = RULE_PROP_ON } };
+    regcomp(&rule.subrole_regex, "^$", REG_EXTENDED);
+    rule_add(&rule);
+    window_manager_configure_window(&g_space_manager, &g_window_manager, &win, "", "AXWindow", "", false);
+    rule_remove_by_index(0);
+    ANGRY_ASSERT_ALL("expected manage=on to accept an explicitly matched empty subrole",
+                     win.is_eligible, window_check_rule_flag(&win, WINDOW_RULE_MANAGED),
+                     !window_check_flag(&win, WINDOW_PENDING_ROLE));
+}
+
+ANGRY_TEST(preservesFocusedOpacityDuringRecovery)
+{
+    struct application app = { .is_hidden = true };
+    struct window win = { .id = 94094, .application = &app, .is_root = true };
+    struct window_manager wm = { .focused_window_id = win.id, .enable_window_opacity = true,
+                                 .active_window_opacity = 0.9f, .normal_window_opacity = 0.6f };
+    window_manager_configure_window(&g_space_manager, &wm, &win, "", "", "", false);
+    win.role = kAXWindowRole;
+    win.subrole = kAXStandardWindowSubrole;
+    struct angry_sa_server server;
+    g_mock_sa_skip_shadow = true;
+    angry_sa_server_begin(&server);
+    window_manager_configure_window(&g_space_manager, &wm, &win, "", "AXWindow", "AXStandardWindow", false);
+    angry_sa_server_end(&server);
+    float opacity;
+    angry_sa_unpack(&server, sizeof(win.id), &opacity, sizeof(opacity));
+    ANGRY_ASSERT_ALL("expected the focused window to recover with active opacity",
+                     angry_sa_opcode(&server) == SA_OPCODE_WINDOW_OPACITY, opacity == wm.active_window_opacity);
 }
 
 ANGRY_TEST(releasesCaptureFloatOnExplicitFloat)
@@ -239,7 +316,7 @@ ANGRY_TEST(clearsManagedFlagWhenMatchingRuleTurnsManagementOff)
     struct application app = { .name = "Finder" };
     struct window win = { .id = 9303, .application = &app };
     window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
-    window_manager_apply_manage_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false);
+    window_manager_apply_manage_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false, buf_len(wm.rules));
     buf_free(wm.rules);
     ANGRY_ASSERT(!window_check_rule_flag(&win, WINDOW_RULE_MANAGED), "expected a matching manage=off rule to clear the managed flag");
 }
@@ -251,7 +328,7 @@ ANGRY_TEST(setsFocusFollowsMouseFlagWhenMatchingRuleEnablesIt)
     buf_push(wm.rules, rule);
     struct application app = { .name = "Finder" };
     struct window win = { .id = 9304, .application = &app };
-    window_manager_apply_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false);
+    window_manager_apply_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false, buf_len(wm.rules));
     buf_free(wm.rules);
     ANGRY_ASSERT(window_check_rule_flag(&win, WINDOW_RULE_FFM), "expected a matching rule to turn on focus follows mouse for the window");
 }
@@ -1981,7 +2058,7 @@ ANGRY_TEST(clearsWindowTitlebarWhenNoRuleMatches)
     struct window win = { .id = 94027, .application = &app, .rfs_titlebar = RULE_PROP_OFF };
     struct window_manager wm = {0};
 
-    window_manager_apply_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false);
+    window_manager_apply_rules_to_window(&g_space_manager, &wm, &win, "t", "AXWindow", "AXStandardWindow", false, buf_len(wm.rules));
 
     ANGRY_ASSERT_ALL("expected a titlebar rule that no longer matches to be cleared",
                      win.rfs_titlebar == RULE_PROP_UD,

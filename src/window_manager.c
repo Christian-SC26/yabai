@@ -184,12 +184,12 @@ void window_manager_apply_rule_effects_to_window(struct space_manager *sm, struc
     }
 }
 
-void window_manager_apply_manage_rules_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, char *window_title, char *window_role, char *window_subrole, bool one_shot_rules)
+void window_manager_apply_manage_rules_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, char *window_title, char *window_role, char *window_subrole, bool one_shot_rules, int rule_count)
 {
     bool match = false;
     struct rule_effects effects = {0};
 
-    for (int i = 0; i < buf_len(wm->rules); ++i) {
+    for (int i = 0; i < rule_count; ++i) {
         if (one_shot_rules || !rule_check_flag(&wm->rules[i], RULE_ONE_SHOT)) {
             if (window_manager_rule_matches_window(&wm->rules[i], window, window_title, window_role, window_subrole)) {
                 if (wm->rules[i].effects.manage == RULE_PROP_ON) {
@@ -200,7 +200,8 @@ void window_manager_apply_manage_rules_to_window(struct space_manager *sm, struc
                 match = true;
                 rule_combine_effects(&wm->rules[i].effects, &effects);
 
-                if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT)) rule_set_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE);
+                // Incomplete windows only consume one-shot rules if the override makes them eligible.
+                if (window->role && window->subrole && rule_check_flag(&wm->rules[i], RULE_ONE_SHOT)) rule_set_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE);
             }
         }
     }
@@ -209,12 +210,12 @@ void window_manager_apply_manage_rules_to_window(struct space_manager *sm, struc
     if (effects.scratchpad) free(effects.scratchpad);
 }
 
-void window_manager_apply_rules_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, char *window_title, char *window_role, char *window_subrole, bool one_shot_rules)
+void window_manager_apply_rules_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, char *window_title, char *window_role, char *window_subrole, bool one_shot_rules, int rule_count)
 {
     bool match = false;
     struct rule_effects effects = {0};
 
-    for (int i = 0; i < buf_len(wm->rules); ++i) {
+    for (int i = 0; i < rule_count; ++i) {
         if (one_shot_rules || !rule_check_flag(&wm->rules[i], RULE_ONE_SHOT)) {
             if (window_manager_rule_matches_window(&wm->rules[i], window, window_title, window_role, window_subrole)) {
                 if (!window_check_rule_flag(window, WINDOW_RULE_MANAGED)) {
@@ -1777,12 +1778,12 @@ static void window_manager_configure_window(struct space_manager *sm, struct win
 
     if (window->is_root) {
 
-        // A busy application may not report both attributes at capture. Defer rules until validation.
-        if (!window->role || !window->subrole) {
-            window_set_flag(window, WINDOW_FLOAT);
-            window_set_flag(window, WINDOW_PENDING_ROLE);
-            if (one_shot_rules) window_set_flag(window, WINDOW_PENDING_ONE_SHOT);
-            return;
+        int rule_count = buf_len(wm->rules);
+        if (window_check_flag(window, WINDOW_PENDING_ROLE)) {
+            // Rules are appended in generation order, even when a label is replaced.
+            while (rule_count && wm->rules[rule_count-1].generation > window->pending_rule_generation) --rule_count;
+            window_clear_flag(window, WINDOW_PENDING_ROLE);
+            window_clear_flag(window, WINDOW_PENDING_ONE_SHOT);
         }
 
         //
@@ -1793,13 +1794,22 @@ static void window_manager_configure_window(struct space_manager *sm, struct win
         // no such rule matches this window, it will be ignored if it does not have a role of kAXWindowRole.
         //
 
-        window_manager_apply_manage_rules_to_window(sm, wm, window, window_title, window_role, window_subrole, one_shot_rules);
+        window_manager_apply_manage_rules_to_window(sm, wm, window, window_title, window_role, window_subrole, one_shot_rules, rule_count);
+
+        // Allow explicit manage rules to match an empty role before deferring capture.
+        if ((!window->role || !window->subrole) && !window_check_rule_flag(window, WINDOW_RULE_MANAGED)) {
+            window->pending_rule_generation = wm->rule_generation;
+            window_set_flag(window, WINDOW_FLOAT);
+            window_set_flag(window, WINDOW_PENDING_ROLE);
+            if (one_shot_rules) window_set_flag(window, WINDOW_PENDING_ONE_SHOT);
+            return;
+        }
 
         if (window_manager_is_window_eligible(window)) {
             window->is_eligible = true;
-            window_manager_apply_rules_to_window(sm, wm, window, window_title, window_role, window_subrole, one_shot_rules);
+            window_manager_apply_rules_to_window(sm, wm, window, window_title, window_role, window_subrole, one_shot_rules, rule_count);
             window_manager_purify_window(wm, window);
-            window_manager_set_window_opacity(wm, window, wm->normal_window_opacity);
+            window_manager_set_window_opacity(wm, window, 0.0f);
 
             if (window->application->is_hidden)                      return;
             if (window_check_flag(window, WINDOW_MINIMIZE))          return;
@@ -3387,6 +3397,14 @@ static void window_manager_check_for_windows_on_space(struct space_manager *sm, 
         if (!window) continue;
 
         if (space_is_user(view->sid)) {
+            if (window_check_flag(window, WINDOW_PENDING_ROLE)) {
+                if (!window->id_ptr || !space_is_visible(view->sid)) continue;
+                if ((!window->role || !window->subrole || CGRectIsEmpty(window->frame)) &&
+                    !window_refresh_pending_reference(window)) continue;
+                if (!window->role) window->role = window_ax_role(window);
+                if (!window->subrole) window->subrole = window_ax_subrole(window);
+                if (!window->id_ptr || !window->role || !window->subrole) continue;
+            }
             if (window_check_flag(window, WINDOW_FULLSCREEN) && !window_is_fullscreen(window)) {
                 window_clear_flag(window, WINDOW_FULLSCREEN);
                 int attempts = 0;
@@ -3401,15 +3419,13 @@ static void window_manager_check_for_windows_on_space(struct space_manager *sm, 
                 window_set_flag(window, WINDOW_RESIZABLE);
             }
             if (window_check_flag(window, WINDOW_PENDING_ROLE)) {
-                if (!window->role) window->role = window_ax_role(window);
-                if (!window->subrole) window->subrole = window_ax_subrole(window);
-                if (!window->role || !window->subrole) continue;
+                if (!window->id_ptr) continue;
+                if (window->is_eligible || window_is_unknown(window)) {
+                    window_clear_flag(window, WINDOW_PENDING_ROLE | WINDOW_PENDING_ONE_SHOT);
+                    continue;
+                }
 
                 bool one_shot_rules = window_check_flag(window, WINDOW_PENDING_ONE_SHOT);
-                window_clear_flag(window, WINDOW_PENDING_ONE_SHOT);
-                window_clear_flag(window, WINDOW_PENDING_ROLE);
-                if (window->is_eligible || window_is_unknown(window)) continue;
-
                 window_clear_flag(window, WINDOW_FLOAT);
                 window_manager_configure_window(sm, wm, window, window_title_ts(window), window_role_ts(window), window_subrole_ts(window), one_shot_rules);
                 if (one_shot_rules) window_manager_remove_used_one_shot_rules(wm);
