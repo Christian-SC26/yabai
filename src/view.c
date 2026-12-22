@@ -1373,6 +1373,7 @@ static inline void view_place_node(struct window_node *node, struct area placed)
     node->is_parked   = false;
     node->parked_x    = placed.x;
     node->is_zoomed   = false;
+    node->keeps_size  = false;
     node->order_below = 0;
     node->is_order_forward = false;
 }
@@ -1414,13 +1415,16 @@ static void view_scroll_cover(struct view *view, struct view_neighbors neighbors
 
     //
     // NOTE: nothing shows beside a zoomed column that is in its place, so the ones that stopped at an edge go behind it.
+    // The zoom can change the width of all columns a little. The ones out of sight do without, so that the zoom changes
+    // no other window than its own.
     //
     if (first == last && window_node_column_is_zoomed(first) && fabsf(first->area.x - view->root->area.x) < 1.0f) {
         for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-            if (!window_node_is_occupied(node) || node->is_parked || node->area.x == first->area.x) continue;
-            node->is_parked = true;
-            node->parked_x  = node->placed.x;
-            node->placed.x  = first->area.x;
+            if (!window_node_is_occupied(node) || node->area.x == first->area.x) continue;
+            if (!node->is_parked) node->parked_x = node->placed.x;
+            node->is_parked  = true;
+            node->keeps_size = true;
+            node->placed.x   = first->area.x;
         }
         return;
     }
@@ -1465,33 +1469,40 @@ static void view_scroll_cover(struct view *view, struct view_neighbors neighbors
 }
 
 //
-// NOTE: the gaps between the windows of a column would show what is parked behind it. Park that behind a column of one
-// window that is in view and wide enough instead, or else below the bottom edge. The latter only works on the main display
-// (view_flush_linear) without a display below; the gaps show it otherwise.
+// NOTE: the gaps between the windows of a column would show what is parked behind it. Park that behind a single window
+// that is in view and large enough instead, or else past an edge without a display. A small part of it stays on the
+// display there: applications bring back a window that is off the display, or that has its title bar below it. This only
+// works on the main display (view_flush_linear); the gaps show it otherwise.
 //
 static void view_scroll_hide_from_gaps(struct view *view, struct view_neighbors neighbors)
 {
     uint32_t did = view->sid ? space_display_id(view->sid) : 0;
-    bool has_room_below = did && did == CGMainDisplayID() && !neighbors.below;
+    bool is_main_display = did && did == CGMainDisplayID();
 
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         if (!window_node_is_occupied(node) || !node->is_parked) continue;
 
         bool shows = false;
         struct window_node *cover = NULL;
-        for (struct window_node *first = window_node_find_first_leaf(view->root); first; first = window_node_find_next_leaf(window_node_column_last(first))) {
-            if (!window_node_is_occupied(first) || first->is_parked || first->placed.x != first->area.x) continue;
+        for (struct window_node *other = window_node_find_first_leaf(view->root); other; other = window_node_find_next_leaf(other)) {
+            if (!window_node_is_occupied(other) || other->is_parked || other->placed.x != other->area.x) continue;
 
-            if (first == window_node_column_last(first)) {
-                if (!cover && first->area.w >= node->area.w) cover = first;
-            } else {
-                shows |= node->placed.x < first->area.x + first->area.w && node->placed.x + node->area.w > first->area.x;
+            if (!cover && other->area.w >= node->area.w && other->area.h >= node->area.h) cover = other;
+            if (window_node_column_first(other) != window_node_column_last(other)) {
+                shows |= node->placed.x < other->area.x + other->area.w && node->placed.x + node->area.w > other->area.x;
             }
         }
 
         if (!shows) continue;
-        if (cover)               node->placed.x = cover->area.x;
-        else if (has_room_below) node->placed.y = CGRectGetMaxY(CGDisplayBounds(did));
+        if (cover) {
+            node->placed.x = cover->area.x;
+            node->placed.y = cover->area.y;
+        } else if (is_main_display && !neighbors.right) {
+            node->placed.x = CGRectGetMaxX(CGDisplayBounds(did)) - SCROLL_MIN_VISIBLE_WIDTH;
+        } else if (is_main_display && !neighbors.left) {
+            node->placed.x   = CGRectGetMinX(CGDisplayBounds(did)) - node->area.w + SCROLL_MIN_VISIBLE_WIDTH;
+            node->keeps_size = false;
+        }
     }
 }
 
@@ -2616,6 +2627,13 @@ static void window_add_requested_width(struct window *window, float width)
     window->requested_time  = read_os_timer();
 }
 
+// NOTE: the room for a glimpse of the next columns is all that a zoom takes from the width of a column, or gives to it.
+static bool view_scroll_can_keep_size(struct view *view, struct area area, CGSize size)
+{
+    float room = 2 * (g_window_manager.scroll_peek_width + window_node_get_gap(view));
+    return size.width <= view->root->area.w && fabs(size.width - area.w) <= room && fabs(size.height - area.h) < 1.0;
+}
+
 //
 // NOTE: a change of focus lays out the whole view again, but only moves windows, so the windows themselves are
 // moved through the scripting-addition instead of animating a picture of them: they keep their shadow and corners,
@@ -2671,6 +2689,8 @@ static void view_flush_linear(struct view *view)
         //
         bool is_pulled = view_did && window->placed_size.width && is_pulled_to_display_edge(bounds, window->placed_x, frame);
         float seen_x   = window->placed_x;
+
+        if (node->keeps_size && view_scroll_can_keep_size(view, area, frame.size)) area.w = frame.size.width;
 
         bool same_size = fabs(frame.size.width - area.w) < 1.0 && fabs(frame.size.height - area.h) < 1.0;
         if (window->placed_size.width != area.w || window->placed_size.height != area.h) {
@@ -2774,11 +2794,25 @@ static void view_flush_linear(struct view *view)
         }
 
         bool same_origin = fabs(frame.origin.x - area.x) < 1.0 && fabs(frame.origin.y - area.y) < 1.0;
+
+        //
+        // NOTE: the application moved a window that is out of view. It goes back without a slide, which would show it. One
+        // that does so every time is left where it wants to be.
+        //
+        bool was_there = window->is_parked && node->is_parked && window->parked_x == node->parked_x && window->placed_x == area.x && window->placed_y == area.y;
+        if (!was_there || same_origin) window->parked_attempts = 0;
+        if (was_there && !same_origin && same_size && !is_elsewhere && !is_tracked && !window_manager_is_window_sliding(window->id)) {
+            if (window->parked_attempts >= WINDOW_PLACED_MAX_ATTEMPTS) continue;
+            ++window->parked_attempts;
+            slide.is_jump = true;
+        }
+
         if (!same_origin || !same_size || is_elsewhere || window->is_parked != node->is_parked || is_tracked) ts_buf_push(slide_list, slide);
 
         window->is_parked    = node->is_parked;
         window->parked_x     = node->parked_x;
         window->placed_x     = area.x;
+        window->placed_y     = area.y;
         window->frame.origin = CGPointMake(area.x, area.y);
     }
 
@@ -2804,6 +2838,7 @@ static void view_flush_linear(struct view *view)
         node->placed.y       = node->area.y;
         window->is_parked    = false;
         window->placed_x     = node->placed.x;
+        window->placed_y     = node->placed.y;
         window->frame.origin = CGPointMake(node->placed.x, node->placed.y);
     }
 

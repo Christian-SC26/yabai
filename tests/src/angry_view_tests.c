@@ -709,6 +709,49 @@ ANGRY_TEST(swapsScrollWindowsButNotTheirColumns)
                      swapped, shares, shared_w == 495.0f, other_w < 300.0f);
 }
 
+ANGRY_TEST(hidesParkedScrollWindowBehindRowThatCoversIt)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    view_scroll_join_column(&test.cols.view, 8102, 8101, false);
+
+    // NOTE: the upper row is too low to cover the parked window, the lower one is not.
+    struct window_node *upper = &test.cols.first, *lower = &test.cols.second, *parked = &test.cols.third;
+    upper->area  = (struct area) { 0, 0, 1000, 190 };
+    lower->area  = (struct area) { 0, 200, 1000, 400 };
+    parked->area = (struct area) { 1010, 0, 495, 300 };
+    view_place_node(upper, upper->area);
+    view_place_node(lower, lower->area);
+    view_place_node(parked, parked->area);
+    parked->is_parked = true;
+    parked->placed.x  = 505.0f;
+    view_scroll_hide_from_gaps(&test.cols.view, (struct view_neighbors) {0});
+    struct area covered = parked->placed;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the window out of view behind the one row that is as high as it is",
+                     covered.x == 0.0f, covered.y == 200.0f, covered.w == 495.0f, covered.h == 300.0f);
+}
+
+ANGRY_TEST(keepsSizeOfScrollWindowsBehindZoomedColumn)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    test.cols.first.zoom = &test.cols.root;
+    window_node_update(&test.cols.view, &test.cols.root);
+    bool zoomed = !test.cols.first.keeps_size && test.cols.second.keeps_size && test.cols.third.keeps_size &&
+                  test.cols.second.placed.x == 0.0f && test.cols.third.placed.x == 0.0f;
+
+    test.cols.first.zoom = NULL;
+    window_node_update(&test.cols.view, &test.cols.root);
+    bool ended = !test.cols.first.keeps_size && !test.cols.second.keeps_size && !test.cols.third.keeps_size;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected windows to keep their size only while a zoomed column covers them", zoomed, ended);
+}
+
 ANGRY_TEST(ordersScrollColumnThatComesIntoViewBelowOnesThatWereInView)
 {
     struct angry_scroll_windows test;

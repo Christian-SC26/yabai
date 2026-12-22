@@ -98,6 +98,7 @@ struct window_manager
     uint64_t rule_generation;
     struct application **applications_to_refresh;
     uint32_t focused_window_id;
+    uint32_t unseen_focused_window_id; // gained focus before its space was visible (SPACE_CHANGED)
     ProcessSerialNumber focused_window_psn;
     uint32_t last_window_id;
     bool enable_mff;

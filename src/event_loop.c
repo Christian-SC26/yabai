@@ -100,6 +100,7 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     }
 
     wm->focused_window_id = window->id;
+    wm->unseen_focused_window_id = 0;
     wm->focused_window_psn = window->application->psn;
     ms->ffm_window_id = 0;
 
@@ -1328,6 +1329,7 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
 
     if (!is_sticky && sid && !space_is_visible(sid)) {
         debug("%s: %s %d is on invisible space %lld, skipping focus assignment\n", __FUNCTION__, window->application->name, window->id, sid);
+        g_window_manager.unseen_focused_window_id = window->id;
         return;
     }
 
@@ -2007,6 +2009,20 @@ static EVENT_HANDLER(SPACE_CHANGED)
 
         // NOTE: A stack indicator can only be created while its space is showing.
         view_update_stack_indicators(view);
+
+        //
+        // NOTE: focusing a window on another space reports the window before the space, and it was skipped then. No other
+        // event follows, and commands and layouts would go by the window from the previous space.
+        //
+        uint32_t unseen_id = g_window_manager.unseen_focused_window_id;
+        g_window_manager.unseen_focused_window_id = 0;
+        struct window *unseen = unseen_id ? window_manager_find_window(&g_window_manager, unseen_id) : NULL;
+        if (unseen && space_is_visible(window_space(unseen->id)) && application_is_frontmost(unseen->application) && application_focused_window(unseen->application) == unseen->id) {
+            debug("%s: %s %d has focus\n", __FUNCTION__, unseen->application->name, unseen->id);
+            window_did_receive_focus(&g_window_manager, &g_mouse_state, unseen);
+            rfs_did_focus_window(unseen);
+            event_signal_push(SIGNAL_WINDOW_FOCUSED, unseen);
+        }
 
         //
         // NOTE: Switching spaces through the scripting-addition (space --focus) does not make the Dock activate

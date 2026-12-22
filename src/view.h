@@ -239,6 +239,7 @@ struct window_node
     bool is_placed;
     bool is_parked;
     float parked_x;
+    bool keeps_size; // out of sight behind a zoomed column, no need for the size of its area (scroll)
     bool is_zoomed;
     float min_width;
     float min_height;
