@@ -80,6 +80,7 @@ extern uint64_t SLSSpaceCreate(int cid, int flags, CFDictionaryRef options);
 extern CGError SLSTransactionShowSpace(CFTypeRef transaction, uint64_t sid);
 extern CGError SLSTransactionHideSpace(CFTypeRef transaction, uint64_t sid);
 extern CGError SLSTransactionSetSpaceTransform(CFTypeRef transaction, uint64_t sid, int options, CGAffineTransform transform);
+extern CGError SLSGetWindowLevel(int cid, uint32_t wid, int *level);
 extern CGError SLSTransactionSetSpaceAlpha(CFTypeRef transaction, uint64_t sid, float alpha);
 extern CGError SLSTransactionMoveWindowWithGroup(CFTypeRef transaction, uint32_t wid, CGPoint point);
 extern CGError SLSTransactionOrderWindowGroup(CFTypeRef transaction, uint32_t wid, int order, uint32_t rel_wid);
@@ -714,7 +715,9 @@ static void do_space_create(char *message, char *end)
 // display to the space, so its translation is negated; the Dock always passes 4 for the options.
 //
 // fade: the spaces lie on top of each other, in the order of the array, and the lowest one is opaque. The spaces up to
-// the focused one fade in, and those above it fade out.
+// the focused one fade in, and those above it fade out. Spaces with the same wallpaper have one window for it, which is on
+// one of them, and the others show a copy that follows the alpha of that space. So that space goes to the bottom, or the
+// wallpaper would turn black everywhere.
 //
 // A window that is on both spaces has to stay as it is, so it is also added to a space of our own above the others.
 //
@@ -833,6 +836,32 @@ static NSArray *space_animation_copy_windows(uint64_t sid)
     uint64_t set_tags = 0;
     uint64_t clear_tags = 0;
     return (__bridge NSArray *) SLSCopyWindowsWithOptionsAndTags(SLSMainConnectionID(), 0, (__bridge CFArrayRef) @[ @(sid) ], 0x7, &set_tags, &clear_tags);
+}
+
+static bool space_animation_has_wallpaper(uint64_t sid)
+{
+    bool result = false;
+    int wallpaper_level = CGWindowLevelForKey(kCGDesktopWindowLevelKey) - 2;
+    NSArray *windows = space_animation_copy_windows(sid);
+
+    for (NSNumber *window in windows) {
+        int level = 0;
+        SLSGetWindowLevel(SLSMainConnectionID(), [window unsignedIntValue], &level);
+        if (level == wallpaper_level) { result = true; break; }
+    }
+
+    [windows release];
+    return result;
+}
+
+static int space_animation_add_below(uint64_t sid)
+{
+    memmove(space_animation.sid + 1, space_animation.sid, space_animation.count * sizeof(space_animation.sid[0]));
+    memmove(space_animation.alpha + 1, space_animation.alpha, space_animation.count * sizeof(space_animation.alpha[0]));
+    space_animation.sid[0]   = sid;
+    space_animation.alpha[0] = 1.0;
+    ++space_animation.count;
+    return 0;
 }
 
 static void space_animation_hold_shared_windows(CFTypeRef transaction, uint64_t src_sid, uint64_t dst_sid)
@@ -998,7 +1027,12 @@ static void space_animation_to(CFStringRef display_uuid, uint64_t src_sid, uint6
         for (int i = space_animation.count - 1; type == SPACE_ANIMATION_SLIDE && i >= 0; --i) {
             if (space_animation.offset[i] == offset) space_animation_remove(transaction, i);
         }
-        dst = space_animation_add(dst_sid, offset);
+
+        bool is_below = false;
+        if (type == SPACE_ANIMATION_FADE) {
+            @autoreleasepool { is_below = space_animation_has_wallpaper(dst_sid) && !space_animation_has_wallpaper(space_animation.sid[0]); }
+        }
+        dst = is_below ? space_animation_add_below(dst_sid) : space_animation_add(dst_sid, offset);
     }
 
     space_animation.is_running     = true;
