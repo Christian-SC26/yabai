@@ -7,6 +7,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 ### Added
 - **`space_animation_duration`**: slides from one space to the next when yabai focuses a space, like the swipe of macOS, for as many seconds as given (0.0, the default, turns it off). The spaces themselves move, so windows keep their shadows and Screen Recording access is not needed. Focus changes at the start of the slide, and focusing another space during it goes on from there. This needs the scripting addition, whose version changes to 2.1.47
+- **Column width in the `scroll` layout**: resizing a window with the mouse or `window --resize` changes the width of its column, and the other columns move over instead of being squeezed. `--resize abs:<width>:0` sets a width, `space --balance` puts all columns back to `scroll_column_width` ([#39](https://github.com/Christian-SC26/yabai/issues/39))
+
+### Fixed
+- **Windows with a min width in the `scroll` layout**: a window that can not be as narrow as its column (Spotify) reached past the edge of the display and covered the next column. The column is now as wide as the window needs, also when the application does not report its min width, and part of the next column stays visible beside it ([#40](https://github.com/Christian-SC26/yabai/issues/40))
+- **Scrolled windows leaving a second display**: in the `scroll` layout on a display other than the main one, a window sliding past the outer edge could be moved to a space of the main display
 
 ## [7.13.0] - 2026-12-22
 ### Added

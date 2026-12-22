@@ -326,6 +326,7 @@ Space Settings
 
 *scroll_column_width* ['<FLOAT>']::
     Width of each column in the scroll layout as a ratio of the space width, clamped between 0.1 and 0.9. +
+    A column resized with the mouse or *--resize* keeps its own width until *space --balance*. A column is never narrower than the min width of its window. +
     Default: 0.5.
 
 *scroll_peek_width* ['<integer number>']::
@@ -445,7 +446,8 @@ COMMAND
 
 *--balance* ['x-axis|y-axis']::
     Adjust the split ratios on the selected space so that all windows along the given axis occupy the same area. +
-    If no axis is specified, use both.
+    If no axis is specified, use both. +
+    In the scroll layout, give all columns the width of *scroll_column_width* again.
 
 *--mirror* 'x-axis|y-axis'::
     Flip the tree of the selected space along the given axis.
@@ -558,7 +560,8 @@ COMMAND
 
 *--resize* 'top|left|bottom|right|top_left|top_right|bottom_right|bottom_left|abs:<dx>:<dy>'::
     Resize the selected window by moving the given handle 'dx' pixels horizontally and 'dy' pixels vertically. +
-    If handle is 'abs' the new size will be 'dx' width and 'dy' height and cannot be used on managed windows.
+    If handle is 'abs' the new size will be 'dx' width and 'dy' height and cannot be used on managed windows, except in the scroll layout. +
+    In the scroll layout this changes the width of the column and moves the other columns over; the height can not be changed.
 
 *--ratio* 'rel|abs:<dr>'::
     If type is 'rel' the split ratio of the selected window is changed by 'dr', otherwise 'dr' will become the new split ratio. +

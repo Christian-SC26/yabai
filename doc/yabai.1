@@ -508,6 +508,8 @@ Specify how a tree chooses its split axis.
 .RS 4
 Width of each column in the scroll layout as a ratio of the space width, clamped between 0.1 and 0.9.
 .br
+A column resized with the mouse or \fB\-\-resize\fP keeps its own width until \fBspace \-\-balance\fP. A column is never narrower than the min width of its window.
+.br
 Default: 0.5.
 .RE
 .sp
@@ -689,6 +691,8 @@ If no axis is specified, use both.
 Adjust the split ratios on the selected space so that all windows along the given axis occupy the same area.
 .br
 If no axis is specified, use both.
+.br
+In the scroll layout, give all columns the width of \fBscroll_column_width\fP again.
 .RE
 .sp
 \fB\-\-mirror\fP \fIx\-axis|y\-axis\fP
@@ -870,7 +874,9 @@ If type is \fIabs\fP \fIdx\fP and \fIdy\fP will become the new position.
 .RS 4
 Resize the selected window by moving the given handle \fIdx\fP pixels horizontally and \fIdy\fP pixels vertically.
 .br
-If handle is \fIabs\fP the new size will be \fIdx\fP width and \fIdy\fP height and cannot be used on managed windows.
+If handle is \fIabs\fP the new size will be \fIdx\fP width and \fIdy\fP height and cannot be used on managed windows, except in the scroll layout.
+.br
+In the scroll layout this changes the width of the column and moves the other columns over; the height can not be changed.
 .RE
 .sp
 \fB\-\-ratio\fP \fIrel|abs:<dr>\fP
