@@ -1970,6 +1970,8 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 fprintf(rsp, "%f\n", g_space_manager.space_animation_duration);
             } else if (value.type == TOKEN_TYPE_FLOAT && value.float_value >= 0.0f) {
                 g_space_manager.space_animation_duration = value.float_value;
+            } else if (value.type == TOKEN_TYPE_INT && value.int_value >= 0) {
+                g_space_manager.space_animation_duration = value.int_value;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
             }
