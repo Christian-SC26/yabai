@@ -507,35 +507,64 @@ ANGRY_TEST(clampsOversizedAccordionRibbonToFitAllWindows)
                      third.h == 196.0f);
 }
 
-ANGRY_TEST(zoomedLinearWindowCoversLayoutWhileItHasFocus)
+ANGRY_TEST(zoomedAccordionWindowCoversLayoutWhileItHasFocus)
 {
-    enum view_type layouts[] = { VIEW_SCROLL, VIEW_ACCORDION };
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_ACCORDION);
     uint32_t saved_focus = g_window_manager.focused_window_id;
-    bool covers = true, stays = true, returns = true, others = true;
+    cols.first.zoom = &cols.root;
 
-    for (int i = 0; i < 2; ++i) {
-        struct angry_three_columns cols;
-        angry_three_columns_begin(&cols, layouts[i]);
-        cols.first.zoom = &cols.root;
+    g_window_manager.focused_window_id = 8101;
+    window_node_update(&cols.view, &cols.root);
+    bool covers = cols.first.is_zoomed && cols.first.placed.w == 1000.0f && cols.first.placed.h == 600.0f;
+    bool others = !cols.second.is_zoomed && !cols.third.is_zoomed;
 
-        g_window_manager.focused_window_id = 8101;
-        window_node_update(&cols.view, &cols.root);
-        covers &= cols.first.is_zoomed && cols.first.placed.w == 1000.0f && cols.first.placed.h == 600.0f;
-        others &= !cols.second.is_zoomed && !cols.third.is_zoomed;
+    g_window_manager.focused_window_id = 8199;
+    window_node_update(&cols.view, &cols.root);
+    bool stays = cols.first.is_zoomed;
 
-        g_window_manager.focused_window_id = 8199;
-        window_node_update(&cols.view, &cols.root);
-        stays &= cols.first.is_zoomed;
-
-        g_window_manager.focused_window_id = 8102;
-        window_node_update(&cols.view, &cols.root);
-        returns &= !cols.first.is_zoomed && !(cols.first.placed.w == 1000.0f && cols.first.placed.h == 600.0f);
-    }
+    g_window_manager.focused_window_id = 8102;
+    window_node_update(&cols.view, &cols.root);
+    bool returns = !cols.first.is_zoomed && !(cols.first.placed.w == 1000.0f && cols.first.placed.h == 600.0f);
 
     g_window_manager.focused_window_id = saved_focus;
 
-    ANGRY_ASSERT_ALL("expected a zoomed window to cover a scroll or accordion layout until another window of it gains focus",
+    ANGRY_ASSERT_ALL("expected a zoomed window to cover an accordion until another window of it gains focus",
                      covers, others, stays, returns);
+}
+
+ANGRY_TEST(zoomedScrollColumnFillsLayoutAndMovesOthersAside)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    float saved_width = g_window_manager.scroll_column_width;
+    g_window_manager.scroll_column_width = 0.5f;
+    g_window_manager.scroll_peek_width = 20;
+    cols.second.zoom = &cols.root;
+
+    g_window_manager.focused_window_id = 8102;
+    window_node_update(&cols.view, &cols.root);
+    bool fills = cols.second.placed.x == 0.0f && cols.second.placed.w == 1000.0f && !cols.second.is_zoomed;
+    bool aside = cols.first.area.x + cols.first.area.w == -10.0f && cols.third.area.x == 1010.0f;
+
+    g_window_manager.focused_window_id = 8101;
+    window_node_update(&cols.view, &cols.root);
+    bool keeps_width = cols.second.area.w == 1000.0f && cols.second.area.x > 0.0f;
+
+    view_scroll_by(&cols.view, 1);
+    float scrolled_x = cols.second.area.x;
+
+    cols.second.zoom = NULL;
+    window_node_update(&cols.view, &cols.root);
+    bool returns = cols.second.area.w == cols.first.area.w;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_column_width = saved_width;
+    g_window_manager.scroll_peek_width = 0;
+
+    ANGRY_ASSERT_ALL("expected a zoomed column to be as wide as the layout, with or without focus, until the zoom ends",
+                     fills, aside, keeps_width, scrolled_x == 0.0f, returns);
 }
 
 ANGRY_TEST(keepsScrollOffsetWhenFocusLeavesLayout)

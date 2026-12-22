@@ -1127,8 +1127,11 @@ static float view_scroll_column_min_width(struct view *view, struct window_node 
     return min(ceilf(result), view->root->area.w);
 }
 
-static float view_scroll_column_width(struct window_node *node, float band_w, int gap)
+static float view_scroll_column_width(struct view *view, struct window_node *node, float band_w, int gap)
 {
+    // NOTE: zoom-fullscreen. The width it had before is still there once the zoom ends.
+    if (node->zoom) return view->root->area.w;
+
     float ratio = 0.0f;
     for (int i = 0; i < node->window_count && ratio == 0.0f; ++i) {
         struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
@@ -1154,7 +1157,7 @@ static float view_scroll_measure(struct view *view, float band_w, int gap)
     float total = -gap;
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         if (!window_node_is_occupied(node)) continue;
-        node->area.w = view_scroll_column_width(node, band_w, gap);
+        node->area.w = view_scroll_column_width(view, node, band_w, gap);
         total += node->area.w + gap;
     }
 
@@ -1240,6 +1243,19 @@ static void view_scroll_cover(struct view *view, struct view_neighbors neighbors
     float right = view->root->area.x + view->root->area.w + (has_padding ? view->right_padding : 0);
     float first_end = first->area.x + first->area.w;
     float last_end  = last->area.x + last->area.w;
+
+    //
+    // NOTE: nothing shows beside a zoomed column that is in its place, so the ones that stopped at an edge go behind it.
+    //
+    if (first == last && first->zoom && fabsf(first->area.x - view->root->area.x) < 1.0f) {
+        for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+            if (!window_node_is_occupied(node) || node->is_parked || node == first) continue;
+            node->is_parked = true;
+            node->parked_x  = node->placed.x;
+            node->placed.x  = first->area.x;
+        }
+        return;
+    }
 
     struct window_node *prev = NULL;
     struct window_node *next = NULL;
@@ -1447,7 +1463,7 @@ bool view_scroll_order_uncovered(struct view *view, struct window_node *node, ui
 
     view->uncovered_window_id = 0;
     if (node->is_parked && node->parked_x == node->area.x) return false;
-    if (node->zoom || node->placed.x == node->area.x) return false;
+    if (node->placed.x == node->area.x) return false;
 
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
     if (!focused || focused == node || focused->is_zoomed) return false;
@@ -1507,7 +1523,7 @@ static int view_linear_index(struct view *view)
 }
 
 //
-// NOTE: a zoomed window covers the layout, which stays as it is behind it, and goes back to its own place when
+// NOTE: a zoomed window covers the accordion, which stays as it is behind it, and goes back to its own place when
 // another window of the layout gains focus. Otherwise it would hide the windows that focus moves to and from.
 //
 static void view_zoom_linear_window(struct view *view, int index)
@@ -1539,7 +1555,6 @@ static void view_scroll_apply(struct view *view, struct scroll_band band, struct
     }
 
     view_scroll_park(view, neighbors);
-    view_zoom_linear_window(view, view_linear_index(view));
 }
 
 static void view_layout_scroll(struct view *view)
@@ -1574,6 +1589,16 @@ static void view_layout_scroll(struct view *view)
     view_scroll_apply(view, band, neighbors);
 }
 
+//
+// NOTE: the scroll offset that shows a column from its start, or a column wider than the band in the middle, like when it
+// gains focus. Not past the ends of the row, as in view_scroll_apply.
+//
+static float view_scroll_column_offset(struct scroll_band band, struct window_node *node)
+{
+    float offset = node->area.x + 0.5f * max(node->area.w - band.w, 0.0f);
+    return clampf_range(offset, band.inset, max(band.max_offset - band.inset, band.inset));
+}
+
 void view_scroll_by(struct view *view, int columns)
 {
     if (view->layout != VIEW_SCROLL) return;
@@ -1582,16 +1607,16 @@ void view_scroll_by(struct view *view, int columns)
 
     struct view_neighbors neighbors = view_neighbors(view);
     struct scroll_band band = view_scroll_band(view);
-    if (view->scroll_offset >= band.max_offset - band.inset) view->scroll_offset = band.max_offset;
-    if (view->scroll_offset <= band.inset)                   view->scroll_offset = 0;
+    view->scroll_offset = clampf_range(view->scroll_offset, band.inset, max(band.max_offset - band.inset, band.inset));
 
     // NOTE: one column at a time, to the start of the next one in that direction.
     for (; columns; columns += columns > 0 ? -1 : 1) {
         float next = columns > 0 ? INFINITY : -INFINITY;
         for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
             if (!window_node_is_occupied(node)) continue;
-            if (columns > 0 && node->area.x > view->scroll_offset + 1.0f) next = min(next, node->area.x);
-            if (columns < 0 && node->area.x < view->scroll_offset - 1.0f) next = max(next, node->area.x);
+            float offset = view_scroll_column_offset(band, node);
+            if (columns > 0 && offset > view->scroll_offset + 1.0f) next = min(next, offset);
+            if (columns < 0 && offset < view->scroll_offset - 1.0f) next = max(next, offset);
         }
 
         if (isinf(next)) break;
@@ -1670,9 +1695,7 @@ static float view_scroll_rest_offset(struct view *view, struct scroll_band band,
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         if (!window_node_is_occupied(node)) continue;
 
-        // NOTE: a column wider than the band rests in the middle, like when it gains focus.
-        float offset = node->area.x + 0.5f * max(node->area.w - band.w, 0.0f);
-        offset = clampf_range(offset, band.inset, last_offset);
+        float offset = view_scroll_column_offset(band, node);
 
         if (velocity >=  SCROLL_FLICK_VELOCITY && offset <= view->scroll_offset) continue;
         if (velocity <= -SCROLL_FLICK_VELOCITY && offset >= view->scroll_offset) continue;
@@ -1717,11 +1740,12 @@ uint32_t view_scroll_settle(struct view *view, float velocity)
 //
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge)
 {
-    if (view->layout != VIEW_SCROLL || window_node_is_leaf(view->root) || node->is_zoomed) return false;
+    if (view->layout != VIEW_SCROLL || window_node_is_leaf(view->root)) return false;
 
     int gap = window_node_get_gap(view);
     struct scroll_band band = view_scroll_band(view);
     float old_width = node->area.w;
+    node->zoom = NULL;
 
     for (int pass = 0; pass < 2; ++pass) {
         float ratio = clampf_range((old_width + delta + gap) / (band.w + gap), 0.1f, 1.0f);
@@ -1743,6 +1767,7 @@ bool view_scroll_resize_column(struct view *view, struct window_node *node, floa
 void view_scroll_reset_columns(struct view *view)
 {
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        node->zoom = NULL;
         for (int i = 0; i < node->window_count; ++i) {
             struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
             if (window) window->column_width = 0;
@@ -2380,8 +2405,14 @@ void window_node_swap_window_list(struct window_node *a_node, struct window_node
     memcpy(b_node->window_order, tmp_window_order, sizeof(uint32_t) * tmp_window_count);
     b_node->window_count = tmp_window_count;
 
-    a_node->zoom = NULL;
-    b_node->zoom = NULL;
+    // NOTE: the width of a column goes along with its window, also when it is zoomed.
+    struct view *a_view = a_node->zoom || b_node->zoom ? window_node_find_view(a_node) : NULL;
+    struct view *b_view = a_view ? window_node_find_view(b_node) : NULL;
+    bool keeps_zoom = a_view && b_view && a_view->layout == VIEW_SCROLL && b_view->layout == VIEW_SCROLL;
+    struct window_node *a_zoom = keeps_zoom && b_node->zoom ? a_view->root : NULL;
+    struct window_node *b_zoom = keeps_zoom && a_node->zoom ? b_view->root : NULL;
+    a_node->zoom = a_zoom;
+    b_node->zoom = b_zoom;
 
     insert_feedback_rekey(a_node);
     insert_feedback_rekey(b_node);

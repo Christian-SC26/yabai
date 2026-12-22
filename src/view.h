@@ -223,8 +223,8 @@ struct window_node
     //
     // NOTE: scroll and accordion. The area is where the layout shows the node; a window is given the frame
     // in placed, which can reach further (accordion) or be behind another window (is_parked, scroll). A window
-    // that has a zoom only covers the layout (is_zoomed) while it is the last one in it that had focus. A parked
-    // window slides to and from parked_x.
+    // that has a zoom is a column as wide as the layout (scroll), or covers the layout (is_zoomed) while it is the last
+    // one in it that had focus (accordion). A parked window slides to and from parked_x.
     //
 
     struct area placed;
