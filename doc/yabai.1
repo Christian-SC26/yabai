@@ -527,9 +527,20 @@ Duration of the movement of windows in the scroll and accordion layouts, in seco
 System Integrity Protection must be partially disabled. Default: 0.2.
 .RE
 .sp
+\fBspace_animation\fP [\fIslide|fade\fP]
+.RS 4
+How a space gives way to the next when yabai focuses a space. Needs \fBspace_animation_duration\fP above 0.0.
+.br
+\fIslide\fP: The spaces move sideways, like the swipe of macOS.
+.br
+\fIfade\fP: The focused space fades in over the previous one.
+.br
+Default: \fIslide\fP.
+.RE
+.sp
 \fBspace_animation_duration\fP [\fI<floating point number>\fP]
 .RS 4
-Duration of the slide from one space to the next when yabai focuses a space, in seconds. 0.0 turns it off.
+Duration of the animation from one space to the next when yabai focuses a space, in seconds. 0.0 turns it off.
 .br
 System Integrity Protection must be partially disabled. Default: 0.0.
 .RE

@@ -64,6 +64,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_SCROLL_COLUMN_WIDTH   "scroll_column_width"
 #define COMMAND_CONFIG_SCROLL_PEEK_WIDTH     "scroll_peek_width"
 #define COMMAND_CONFIG_LAYOUT_ANIMATION_DURATION "layout_animation_duration"
+#define COMMAND_CONFIG_SPACE_ANIMATION       "space_animation"
 #define COMMAND_CONFIG_SPACE_ANIMATION_DURATION "space_animation_duration"
 #define COMMAND_CONFIG_SCROLL_REVERSED       "scroll_reversed"
 #define COMMAND_CONFIG_ACCORDION_RIBBON_WIDTH "accordion_ribbon_width"
@@ -104,6 +105,8 @@ extern bool g_verbose;
 #define ARGUMENT_CONFIG_LAYOUT_FLOAT          "float"
 #define ARGUMENT_CONFIG_LAYOUT_SCROLL         "scroll"
 #define ARGUMENT_CONFIG_LAYOUT_ACCORDION      "accordion"
+#define ARGUMENT_CONFIG_SPACE_ANIMATION_SLIDE "slide"
+#define ARGUMENT_CONFIG_SPACE_ANIMATION_FADE  "fade"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_Y          "vertical"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_X          "horizontal"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_AUTO       "auto"
@@ -1963,6 +1966,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 g_window_manager.layout_animation_duration = value.float_value;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPACE_ANIMATION)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", space_animation_type_str[g_space_manager.space_animation]);
+            } else if (token_equals(value, ARGUMENT_CONFIG_SPACE_ANIMATION_SLIDE)) {
+                g_space_manager.space_animation = SPACE_ANIMATION_SLIDE;
+            } else if (token_equals(value, ARGUMENT_CONFIG_SPACE_ANIMATION_FADE)) {
+                g_space_manager.space_animation = SPACE_ANIMATION_FADE;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_SPACE_ANIMATION_DURATION)) {
             struct token_value value = token_to_value(get_token(&message));

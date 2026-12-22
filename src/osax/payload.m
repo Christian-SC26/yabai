@@ -80,6 +80,7 @@ extern uint64_t SLSSpaceCreate(int cid, int flags, CFDictionaryRef options);
 extern CGError SLSTransactionShowSpace(CFTypeRef transaction, uint64_t sid);
 extern CGError SLSTransactionHideSpace(CFTypeRef transaction, uint64_t sid);
 extern CGError SLSTransactionSetSpaceTransform(CFTypeRef transaction, uint64_t sid, int options, CGAffineTransform transform);
+extern CGError SLSTransactionSetSpaceAlpha(CFTypeRef transaction, uint64_t sid, float alpha);
 extern CGError SLSTransactionMoveWindowWithGroup(CFTypeRef transaction, uint32_t wid, CGPoint point);
 extern CGError SLSTransactionOrderWindowGroup(CFTypeRef transaction, uint32_t wid, int order, uint32_t rel_wid);
 extern CGError SLSTransactionSetWindowSystemAlpha(CFTypeRef transaction, uint32_t wid, float alpha);
@@ -705,28 +706,35 @@ static void do_space_create(char *message, char *end)
 }
 
 //
-// NOTE: slides to another space by moving the spaces themselves. Everything on them moves along: windows with their
-// shadows, and the wallpaper. The spaces lie next to each other on a strip, and the display scrolls over it. A slide
-// that starts during another one goes on from where the strip is, at the speed it has, and all spaces stay shown until
-// it stops, so that no part of the display is left empty. The transform maps from the display to the space, so its
-// translation is negated; the Dock always passes 4 for the options.
+// NOTE: animates the switch to another space by changing the spaces themselves. Everything on them follows: windows with
+// their shadows, and the wallpaper. An animation that starts during another one goes on from what is on the display, and
+// all spaces stay shown until it stops, so that no part of the display is left empty.
 //
-// A window that is on both spaces has to stay in place, so it is also added to a space of our own that does not move.
+// slide: the spaces lie next to each other on a strip, and the display scrolls over it. The transform maps from the
+// display to the space, so its translation is negated; the Dock always passes 4 for the options.
 //
-#define SPACE_SLIDE_MAX         16
-#define SPACE_SLIDE_MAX_WINDOWS 64
-#define SPACE_SLIDE_DECAY       10.0
+// fade: the spaces lie on top of each other, in the order of the array, and the lowest one is opaque. The spaces up to
+// the focused one fade in, and those above it fade out.
+//
+// A window that is on both spaces has to stay as it is, so it is also added to a space of our own above the others.
+//
+#define SPACE_ANIMATION_MAX         16
+#define SPACE_ANIMATION_MAX_WINDOWS 64
+#define SPACE_ANIMATION_DECAY       10.0
 
-struct space_slide
+struct space_animation
 {
     bool is_running;
+    int type;
     uintptr_t generation;
     uint32_t did;
     int count;
-    uint64_t sid[SPACE_SLIDE_MAX];
-    double offset[SPACE_SLIDE_MAX];
+    uint64_t sid[SPACE_ANIMATION_MAX];
+    double offset[SPACE_ANIMATION_MAX];
+    double alpha[SPACE_ANIMATION_MAX];
+    double from_alpha[SPACE_ANIMATION_MAX];
     int window_count;
-    uint32_t window[SPACE_SLIDE_MAX_WINDOWS];
+    uint32_t window[SPACE_ANIMATION_MAX_WINDOWS];
     uint64_t still_sid;
     uint64_t dst_sid;
     double from;
@@ -738,105 +746,128 @@ struct space_slide
     uint64_t start;
 };
 
-static pthread_mutex_t space_slide_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct space_slide space_slide;
+static pthread_mutex_t space_animation_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct space_animation space_animation;
 
-static void space_slide_transform(CFTypeRef transaction, uint64_t sid, double x)
+static void space_animation_transform(CFTypeRef transaction, uint64_t sid, double x)
 {
     SLSTransactionSetSpaceTransform(transaction, sid, 4, CGAffineTransformMakeTranslation(-x, 0));
 }
 
-static void space_slide_place(CFTypeRef transaction)
+static void space_animation_fade(CFTypeRef transaction, uint64_t sid, int level, double alpha)
 {
-    double x = round(space_slide.x);
-    for (int i = 0; i < space_slide.count; ++i) {
-        space_slide_transform(transaction, space_slide.sid[i], space_slide.offset[i] - x);
+    SLSTransactionSetSpaceAbsoluteLevel(transaction, sid, level);
+    SLSTransactionSetSpaceAlpha(transaction, sid, alpha);
+}
+
+static void space_animation_reset(CFTypeRef transaction, uint64_t sid)
+{
+    if (space_animation.type == SPACE_ANIMATION_FADE) {
+        space_animation_fade(transaction, sid, 0, 1.0);
+    } else {
+        space_animation_transform(transaction, sid, 0);
     }
 }
 
-static void space_slide_remove(CFTypeRef transaction, int index)
+static void space_animation_place(CFTypeRef transaction)
 {
-    SLSTransactionHideSpace(transaction, space_slide.sid[index]);
-    space_slide_transform(transaction, space_slide.sid[index], 0);
-    --space_slide.count;
-    space_slide.sid[index]    = space_slide.sid[space_slide.count];
-    space_slide.offset[index] = space_slide.offset[space_slide.count];
+    if (space_animation.type == SPACE_ANIMATION_FADE) {
+        for (int i = 0; i < space_animation.count; ++i) {
+            space_animation_fade(transaction, space_animation.sid[i], i, space_animation.alpha[i]);
+        }
+        return;
+    }
+
+    double x = round(space_animation.x);
+    for (int i = 0; i < space_animation.count; ++i) {
+        space_animation_transform(transaction, space_animation.sid[i], space_animation.offset[i] - x);
+    }
 }
 
-static void space_slide_finish(CFTypeRef transaction)
+static void space_animation_remove(CFTypeRef transaction, int index)
 {
-    for (int i = space_slide.count - 1; i >= 0; --i) {
-        if (space_slide.sid[i] != space_slide.dst_sid) space_slide_remove(transaction, i);
-    }
-    space_slide_transform(transaction, space_slide.dst_sid, 0);
-
-    for (int i = 0; i < space_slide.window_count; ++i) {
-        SLSTransactionRemoveWindowFromSpace(transaction, space_slide.window[i], space_slide.still_sid);
-    }
-    if (space_slide.window_count) SLSTransactionHideSpace(transaction, space_slide.still_sid);
-
-    space_slide.window_count = 0;
-    space_slide.count        = 0;
-    space_slide.velocity     = 0;
-    space_slide.is_running   = false;
+    SLSTransactionHideSpace(transaction, space_animation.sid[index]);
+    space_animation_reset(transaction, space_animation.sid[index]);
+    --space_animation.count;
+    space_animation.sid[index]    = space_animation.sid[space_animation.count];
+    space_animation.offset[index] = space_animation.offset[space_animation.count];
 }
 
-static int space_slide_find(uint64_t sid)
+static void space_animation_finish(CFTypeRef transaction)
 {
-    for (int i = 0; i < space_slide.count; ++i) {
-        if (space_slide.sid[i] == sid) return i;
+    for (int i = space_animation.count - 1; i >= 0; --i) {
+        if (space_animation.sid[i] != space_animation.dst_sid) space_animation_remove(transaction, i);
+    }
+    space_animation_reset(transaction, space_animation.dst_sid);
+
+    for (int i = 0; i < space_animation.window_count; ++i) {
+        SLSTransactionRemoveWindowFromSpace(transaction, space_animation.window[i], space_animation.still_sid);
+    }
+    if (space_animation.window_count) SLSTransactionHideSpace(transaction, space_animation.still_sid);
+
+    space_animation.window_count = 0;
+    space_animation.count        = 0;
+    space_animation.velocity     = 0;
+    space_animation.is_running   = false;
+}
+
+static int space_animation_find(uint64_t sid)
+{
+    for (int i = 0; i < space_animation.count; ++i) {
+        if (space_animation.sid[i] == sid) return i;
     }
 
     return -1;
 }
 
-static int space_slide_add(uint64_t sid, double offset)
+static int space_animation_add(uint64_t sid, double offset)
 {
-    space_slide.sid[space_slide.count]    = sid;
-    space_slide.offset[space_slide.count] = offset;
-    return space_slide.count++;
+    space_animation.sid[space_animation.count]    = sid;
+    space_animation.offset[space_animation.count] = offset;
+    space_animation.alpha[space_animation.count]  = space_animation.count ? 0.0 : 1.0;
+    return space_animation.count++;
 }
 
-static NSArray *space_slide_copy_windows(uint64_t sid)
+static NSArray *space_animation_copy_windows(uint64_t sid)
 {
     uint64_t set_tags = 0;
     uint64_t clear_tags = 0;
     return (__bridge NSArray *) SLSCopyWindowsWithOptionsAndTags(SLSMainConnectionID(), 0, (__bridge CFArrayRef) @[ @(sid) ], 0x7, &set_tags, &clear_tags);
 }
 
-static void space_slide_hold_shared_windows(CFTypeRef transaction, uint64_t src_sid, uint64_t dst_sid)
+static void space_animation_hold_shared_windows(CFTypeRef transaction, uint64_t src_sid, uint64_t dst_sid)
 {
-    NSArray *src_windows = space_slide_copy_windows(src_sid);
-    NSArray *dst_windows = space_slide_copy_windows(dst_sid);
+    NSArray *src_windows = space_animation_copy_windows(src_sid);
+    NSArray *dst_windows = space_animation_copy_windows(dst_sid);
     NSSet *src_set = [NSSet setWithArray:src_windows ? src_windows : @[]];
 
     for (NSNumber *window in dst_windows) {
         if (![src_set containsObject:window]) continue;
-        if (space_slide.window_count == SPACE_SLIDE_MAX_WINDOWS) break;
+        if (space_animation.window_count == SPACE_ANIMATION_MAX_WINDOWS) break;
 
         uint32_t wid = [window unsignedIntValue];
         bool is_held = false;
-        for (int i = 0; i < space_slide.window_count; ++i) {
-            if (space_slide.window[i] == wid) is_held = true;
+        for (int i = 0; i < space_animation.window_count; ++i) {
+            if (space_animation.window[i] == wid) is_held = true;
         }
         if (is_held) continue;
 
-        if (!space_slide.still_sid) space_slide.still_sid = SLSSpaceCreate(SLSMainConnectionID(), 1, NULL);
-        if (!space_slide.still_sid) break;
+        if (!space_animation.still_sid) space_animation.still_sid = SLSSpaceCreate(SLSMainConnectionID(), 1, NULL);
+        if (!space_animation.still_sid) break;
 
-        if (!space_slide.window_count) {
-            SLSTransactionSetSpaceAbsoluteLevel(transaction, space_slide.still_sid, 1);
-            SLSTransactionShowSpace(transaction, space_slide.still_sid);
+        if (!space_animation.window_count) {
+            SLSTransactionSetSpaceAbsoluteLevel(transaction, space_animation.still_sid, SPACE_ANIMATION_MAX);
+            SLSTransactionShowSpace(transaction, space_animation.still_sid);
         }
-        SLSTransactionAddWindowToSpace(transaction, wid, space_slide.still_sid);
-        space_slide.window[space_slide.window_count++] = wid;
+        SLSTransactionAddWindowToSpace(transaction, wid, space_animation.still_sid);
+        space_animation.window[space_animation.window_count++] = wid;
     }
 
     [src_windows release];
     [dst_windows release];
 }
 
-static uint64_t space_slide_interval(uint32_t did)
+static uint64_t space_animation_interval(uint32_t did)
 {
     double rate = 0;
     CGDisplayModeRef mode = CGDisplayCopyDisplayMode(did);
@@ -848,16 +879,16 @@ static uint64_t space_slide_interval(uint32_t did)
     return NSEC_PER_SEC / (rate >= 30.0 ? rate : 60.0);
 }
 
-static void *space_slide_thread_proc(void *data)
+static void *space_animation_thread_proc(void *data)
 {
     uintptr_t generation = (uintptr_t) data;
-    uint64_t interval = space_slide_interval(space_slide.did);
+    uint64_t interval = space_animation_interval(space_animation.did);
 
     for (;;) {
         @autoreleasepool {
-        pthread_mutex_lock(&space_slide_lock);
-        if (!space_slide.is_running || space_slide.generation != generation) {
-            pthread_mutex_unlock(&space_slide_lock);
+        pthread_mutex_lock(&space_animation_lock);
+        if (!space_animation.is_running || space_animation.generation != generation) {
+            pthread_mutex_unlock(&space_animation_lock);
             break;
         }
 
@@ -866,32 +897,39 @@ static void *space_slide_thread_proc(void *data)
         // the answer before the clock starts, so that these frames are not skipped. The time is read while holding the
         // lock, or a slide that started while we waited for it would lie in the future.
         //
-        if (!space_slide.start) {
+        if (!space_animation.start) {
             uint64_t set_tags = 0, clear_tags = 0;
-            CFArrayRef windows = SLSCopyWindowsWithOptionsAndTags(SLSMainConnectionID(), 0, (__bridge CFArrayRef) @[ @(space_slide.dst_sid) ], 0x2, &set_tags, &clear_tags);
+            CFArrayRef windows = SLSCopyWindowsWithOptionsAndTags(SLSMainConnectionID(), 0, (__bridge CFArrayRef) @[ @(space_animation.dst_sid) ], 0x2, &set_tags, &clear_tags);
             if (windows) CFRelease(windows);
-            space_slide.start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+            space_animation.start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         }
 
         uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-        double t = (double)(now - space_slide.start) / NSEC_PER_SEC;
+        double t = (double)(now - space_animation.start) / NSEC_PER_SEC;
 
         CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
-        if (t < space_slide.duration) {
+        if (t < space_animation.duration) {
             // NOTE: a critically damped spring starts softly, does not overshoot from rest, and can take over a speed.
-            double w = SPACE_SLIDE_DECAY / space_slide.duration;
-            double d = space_slide.from - space_slide.to;
-            double c = space_slide.start_velocity + w * d;
+            double w = SPACE_ANIMATION_DECAY / space_animation.duration;
+            double d = space_animation.from - space_animation.to;
+            double c = space_animation.start_velocity + w * d;
             double e = exp(-w * t);
-            space_slide.x        = space_slide.to + (d + c * t) * e;
-            space_slide.velocity = (c - w * (d + c * t)) * e;
-            space_slide_place(transaction);
+            space_animation.x        = space_animation.to + (d + c * t) * e;
+            space_animation.velocity = (c - w * (d + c * t)) * e;
+
+            double rest = (1.0 + w * t) * e;
+            int dst = space_animation_find(space_animation.dst_sid);
+            for (int i = 0; i < space_animation.count; ++i) {
+                double alpha = i <= dst ? 1.0 : 0.0;
+                space_animation.alpha[i] = alpha + (space_animation.from_alpha[i] - alpha) * rest;
+            }
+            space_animation_place(transaction);
         } else {
-            space_slide_finish(transaction);
+            space_animation_finish(transaction);
         }
         SLSTransactionCommit(transaction, 0);
         CFRelease(transaction);
-        pthread_mutex_unlock(&space_slide_lock);
+        pthread_mutex_unlock(&space_animation_lock);
 
         uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - now;
         if (elapsed < interval) usleep((interval - elapsed) / 1000);
@@ -901,19 +939,19 @@ static void *space_slide_thread_proc(void *data)
     return NULL;
 }
 
-static void space_slide_stop(void)
+static void space_animation_stop(void)
 {
-    pthread_mutex_lock(&space_slide_lock);
-    if (space_slide.is_running) {
+    pthread_mutex_lock(&space_animation_lock);
+    if (space_animation.is_running) {
         CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
-        space_slide_finish(transaction);
+        space_animation_finish(transaction);
         SLSTransactionCommit(transaction, 0);
         CFRelease(transaction);
     }
-    pthread_mutex_unlock(&space_slide_lock);
+    pthread_mutex_unlock(&space_animation_lock);
 }
 
-static int space_slide_direction(uint64_t src_sid, uint64_t dst_sid)
+static int space_animation_direction(uint64_t src_sid, uint64_t dst_sid)
 {
     int result = 1;
     NSArray *displays = (__bridge NSArray *) SLSCopyManagedDisplaySpaces(SLSMainConnectionID());
@@ -931,7 +969,7 @@ out:
     return result;
 }
 
-static void space_slide_to(CFStringRef display_uuid, uint64_t src_sid, uint64_t dst_sid, double duration)
+static void space_animation_to(CFStringRef display_uuid, uint64_t src_sid, uint64_t dst_sid, double duration, int type)
 {
     CFUUIDRef uuid = CFUUIDCreateFromString(NULL, display_uuid);
     uint32_t did = uuid ? CGDisplayGetDisplayIDFromUUID(uuid) : 0;
@@ -939,40 +977,42 @@ static void space_slide_to(CFStringRef display_uuid, uint64_t src_sid, uint64_t 
     if (!did) did = CGMainDisplayID();
     double width = CGDisplayBounds(did).size.width;
 
-    pthread_mutex_lock(&space_slide_lock);
+    pthread_mutex_lock(&space_animation_lock);
     CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
 
-    if (space_slide.is_running && (space_slide.did != did || space_slide.dst_sid != src_sid || space_slide.count == SPACE_SLIDE_MAX)) {
-        space_slide_finish(transaction);
+    if (space_animation.is_running && (space_animation.type != type || space_animation.did != did || space_animation.dst_sid != src_sid || space_animation.count == SPACE_ANIMATION_MAX)) {
+        space_animation_finish(transaction);
     }
 
-    bool was_running = space_slide.is_running;
-    int src = space_slide_find(src_sid);
+    bool was_running = space_animation.is_running;
+    space_animation.type = type;
+    int src = space_animation_find(src_sid);
     if (src == -1) {
-        space_slide.x = 0;
-        src = space_slide_add(src_sid, 0);
+        space_animation.x = 0;
+        src = space_animation_add(src_sid, 0);
     }
 
-    int dst = space_slide_find(dst_sid);
+    int dst = space_animation_find(dst_sid);
     if (dst == -1) {
-        double offset = space_slide.offset[src] + width * space_slide_direction(src_sid, dst_sid);
-        for (int i = space_slide.count - 1; i >= 0; --i) {
-            if (space_slide.offset[i] == offset) space_slide_remove(transaction, i);
+        double offset = space_animation.offset[src] + width * space_animation_direction(src_sid, dst_sid);
+        for (int i = space_animation.count - 1; type == SPACE_ANIMATION_SLIDE && i >= 0; --i) {
+            if (space_animation.offset[i] == offset) space_animation_remove(transaction, i);
         }
-        dst = space_slide_add(dst_sid, offset);
+        dst = space_animation_add(dst_sid, offset);
     }
 
-    space_slide.is_running     = true;
-    space_slide.did            = did;
-    space_slide.dst_sid        = dst_sid;
-    space_slide.from           = space_slide.x;
-    space_slide.to             = space_slide.offset[dst];
-    space_slide.start_velocity = space_slide.velocity;
-    space_slide.duration       = duration;
-    space_slide.start          = 0;
+    space_animation.is_running     = true;
+    space_animation.did            = did;
+    space_animation.dst_sid        = dst_sid;
+    space_animation.from           = space_animation.x;
+    space_animation.to             = space_animation.offset[dst];
+    space_animation.start_velocity = space_animation.velocity;
+    space_animation.duration       = duration;
+    space_animation.start          = 0;
+    memcpy(space_animation.from_alpha, space_animation.alpha, sizeof(space_animation.alpha));
 
-    @autoreleasepool { space_slide_hold_shared_windows(transaction, src_sid, dst_sid); }
-    space_slide_place(transaction);
+    @autoreleasepool { space_animation_hold_shared_windows(transaction, src_sid, dst_sid); }
+    space_animation_place(transaction);
     SLSTransactionShowSpace(transaction, dst_sid);
     SLSTransactionCommit(transaction, 0);
     CFRelease(transaction);
@@ -981,14 +1021,14 @@ static void space_slide_to(CFStringRef display_uuid, uint64_t src_sid, uint64_t 
     bool has_thread = was_running;
     if (!was_running) {
         pthread_t thread;
-        if (pthread_create(&thread, NULL, &space_slide_thread_proc, (void *) ++space_slide.generation) == 0) {
+        if (pthread_create(&thread, NULL, &space_animation_thread_proc, (void *) ++space_animation.generation) == 0) {
             pthread_detach(thread);
             has_thread = true;
         }
     }
-    pthread_mutex_unlock(&space_slide_lock);
+    pthread_mutex_unlock(&space_animation_lock);
 
-    if (!has_thread) space_slide_stop();
+    if (!has_thread) space_animation_stop();
 }
 
 static void do_space_focus(char *message, char *end)
@@ -1000,6 +1040,8 @@ static void do_space_focus(char *message, char *end)
     unpack(dest_space_id);
     float duration = 0.0f;
     if (has_bytes(sizeof(float))) unpack(duration);
+    int type = SPACE_ANIMATION_SLIDE;
+    if (has_bytes(sizeof(int))) unpack(type);
 
     if (dest_space_id) {
         CFStringRef dest_display = SLSCopyManagedDisplayForSpace(SLSMainConnectionID(), dest_space_id);
@@ -1021,9 +1063,9 @@ static void do_space_focus(char *message, char *end)
 
                 if (display_space != nil) {
                     if (duration > 0.0f) {
-                        space_slide_to(dest_display, source_space_id, dest_space_id, duration);
+                        space_animation_to(dest_display, source_space_id, dest_space_id, duration, type);
                     } else {
-                        space_slide_stop();
+                        space_animation_stop();
                         NSArray *ns_source_space = @[ @(source_space_id) ];
                         NSArray *ns_dest_space = @[ @(dest_space_id) ];
                         SLSShowSpaces(SLSMainConnectionID(), (__bridge CFArrayRef) ns_dest_space);
@@ -1467,11 +1509,11 @@ static void handle_message(int sockfd, char *message, int length)
         do_space_create(message, end);
     } break;
     case SA_OPCODE_SPACE_DESTROY: {
-        space_slide_stop();
+        space_animation_stop();
         do_space_destroy(message, end);
     } break;
     case SA_OPCODE_SPACE_MOVE: {
-        space_slide_stop();
+        space_animation_stop();
         do_space_move(message, end);
     } break;
     case SA_OPCODE_WINDOW_MOVE: {

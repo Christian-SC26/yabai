@@ -21,6 +21,12 @@ static const char *space_gesture_natural_scrolling_str[] =
     "off",
 };
 
+static const char *space_animation_type_str[] =
+{
+    "slide",
+    "fade",
+};
+
 enum window_size_overflow
 {
     WINDOW_SIZE_OVERFLOW_OVERLAP,
@@ -53,6 +59,7 @@ struct space_manager
     struct space_label *labels;
     bool skip_window_focus_animation;
     float space_animation_duration;
+    enum space_animation_type space_animation;
     enum space_gesture_natural_scrolling gesture_natural_scrolling;
 };
 

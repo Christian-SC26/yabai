@@ -1264,7 +1264,7 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
     }
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
-    if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration)) {
+    if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration, g_space_manager.space_animation)) {
         if (cur_did != new_did) {
             display_manager_focus_display(new_did, sid);
         }
@@ -1318,7 +1318,7 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
     }
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
-    if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration)) {
+    if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration, g_space_manager.space_animation)) {
         return SPACE_OP_ERROR_SUCCESS;
     }
 
@@ -1583,6 +1583,7 @@ void space_manager_begin(struct space_manager *sm)
     sm->labels = NULL;
     sm->skip_window_focus_animation = false;
     sm->space_animation_duration = 0.0f;
+    sm->space_animation = SPACE_ANIMATION_SLIDE;
     sm->gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_AUTO;
     table_init(&sm->view, 23, hash_view, compare_view);
 

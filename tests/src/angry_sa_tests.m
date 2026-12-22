@@ -178,7 +178,7 @@ ANGRY_TEST(dispatchesSpaceFocusAndCreationCommandsSafely)
     char old_sock[MAXLEN];
     memcpy(old_sock, g_sa_socket_file, sizeof(old_sock));
     snprintf(g_sa_socket_file, sizeof(g_sa_socket_file), "%s", "/tmp/nonexistent_sa.socket");
-    bool focus_ok = scripting_addition_focus_space(1, 0.0f);
+    bool focus_ok = scripting_addition_focus_space(1, 0.0f, SPACE_ANIMATION_SLIDE);
     bool create_ok = scripting_addition_create_space(1);
     memcpy(g_sa_socket_file, old_sock, sizeof(old_sock));
     ANGRY_ASSERT_ALL("expected space focus and creation to dispatch cleanly without crashing",
