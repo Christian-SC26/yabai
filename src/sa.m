@@ -496,6 +496,7 @@ out:
 #define SA_PAYLOAD_SPACE(fixed) (SA_SOCKET_BUFF_LEN - (int)(sizeof(int16_t) + 1) - (int)(fixed))
 #define SA_SWAP_PROXY_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(int)) / (int)(2 * sizeof(uint32_t))
 #define SA_LIST_MOVE_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(int)) / (int)(sizeof(uint32_t) + 2 * sizeof(int))
+#define SA_LIST_ARRANGE_MAX_COUNT SA_PAYLOAD_SPACE(2 * sizeof(int)) / (int)(sizeof(uint32_t) + 2 * sizeof(int))
 #define SA_ORDER_IN_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(int)) / (int)sizeof(uint32_t)
 #define SA_LIST_TO_SPACE_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(uint64_t) + sizeof(int)) / (int)sizeof(uint32_t)
 
@@ -611,6 +612,41 @@ bool scripting_addition_move_window_list(struct window_slide *window_list, int w
     } while (start < window_count);
 
     return result;
+}
+
+//
+// NOTE: orders windows and moves them. All of the order changes at once, but it can be seen a few milliseconds after the
+// moves (WINDOW_HELD_MS).
+//
+bool scripting_addition_arrange_window_list(struct window_order *order_list, int order_count, struct window_slide *window_list, int window_count)
+{
+    if (!order_count) return !window_count || scripting_addition_move_window_list(window_list, window_count);
+
+    if (order_count + window_count > SA_LIST_ARRANGE_MAX_COUNT) {
+        for (int i = 0; i < order_count; ++i) {
+            if (!scripting_addition_order_window(order_list[i].wid, order_list[i].order, order_list[i].other_wid)) return false;
+        }
+        return !window_count || scripting_addition_move_window_list(window_list, window_count);
+    }
+
+    sa_payload_init();
+    pack(order_count);
+    for (int i = 0; i < order_count; ++i) {
+        pack(order_list[i].wid);
+        pack(order_list[i].order);
+        pack(order_list[i].other_wid);
+    }
+
+    pack(window_count);
+    for (int i = 0; i < window_count; ++i) {
+        int x = (int) roundf(window_list[i].x);
+        int y = (int) roundf(window_list[i].y);
+        pack(window_list[i].wid);
+        pack(x);
+        pack(y);
+    }
+
+    return sa_payload_send(SA_OPCODE_WINDOW_LIST_ARRANGE);
 }
 
 bool scripting_addition_set_opacity(uint32_t wid, float opacity, float duration)
@@ -784,5 +820,6 @@ bool scripting_addition_move_window_to_space(uint64_t sid, uint32_t wid)
 #undef SA_PAYLOAD_SPACE
 #undef SA_SWAP_PROXY_MAX_COUNT
 #undef SA_LIST_MOVE_MAX_COUNT
+#undef SA_LIST_ARRANGE_MAX_COUNT
 #undef SA_ORDER_IN_MAX_COUNT
 #undef SA_LIST_TO_SPACE_MAX_COUNT

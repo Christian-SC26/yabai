@@ -898,9 +898,10 @@ static CVReturn window_manager_slide_windows_thread_proc(CVDisplayLinkRef link, 
 }
 
 //
-// NOTE: returns false when the scripting-addition can not be reached, nothing is moved then.
+// NOTE: the windows are ordered as they start to move. Returns false when the scripting-addition can not be reached,
+// nothing is ordered or moved then.
 //
-bool window_manager_slide_windows(struct window_slide *window_list, int window_count)
+bool window_manager_slide_windows(struct window_order *order_list, int order_count, struct window_slide *window_list, int window_count)
 {
     TIME_FUNCTION;
 
@@ -914,7 +915,7 @@ bool window_manager_slide_windows(struct window_slide *window_list, int window_c
             struct window_slide *slide = &g_window_slides[index];
 
             // NOTE: the layout is updated again when the window gains focus, which must not start the slide over.
-            goes_on = animate && !window_list[i].is_jump && slide->start &&
+            goes_on = animate && !window_list[i].is_jump && !window_list[i].is_held && slide->start &&
                       slide->to_x  == window_list[i].to_x  && slide->to_y  == window_list[i].to_y &&
                       slide->end_x == window_list[i].end_x && slide->end_y == window_list[i].end_y;
 
@@ -929,7 +930,11 @@ bool window_manager_slide_windows(struct window_slide *window_list, int window_c
         }
 
         // NOTE: a window that jumps must not be moved again by a slide it was in the middle of.
-        bool slides = animate && !window_list[i].is_jump;
+        bool slides = (animate && !window_list[i].is_jump) || window_list[i].is_held;
+        if (window_list[i].is_held) {
+            window_list[i].from_x = window_list[i].to_x;
+            window_list[i].from_y = window_list[i].to_y;
+        }
         if (!slides && index != -1) g_window_slides[index] = g_window_slides[--g_window_slide_count];
 
         if (goes_on) continue;
@@ -937,10 +942,13 @@ bool window_manager_slide_windows(struct window_slide *window_list, int window_c
         window_list[i].y = slides ? window_list[i].from_y : window_list[i].end_y;
     }
 
-    bool result = scripting_addition_move_window_list(window_list, window_count);
-    if (result && animate) {
+    bool result = scripting_addition_arrange_window_list(order_list, order_count, window_list, window_count);
+    bool any_slides = false;
+    for (int i = 0; i < window_count; ++i) any_slides |= (animate && !window_list[i].is_jump) || window_list[i].is_held;
+
+    if (result && any_slides) {
         for (int i = 0; i < window_count; ++i) {
-            if (window_list[i].is_jump) continue;
+            if (window_list[i].is_jump || (!animate && !window_list[i].is_held)) continue;
 
             int index = window_manager_find_window_slide(window_list[i].wid);
             if (index == -1 && g_window_slide_count == array_count(g_window_slides)) continue;
@@ -1812,7 +1820,7 @@ static void window_manager_hold_linear_window(struct window_manager *wm, uint32_
         .w      = frame.size.width,
         .h      = frame.size.height
     };
-    window_manager_slide_windows(&slide, 1);
+    window_manager_slide_windows(NULL, 0, &slide, 1);
 }
 
 void window_manager_focus_window_without_raise(ProcessSerialNumber *window_psn, uint32_t window_id)

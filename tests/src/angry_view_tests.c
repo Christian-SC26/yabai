@@ -709,6 +709,28 @@ ANGRY_TEST(swapsScrollWindowsButNotTheirColumns)
                      swapped, shares, shared_w == 495.0f, other_w < 300.0f);
 }
 
+ANGRY_TEST(ordersScrollColumnThatComesIntoViewBelowOnesThatWereInView)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    test.cols.view.scroll_in_view[0] = 8103;
+    test.cols.view.scroll_in_view[1] = 8102;
+    test.cols.view.scroll_in_view_count = 2;
+    test.cols.view.ordered_window_id = 8101;
+
+    // NOTE: 8101 has focus and is back in view, 8103 is not in view anymore.
+    test.cols.third.area.x = 1010; test.cols.third.placed.x = 505;
+    test.cols.second.area.x = test.cols.second.placed.x = 505;
+    test.cols.first.area.x = test.cols.first.placed.x = 0;
+
+    uint32_t window_list[SCROLL_MAX_COLUMNS_IN_VIEW];
+    int count = view_scroll_columns_in_view(&test.cols.view, window_list, array_count(window_list));
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the column that was in view above the one that comes into view", count == 2, window_list[0] == 8102, window_list[1] == 8101);
+}
+
 ANGRY_TEST(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)
 {
     struct angry_scroll_windows test;

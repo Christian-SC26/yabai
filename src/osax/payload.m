@@ -1176,13 +1176,12 @@ static void do_window_move(char *message, char *end)
     [window_list release];
 }
 
-static void do_window_list_move(char *message, char *end)
+static void transaction_move_window_list(CFTypeRef transaction, char *message, char *end)
 {
     int count = 0;
     if (!has_bytes(sizeof(count))) return;
     unpack(count);
 
-    CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
     for (int i = 0; i < count; ++i) {
         uint32_t wid;
         int x, y;
@@ -1192,6 +1191,37 @@ static void do_window_list_move(char *message, char *end)
         unpack(y);
         if (wid) SLSTransactionMoveWindowWithGroup(transaction, wid, CGPointMake(x, y));
     }
+}
+
+static void do_window_list_move(char *message, char *end)
+{
+    CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
+    transaction_move_window_list(transaction, message, end);
+    SLSTransactionCommit(transaction, 0);
+    CFRelease(transaction);
+}
+
+//
+// NOTE: SLSOrderWindow takes effect a few milliseconds later than a move that is sent after it, each call on its own. In a
+// transaction all windows change their order at once, but that can still be later than the moves.
+//
+static void do_window_list_arrange(char *message, char *end)
+{
+    int count = 0;
+    if (!has_bytes(sizeof(count))) return;
+    unpack(count);
+
+    CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
+    for (int i = 0; i < count; ++i) {
+        uint32_t a_wid, b_wid;
+        int order;
+        if (!has_bytes(sizeof(a_wid) + sizeof(order) + sizeof(b_wid))) break;
+        unpack(a_wid);
+        unpack(order);
+        unpack(b_wid);
+        if (a_wid) SLSTransactionOrderWindowGroup(transaction, a_wid, order, b_wid);
+    }
+    transaction_move_window_list(transaction, message, end);
     SLSTransactionCommit(transaction, 0);
     CFRelease(transaction);
 }
@@ -1588,6 +1618,9 @@ static void handle_message(int sockfd, char *message, int length)
     } break;
     case SA_OPCODE_WINDOW_ORDER_IN: {
         do_window_order_in(message, end);
+    } break;
+    case SA_OPCODE_WINDOW_LIST_ARRANGE: {
+        do_window_list_arrange(message, end);
     } break;
     case SA_OPCODE_WINDOW_LIST_TO_SPACE: {
         do_window_list_move_to_space(message, end);

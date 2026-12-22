@@ -59,9 +59,17 @@ struct window_capture
 // It is then placed at (end_x, end_y), which only differs for a column that is parked once it is out of view.
 //
 
+struct window_order
+{
+    uint32_t wid;
+    int order; // 1 = above, -1 = below
+    uint32_t other_wid;
+};
+
 struct window_slide
 {
     bool is_jump; // goes to its place without sliding
+    bool is_held; // stays at to_x and to_y for the duration, then jumps to end_x and end_y
     uint32_t wid;
     float x, y;
     float from_x, from_y;
@@ -288,6 +296,8 @@ enum view_flag
     VIEW_SPLIT_ALGO     = 0x1000,
 };
 
+#define SCROLL_MAX_COLUMNS_IN_VIEW 32
+
 struct view
 {
     CFStringRef uuid;
@@ -307,6 +317,8 @@ struct view
     float scroll_offset;
     uint64_t scroll_tracked_time;
     uint64_t scroll_order_hash;
+    uint32_t scroll_in_view[SCROLL_MAX_COLUMNS_IN_VIEW]; // scroll: columns in view when windows were last ordered, highest first
+    int scroll_in_view_count;
     float scroll_settle_duration;
     uint32_t linear_window_id;
     int linear_index;
@@ -406,6 +418,7 @@ uint32_t view_accordion_expand(struct view *view, int index, float velocity);
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
 void view_scroll_reset_columns(struct view *view);
 void view_scroll_toggle_zoom_peek(struct window_node *node);
+int view_scroll_columns_in_view(struct view *view, uint32_t *window_list, int max_count);
 void view_scroll_toggle_zoom_fullscreen(struct view *view, struct window_node *node);
 bool view_scroll_resize_row(struct window_node *node, float delta, bool from_above);
 bool view_scroll_nodes_share_column(struct window_node *a, struct window_node *b);

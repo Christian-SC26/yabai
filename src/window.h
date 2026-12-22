@@ -95,6 +95,7 @@ struct window
     uint64_t pending_rule_generation;
     bool is_parked;
     float parked_x;
+    uint64_t parked_time;
     float placed_x; // scroll, accordion: only holds while placed_size is set
     CGSize placed_size;
     int placed_attempts;

@@ -1567,6 +1567,21 @@ static void view_scroll_park(struct view *view, struct view_neighbors neighbors)
 // the ones below an earlier window from first to last. Without the scripting-addition windows can not be ordered,
 // and a parked column could cover the one it belongs behind.
 //
+static struct window_order *g_linear_order_list;
+static bool g_linear_order_failed;
+
+//
+// NOTE: collects what to order, so that it happens together with the moves (view_flush_linear). After the
+// scripting-addition could not be reached, every window is ordered on its own to tell whether it can be.
+//
+static bool view_order_window_below(uint32_t window_id, uint32_t other_id)
+{
+    if (g_linear_order_failed) return scripting_addition_order_window(window_id, -1, other_id);
+
+    ts_buf_push(g_linear_order_list, ((struct window_order) { .wid = window_id, .order = -1, .other_wid = other_id }));
+    return true;
+}
+
 static void view_order_linear_window(struct view *view, struct window_node *node, uint32_t lowest_id)
 {
     uint32_t below = node->order_below;
@@ -1575,7 +1590,7 @@ static void view_order_linear_window(struct view *view, struct window_node *node
         if (next && next->placed.x == next->area.x) below = lowest_id;
     }
 
-    if (!scripting_addition_order_window(node->window_order[0], -1, below) && node->is_parked) {
+    if (!view_order_window_below(node->window_order[0], below) && node->is_parked) {
         node->is_parked = false;
         node->placed.x  = node->parked_x;
         node->placed.y  = node->area.y;
@@ -1586,17 +1601,42 @@ static void view_order_linear_window(struct view *view, struct window_node *node
 // NOTE: the columns in view, from the highest to the lowest. The focused one is raised, and so the highest, unless
 // it is being uncovered by the others (view_scroll_order_uncovered).
 //
-static int view_scroll_columns_in_view(struct view *view, uint32_t *window_list, int max_count)
+// Windows are ordered before they move, so a column that comes into view is still where it was hidden, behind one that
+// was in view already. It goes below all of those, or it would show in the place of one of them until it moves. The ones
+// that were in view keep their order. They do not cover each other, so it makes no difference which is higher.
+//
+int view_scroll_columns_in_view(struct view *view, uint32_t *window_list, int max_count)
 {
     int count = 0;
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
     if (focused && focused->placed.x != focused->area.x && !focused->is_zoomed) focused = NULL;
     bool is_uncovered = focused && view->uncovered_window_id == g_window_manager.focused_window_id;
 
-    if (focused && !is_uncovered) window_list[count++] = focused->window_order[0];
+    // NOTE: scrolling can bring the focused column back into view, long after it was raised.
+    bool is_raised = focused && !is_uncovered;
+    if (is_raised && view->ordered_window_id == g_window_manager.focused_window_id) {
+        is_raised = false;
+        for (int i = 0; i < view->scroll_in_view_count; ++i) {
+            is_raised |= window_node_contains_window(focused, view->scroll_in_view[i]);
+        }
+    }
+
+    if (is_raised) window_list[count++] = focused->window_order[0];
+
+    for (int i = 0; i < view->scroll_in_view_count && count < max_count - 1; ++i) {
+        struct window_node *node = view_find_window_node(view, view->scroll_in_view[i]);
+        if (!node || node == focused || node->window_order[0] != view->scroll_in_view[i] || node->placed.x != node->area.x) continue;
+        window_list[count++] = node->window_order[0];
+    }
+
+    int kept_count = count;
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-        if (!window_node_is_occupied(node) || node == focused || node->placed.x != node->area.x) continue;
-        if (count < max_count - 1) window_list[count++] = node->window_order[0];
+        if (!window_node_is_occupied(node) || node->placed.x != node->area.x) continue;
+        if (node == focused && (is_raised || is_uncovered)) continue;
+
+        bool is_kept = false;
+        for (int i = 0; i < kept_count; ++i) is_kept |= window_list[i] == node->window_order[0];
+        if (!is_kept && count < max_count - 1) window_list[count++] = node->window_order[0];
     }
     if (is_uncovered) window_list[count++] = focused->window_order[0];
 
@@ -1619,8 +1659,6 @@ static void view_order_linear_windows_once(struct view *view, uint32_t lowest_id
 // go below every column in view. The order of the windows is not looked up for this: the WindowServer can still
 // report the one from before the focused window was raised. Give the columns in view an order of their own instead.
 //
-#define SCROLL_MAX_COLUMNS_IN_VIEW 32
-
 static uint64_t view_scroll_order_hash(struct view *view)
 {
     uint64_t hash = 14695981039346656037ULL;
@@ -1646,9 +1684,12 @@ static void view_order_linear_windows(struct view *view)
 
     uint32_t window_list[SCROLL_MAX_COLUMNS_IN_VIEW];
     int count = view_scroll_columns_in_view(view, window_list, array_count(window_list));
-    for (int i = 1; i < count; ++i) scripting_addition_order_window(window_list[i], -1, window_list[i - 1]);
+    for (int i = 1; i < count; ++i) view_order_window_below(window_list[i], window_list[i - 1]);
 
     view_order_linear_windows_once(view, count ? window_list[count - 1] : 0);
+
+    memcpy(view->scroll_in_view, window_list, sizeof(uint32_t) * count);
+    view->scroll_in_view_count = count;
 }
 
 //
@@ -2495,6 +2536,17 @@ static void view_schedule_placed_check(uint32_t wid)
     });
 }
 
+//
+// NOTE: the WindowServer applies a new order of windows a few milliseconds after moves that were sent along with it. A
+// window that goes behind another one would show on top of it until then, so it stays past the edge for this long.
+//
+#define WINDOW_HELD_MS 50.0f
+
+static float window_parked_ms(struct window *window)
+{
+    return ((float)(read_os_timer() - window->parked_time)) * (1000.0f / (float) read_os_freq());
+}
+
 static bool window_is_on_other_display(CGRect frame, uint32_t did)
 {
     uint32_t other = 0, count = 0;
@@ -2571,7 +2623,9 @@ static void view_flush_linear(struct view *view)
     //
     bool is_tracked = view_scroll_is_tracked(view);
     uint64_t order_hash = view_scroll_order_hash(view);
+    g_linear_order_list = NULL;
     if (!is_tracked || view->scroll_order_hash != order_hash) view_order_linear_windows(view);
+    struct window_order *order_list = g_linear_order_list;
     view->scroll_order_hash = is_tracked ? order_hash : 0;
 
     float duration = view->scroll_settle_duration;
@@ -2688,6 +2742,19 @@ static void view_flush_linear(struct view *view)
 
         slide.is_jump |= is_tracked;
 
+        if (node->is_parked && !window->is_parked) window->parked_time = read_os_timer();
+        if (node->is_parked && (is_tracked || g_window_manager.layout_animation_duration <= 0.0f) && window_parked_ms(window) < WINDOW_HELD_MS) {
+            slide.is_jump  = false;
+            slide.is_held  = true;
+            slide.duration = (WINDOW_HELD_MS - window_parked_ms(window)) / 1000.0f;
+
+            // NOTE: on other displays it can not go past the edge, so it stays where it is.
+            if (is_other_display) {
+                slide.to_x = frame.origin.x;
+                slide.to_y = frame.origin.y;
+            }
+        }
+
         bool same_origin = fabs(frame.origin.x - area.x) < 1.0 && fabs(frame.origin.y - area.y) < 1.0;
         if (!same_origin || !same_size || is_elsewhere || window->is_parked != node->is_parked || is_tracked) ts_buf_push(slide_list, slide);
 
@@ -2697,11 +2764,34 @@ static void view_flush_linear(struct view *view)
         window->frame.origin = CGPointMake(area.x, area.y);
     }
 
-    if (slide_list && !window_manager_slide_windows(slide_list, ts_buf_len(slide_list))) {
-        for (int i = 0; i < ts_buf_len(slide_list); ++i) {
-            struct window *window = window_manager_find_window(&g_window_manager, slide_list[i].wid);
-            window_manager_set_window_frame(window, slide_list[i].end_x, slide_list[i].end_y, slide_list[i].w, slide_list[i].h);
-        }
+    if (!order_list && !slide_list) return;
+
+    bool result = window_manager_slide_windows(order_list, ts_buf_len(order_list), slide_list, ts_buf_len(slide_list));
+    if (result) {
+        g_linear_order_failed = false;
+        return;
+    }
+
+    //
+    // NOTE: windows that are not in order would cover each other where they are parked, so none is.
+    //
+    g_linear_order_failed = true;
+    view->scroll_order_hash = 0;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        struct window *window = window_node_is_occupied(node) ? window_manager_find_window(&g_window_manager, node->window_order[0]) : NULL;
+        if (!window || !node->is_parked) continue;
+
+        node->is_parked      = false;
+        node->placed.x       = node->parked_x;
+        node->placed.y       = node->area.y;
+        window->is_parked    = false;
+        window->placed_x     = node->placed.x;
+        window->frame.origin = CGPointMake(node->placed.x, node->placed.y);
+    }
+
+    for (int i = 0; i < ts_buf_len(slide_list); ++i) {
+        struct window *window = window_manager_find_window(&g_window_manager, slide_list[i].wid);
+        window_manager_set_window_frame(window, slide_list[i].to_x, slide_list[i].to_y, slide_list[i].w, slide_list[i].h);
     }
 }
 

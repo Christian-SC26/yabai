@@ -1153,6 +1153,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(resizesRowsOfScrollColumnAgainstEachOther)                      \
     ANGRY_ENTRY(swapsScrollWindowsButNotTheirColumns)                           \
     ANGRY_ENTRY(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)          \
+    ANGRY_ENTRY(ordersScrollColumnThatComesIntoViewBelowOnesThatWereInView)     \
     ANGRY_ENTRY(keepsScrollOffsetWhenFocusLeavesLayout)                         \
     ANGRY_ENTRY(parksScrolledOutColumnBehindEdgeColumn)                         \
     ANGRY_ENTRY(showsPartOfNextScrollColumnAtEitherSide)                        \
