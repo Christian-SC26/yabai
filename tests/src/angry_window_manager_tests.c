@@ -52,6 +52,32 @@ ANGRY_TEST(recoversWindowAfterEventRefreshesRoles)
                      !window_check_flag(&win, WINDOW_PENDING_ONE_SHOT));
 }
 
+ANGRY_TEST(recoversWindowAfterRulesAreReapplied)
+{
+    struct application app = { .pid = 4492 };
+    struct window win = { .id = 94095, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 } };
+    struct view view = { .sid = 0x7E575095ULL, .layout = VIEW_BSP, .root = &root };
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, view.sid);
+    g_mock_active_space = view.sid;
+    win.frame = CGRectMake(0, 0, 800, 600);
+
+    window_manager_configure_window(&g_space_manager, &g_window_manager, &win, "", "", "", false);
+    win.role = kAXWindowRole;
+    win.subrole = kAXStandardWindowSubrole;
+    rule_reapply_all();
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
+
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == &view;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    ANGRY_ASSERT_ALL("expected a window deferred at capture to be tiled after rule --apply marked it eligible",
+                     tiled, win.is_eligible, !window_check_flag(&win, WINDOW_FLOAT),
+                     !window_check_flag(&win, WINDOW_PENDING_ROLE));
+}
+
 ANGRY_TEST(recoversPendingWindowFromApplicationList)
 {
     struct application app = { .ref = (AXUIElementRef) CFSTR("app"), .pid = 4491 };

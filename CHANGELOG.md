@@ -7,6 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 ### Fixed
 - **Scripting addition on Macs whose Dock runs its `arm64e.x1` slice**: `--load-sa` killed the Dock with a pointer authentication violation (seen on an M6 with macOS 27.3), because the `arm64e` loader wrote addresses from its own shared cache into a process that maps another one. The loader now has an `arm64e.x1` slice as well, picks the slice whose shared cache matches the target (the Dock, or an app for real fullscreen), and refuses to inject when none does. Bumps the scripting addition (`OSAX_VERSION`) to `2.1.42` ([#35](https://github.com/Christian-SC26/yabai/issues/35), [#36](https://github.com/Christian-SC26/yabai/pull/36))
+- **Windows left floating after capture on an inactive space**: macOS can withhold the role or subrole of a window on an inactive space, and yabai then kept it floating until a restart (seen with WeChat on macOS 27.2). Such a window is now classified again, with a fresh accessibility reference if the application lists one, once its space is visible, also when `rule --apply` runs in between ([#34](https://github.com/Christian-SC26/yabai/pull/34))
 
 ## [7.11.1] - 2026-12-15
 ### Fixed

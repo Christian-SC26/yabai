@@ -3420,7 +3420,7 @@ static void window_manager_check_for_windows_on_space(struct space_manager *sm, 
             }
             if (window_check_flag(window, WINDOW_PENDING_ROLE)) {
                 if (!window->id_ptr) continue;
-                if (window->is_eligible || window_is_unknown(window)) {
+                if (window_is_unknown(window)) {
                     window_clear_flag(window, WINDOW_PENDING_ROLE | WINDOW_PENDING_ONE_SHOT);
                     continue;
                 }

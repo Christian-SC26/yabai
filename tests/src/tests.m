@@ -1317,6 +1317,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(allowsExplicitManageWithMissingSubrole)                        \
     ANGRY_ENTRY(preservesFocusedOpacityDuringRecovery)                         \
     ANGRY_ENTRY(recoversWindowAfterEventRefreshesRoles)                         \
+    ANGRY_ENTRY(recoversWindowAfterRulesAreReapplied)                           \
     ANGRY_ENTRY(releasesCaptureFloatOnExplicitFloat)                            \
     ANGRY_ENTRY(transfersCaptureFloatToVisibleTab)                             \
     ANGRY_ENTRY(keepsIntentionalFloatWhenHandingOver)                          \
