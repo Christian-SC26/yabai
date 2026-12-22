@@ -519,10 +519,11 @@ static bool scripting_addition_send_bytes(char *bytes, int length)
     return result;
 }
 
-bool scripting_addition_focus_space(uint64_t sid)
+bool scripting_addition_focus_space(uint64_t sid, float duration)
 {
     sa_payload_init();
     pack(sid);
+    pack(duration);
     return sa_payload_send(SA_OPCODE_SPACE_FOCUS);
 }
 

@@ -64,6 +64,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_SCROLL_COLUMN_WIDTH   "scroll_column_width"
 #define COMMAND_CONFIG_SCROLL_PEEK_WIDTH     "scroll_peek_width"
 #define COMMAND_CONFIG_LAYOUT_ANIMATION_DURATION "layout_animation_duration"
+#define COMMAND_CONFIG_SPACE_ANIMATION_DURATION "space_animation_duration"
 #define COMMAND_CONFIG_SCROLL_REVERSED       "scroll_reversed"
 #define COMMAND_CONFIG_ACCORDION_RIBBON_WIDTH "accordion_ribbon_width"
 #define COMMAND_CONFIG_AUTO_BALANCE          "auto_balance"
@@ -1960,6 +1961,15 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 fprintf(rsp, "%f\n", g_window_manager.layout_animation_duration);
             } else if (value.type == TOKEN_TYPE_FLOAT && value.float_value >= 0.0f) {
                 g_window_manager.layout_animation_duration = value.float_value;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPACE_ANIMATION_DURATION)) {
+            struct token_value value = token_to_value(get_token(&message));
+            if (value.type == TOKEN_TYPE_INVALID) {
+                fprintf(rsp, "%f\n", g_space_manager.space_animation_duration);
+            } else if (value.type == TOKEN_TYPE_FLOAT && value.float_value >= 0.0f) {
+                g_space_manager.space_animation_duration = value.float_value;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
             }

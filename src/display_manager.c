@@ -509,7 +509,7 @@ enum space_op_error display_manager_focus_space(uint32_t did, uint64_t sid)
     mission_control_note_user_space_focus();
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
-    if (!disable_sa && scripting_addition_focus_space(sid)) {
+    if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration)) {
         return SPACE_OP_ERROR_SUCCESS;
     }
 

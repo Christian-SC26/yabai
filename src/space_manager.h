@@ -52,6 +52,7 @@ struct space_manager
     uint32_t auto_balance;
     struct space_label *labels;
     bool skip_window_focus_animation;
+    float space_animation_duration;
     enum space_gesture_natural_scrolling gesture_natural_scrolling;
 };
 

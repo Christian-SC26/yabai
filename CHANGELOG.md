@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **`space_animation_duration`**: slides from one space to the next when yabai focuses a space, like the swipe of macOS, for as many seconds as given (0.0, the default, turns it off). The spaces themselves move, so windows keep their shadows and Screen Recording access is not needed. Focus changes at the start of the slide, and focusing another space during it goes on from there. This needs the scripting addition, whose version changes to 2.1.47
 
 ## [7.13.0] - 2026-12-22
 ### Added

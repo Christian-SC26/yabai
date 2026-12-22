@@ -336,6 +336,10 @@ Space Settings
     Duration of the movement of windows in the scroll and accordion layouts, in seconds. 0.0 turns it off. +
     System Integrity Protection must be partially disabled. Default: 0.2.
 
+*space_animation_duration* ['<floating point number>']::
+    Duration of the slide from one space to the next when yabai focuses a space, in seconds. 0.0 turns it off. +
+    System Integrity Protection must be partially disabled. Default: 0.0.
+
 *scroll_reversed* ['on|off']::
     Place scroll layout columns in reverse order. +
     Default: 'off'.
