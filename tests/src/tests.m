@@ -402,11 +402,50 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 // NOTE: reads go to the real accessibility API unless a test hands the window a frame
 // (and, if it asks, a fullscreen button) of its own.
 //
+static AXUIElementRef g_mock_ax_window;
+static void *g_mock_ax_observed_context;
+static int g_mock_ax_removed;
+
+AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *wid)
+{
+    if (g_mock_ax_window) {
+        *wid = element == g_mock_ax_window ? 94091 : 94092;
+        return kAXErrorSuccess;
+    }
+    typedef AXError (*real_fn)(AXUIElementRef, uint32_t *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "_AXUIElementGetWindow");
+    return r(element, wid);
+}
+
+AXError AXUIElementIsAttributeSettable(AXUIElementRef element, CFStringRef attribute, Boolean *result)
+{
+    if (g_mock_ax_window) {
+        *result = element == g_mock_ax_window;
+        return kAXErrorSuccess;
+    }
+    typedef AXError (*real_fn)(AXUIElementRef, CFStringRef, Boolean *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "AXUIElementIsAttributeSettable");
+    return r(element, attribute, result);
+}
+
 static bool g_mock_ax_read;
 static CGRect g_mock_ax_frame;
 static bool g_mock_ax_fullscreen_button;
 AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
 {
+    if (g_mock_ax_window) {
+        if (CFEqual(attribute, kAXWindowsAttribute)) {
+            const void *refs[] = { element, g_mock_ax_window };
+            *value = CFArrayCreate(NULL, refs, 2, &kCFTypeArrayCallBacks);
+            return kAXErrorSuccess;
+        }
+        if (element != g_mock_ax_window) return kAXErrorAttributeUnsupported;
+        if (CFEqual(attribute, kAXRoleAttribute))    { *value = CFRetain(kAXWindowRole); return kAXErrorSuccess; }
+        if (CFEqual(attribute, kAXSubroleAttribute)) { *value = CFRetain(kAXStandardWindowSubrole); return kAXErrorSuccess; }
+        if (CFEqual(attribute, kAXTitleAttribute))   { *value = CFRetain(CFSTR("Recovered")); return kAXErrorSuccess; }
+    }
     if (g_mock_ax_read) {
         if (CFEqual(attribute, kAXPositionAttribute)) { *value = AXValueCreate(kAXValueTypeCGPoint, &g_mock_ax_frame.origin); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXSizeAttribute))     { *value = AXValueCreate(kAXValueTypeCGSize, &g_mock_ax_frame.size);    return kAXErrorSuccess; }
@@ -577,11 +616,13 @@ void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block
 static bool g_mock_ax_cannot_complete = false;
 AXError AXObserverAddNotification(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon)
 {
+    if (g_mock_ax_window && element == g_mock_ax_window) g_mock_ax_observed_context = refcon;
     return g_mock_ax_cannot_complete ? kAXErrorCannotComplete : kAXErrorSuccess;
 }
 
 AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef element, CFStringRef notification)
 {
+    if (g_mock_ax_window && element != g_mock_ax_window) ++g_mock_ax_removed;
     return kAXErrorSuccess;
 }
 
@@ -671,6 +712,8 @@ struct angry_sa_server
     int length;
 };
 
+static bool g_mock_sa_skip_shadow;
+
 static void *angry_sa_server_run(void *context)
 {
     struct angry_sa_server *server = context;
@@ -682,6 +725,10 @@ static void *angry_sa_server_run(void *context)
     char done = 1;
     send(client, &done, 1, 0);
     close(client);
+    if (g_mock_sa_skip_shadow && server->length > 2 && server->payload[2] == SA_OPCODE_WINDOW_SHADOW) {
+        g_mock_sa_skip_shadow = false;
+        return angry_sa_server_run(context);
+    }
     return NULL;
 }
 
@@ -1266,6 +1313,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(answersConfigQueryReceivedOnDaemonSocket)                       \
     ANGRY_ENTRY(abortsWhenClientSendMessageReceivesNoArguments)                 \
     ANGRY_ENTRY(printsVersionAndExitsInParseArguments)                          \
+    ANGRY_ENTRY(recoversPendingWindowFromApplicationList)                      \
+    ANGRY_ENTRY(allowsExplicitManageWithMissingSubrole)                        \
+    ANGRY_ENTRY(preservesFocusedOpacityDuringRecovery)                         \
+    ANGRY_ENTRY(recoversWindowAfterEventRefreshesRoles)                         \
     ANGRY_ENTRY(releasesCaptureFloatOnExplicitFloat)                            \
     ANGRY_ENTRY(transfersCaptureFloatToVisibleTab)                             \
     ANGRY_ENTRY(keepsIntentionalFloatWhenHandingOver)                          \
@@ -1538,6 +1589,10 @@ static void tests_reset_shared_state(void)
     g_mock_ax_trusted_calls = 0;
     g_mock_ax_last_prompt = false;
     g_mock_ax_last_target_all = false;
+    g_mock_sa_skip_shadow = false;
+    g_mock_ax_window = NULL;
+    g_mock_ax_observed_context = NULL;
+    g_mock_ax_removed = 0;
     g_mock_ax_read = false;
     g_mock_ax_frame = CGRectZero;
     g_mock_ax_fullscreen_button = false;

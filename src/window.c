@@ -4,10 +4,10 @@ extern int g_layer_below_window_level;
 extern int g_layer_above_window_level;
 extern int g_connection;
 
-bool window_observe(struct window *window)
+static bool window_observe_with_context(struct window *window, struct window *context)
 {
     for (int i = 0; i < array_count(ax_window_notification); ++i) {
-        AXError result = AXObserverAddNotification(window->application->observer_ref, window->ref, ax_window_notification[i], window);
+        AXError result = AXObserverAddNotification(window->application->observer_ref, window->ref, ax_window_notification[i], context);
         if (result == kAXErrorSuccess || result == kAXErrorNotificationAlreadyRegistered) {
             window->notification |= 1 << i;
         } else {
@@ -16,6 +16,11 @@ bool window_observe(struct window *window)
     }
 
     return (window->notification & AX_WINDOW_ALL) == AX_WINDOW_ALL;
+}
+
+bool window_observe(struct window *window)
+{
+    return window_observe_with_context(window, window);
 }
 
 void window_unobserve(struct window *window)
@@ -1251,6 +1256,47 @@ struct window *window_create(struct application *application, AXUIElementRef win
     }
 
     return window;
+}
+
+// The inactive-space workaround can resolve a different AX element with the same window id.
+static bool window_refresh_pending_reference(struct window *window)
+{
+    CFArrayRef list = application_window_list(window->application);
+    if (!list) return true;
+
+    bool success = true;
+    for (CFIndex i = 0; i < CFArrayGetCount(list); ++i) {
+        AXUIElementRef ref = CFArrayGetValueAtIndex(list, i);
+        if (ax_window_id(ref) != window->id) continue;
+
+        if (!CFEqual(ref, window->ref)) {
+            // Register the replacement first. Notifications must still target the tracked window.
+            struct window replacement = { .application = window->application, .ref = ref };
+            if (!window_observe_with_context(&replacement, window) || !window->id_ptr) {
+                window_unobserve(&replacement);
+                success = false;
+                break;
+            }
+
+            window_unobserve(window);
+            window->notification = replacement.notification;
+            CFRelease(window->ref);
+            window->ref = CFRetain(ref);
+            if (window->role) CFRelease(window->role);
+            if (window->subrole) CFRelease(window->subrole);
+            window->role = NULL;
+            window->subrole = NULL;
+            window_clear_flag(window, WINDOW_MOVABLE | WINDOW_RESIZABLE);
+        }
+
+        window->frame = window_ax_frame(window);
+        if (window->title) CFRelease(window->title);
+        window->title = window_title(window);
+        break;
+    }
+
+    CFRelease(list);
+    return success;
 }
 
 void window_destroy(struct window *window)

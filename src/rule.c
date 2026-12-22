@@ -133,11 +133,11 @@ void rule_reapply_all(void)
             char *window_role = window_role_ts(window);
             char *window_subrole = window_subrole_ts(window);
 
-            window_manager_apply_manage_rules_to_window(&g_space_manager, &g_window_manager, window, window_title, window_role, window_subrole, false);
+            window_manager_apply_manage_rules_to_window(&g_space_manager, &g_window_manager, window, window_title, window_role, window_subrole, false, buf_len(g_window_manager.rules));
 
             if (window_manager_is_window_eligible(window)) {
                 window->is_eligible = true;
-                window_manager_apply_rules_to_window(&g_space_manager, &g_window_manager, window, window_title, window_role, window_subrole, false);
+                window_manager_apply_rules_to_window(&g_space_manager, &g_window_manager, window, window_title, window_role, window_subrole, false, buf_len(g_window_manager.rules));
             }
         }
     })
@@ -193,6 +193,7 @@ void rule_apply(struct rule *rule)
 void rule_add(struct rule *rule)
 {
     if (rule->label) rule_remove_by_label(rule->label);
+    rule->generation = ++g_window_manager.rule_generation;
     buf_push(g_window_manager.rules, *rule);
 }
 
