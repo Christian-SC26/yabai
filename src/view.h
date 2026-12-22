@@ -319,6 +319,7 @@ struct view
     uint64_t scroll_order_hash;
     uint32_t scroll_in_view[SCROLL_MAX_COLUMNS_IN_VIEW]; // scroll: columns in view when windows were last ordered, highest first
     int scroll_in_view_count;
+    uint32_t scrolled_window_id; // scroll: the window that had focus when the row was scrolled away from it, 0 = follow focus
     float scroll_settle_duration;
     uint32_t linear_window_id;
     int linear_index;
@@ -418,6 +419,7 @@ uint32_t view_accordion_expand(struct view *view, int index, float velocity);
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
 void view_scroll_reset_columns(struct view *view);
 void view_scroll_toggle_zoom_peek(struct window_node *node);
+void view_scroll_follow_focus(struct view *view);
 int view_scroll_columns_in_view(struct view *view, uint32_t *window_list, int max_count);
 void view_scroll_toggle_zoom_fullscreen(struct view *view, struct window_node *node);
 bool view_scroll_resize_row(struct window_node *node, float delta, bool from_above);

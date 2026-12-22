@@ -115,9 +115,11 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     //
     // NOTE: the scroll and accordion layouts depend on which window has focus. This runs for every way a
     // window gains it: activating an application whose focused window stays the same sends no WINDOW_FOCUSED.
+    // It can also run again for a window that has focus already, after the row was scrolled away from it.
     //
 
     if (view_is_linear_layout(view)) {
+        if (focused_window != window) view_scroll_follow_focus(view);
         view_update(view);
         view_flush(view);
     }

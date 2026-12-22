@@ -469,6 +469,7 @@ enum window_op_error window_manager_resize_window_relative(struct window_manager
             }
             if (!result) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
 
+            view_scroll_follow_focus(view);
             view_update(view);
             view_flush(view);
             return WINDOW_OP_ERROR_SUCCESS;
@@ -495,6 +496,7 @@ enum window_op_error window_manager_resize_window_relative(struct window_manager
             window_node_forget_learned_min_size(x_fence, false, true);
         }
 
+        view_scroll_follow_focus(view);
         view_update(view);
         if (animate) {
             view_flush(view);
@@ -2879,6 +2881,7 @@ static enum window_op_error window_manager_warp_window_to_column(struct space_ma
 
     bool before = view_scroll_nodes_share_column(a_node, b_node) && a_node->area.y > b_node->area.y;
     view_scroll_join_column(view, a->id, b->id, before);
+    view_scroll_follow_focus(view);
     view_update(view);
     view_flush(view);
     return WINDOW_OP_ERROR_SUCCESS;
@@ -3102,9 +3105,11 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
     }
 
     if (view_is_linear_layout(a_view)) {
+        view_scroll_follow_focus(a_view);
         view_update(a_view);
         view_flush(a_view);
         if (b_view != a_view) {
+            view_scroll_follow_focus(b_view);
             view_update(b_view);
             view_flush(b_view);
         }
@@ -3512,6 +3517,7 @@ bool window_manager_toggle_window_column(struct window_manager *wm, struct windo
     if (!view || view->layout != VIEW_SCROLL) return false;
     if (!view_scroll_toggle_column(view, window->id)) return true;
 
+    view_scroll_follow_focus(view);
     view_update(view);
     view_flush(view);
     return true;
@@ -3531,6 +3537,7 @@ bool window_manager_toggle_window_zoom_peek(struct window_manager *wm, struct wi
     if (node == view->root) return true;
 
     view_scroll_toggle_zoom_peek(node);
+    view_scroll_follow_focus(view);
     view_update(view);
     view_flush(view);
     return true;
@@ -3551,6 +3558,7 @@ void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, str
     if (view_is_linear_layout(view)) {
         if (view->layout == VIEW_SCROLL) view_scroll_toggle_zoom_fullscreen(view, node);
         else node->zoom = node->zoom ? NULL : view->root;
+        view_scroll_follow_focus(view);
         view_update(view);
 
         // NOTE: the focused window of an accordion can be below the ones that follow it.

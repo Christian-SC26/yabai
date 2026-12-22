@@ -1799,6 +1799,21 @@ static void view_scroll_apply(struct view *view, struct scroll_band band, struct
     view_scroll_park(view, neighbors);
 }
 
+//
+// NOTE: the row stays where it was scrolled to until another window gains focus, or a command changes the focused one.
+// The layout is updated for other reasons as well, such as a window that got its size late, and that must not take the
+// row back to the window with focus.
+//
+static bool view_scroll_is_scrolled_away(struct view *view)
+{
+    return view->scrolled_window_id && view->scrolled_window_id == g_window_manager.focused_window_id;
+}
+
+void view_scroll_follow_focus(struct view *view)
+{
+    view->scrolled_window_id = 0;
+}
+
 static void view_layout_scroll(struct view *view)
 {
     if (window_node_is_leaf(view->root)) {
@@ -1814,7 +1829,7 @@ static void view_layout_scroll(struct view *view)
 
     // NOTE: focus can be on a window outside of the layout (a floating one, say); stay where we are then.
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
-    if (focused && !view_scroll_is_tracked(view)) {
+    if (focused && !view_scroll_is_tracked(view) && !view_scroll_is_scrolled_away(view)) {
         float start  = focused->area.x;
         float excess = focused->area.w - band.w;
 
@@ -1865,6 +1880,7 @@ void view_scroll_by(struct view *view, int columns)
         view->scroll_offset = next;
     }
 
+    view->scrolled_window_id = g_window_manager.focused_window_id;
     view_scroll_apply(view, band, neighbors);
 }
 
@@ -1887,6 +1903,7 @@ void view_scroll_track(struct view *view, float delta)
     struct view_neighbors neighbors = view_neighbors(view);
     struct scroll_band band = view_scroll_band(view);
     view->scroll_offset += delta;
+    view->scrolled_window_id = g_window_manager.focused_window_id;
     view_scroll_apply(view, band, neighbors);
 }
 
@@ -1973,6 +1990,7 @@ uint32_t view_scroll_settle(struct view *view, float velocity)
     if (distance * velocity > 0.0f) view->scroll_settle_duration = clampf_range(3.0f * distance / velocity, 0.15f, max_duration);
 
     view->scroll_offset = offset;
+    view->scrolled_window_id = g_window_manager.focused_window_id;
     view_scroll_apply(view, band, neighbors);
     return 0;
 }

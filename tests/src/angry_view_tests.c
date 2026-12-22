@@ -731,6 +731,25 @@ ANGRY_TEST(ordersScrollColumnThatComesIntoViewBelowOnesThatWereInView)
     ANGRY_ASSERT_ALL("expected the column that was in view above the one that comes into view", count == 2, window_list[0] == 8102, window_list[1] == 8101);
 }
 
+ANGRY_TEST(keepsScrollOffsetOnUpdateUntilFocusIsFollowedAgain)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    view_scroll_by(&test.cols.view, 1);
+    float scrolled = test.cols.view.scroll_offset;
+
+    window_node_update(&test.cols.view, &test.cols.root);
+    float updated = test.cols.view.scroll_offset;
+
+    view_scroll_follow_focus(&test.cols.view);
+    window_node_update(&test.cols.view, &test.cols.root);
+    float followed = test.cols.view.scroll_offset;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected an update to leave the row where it was scrolled to, and to bring the focused window back only when asked", scrolled > 0.0f, updated == scrolled, followed == 0.0f);
+}
+
 ANGRY_TEST(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)
 {
     struct angry_scroll_windows test;
