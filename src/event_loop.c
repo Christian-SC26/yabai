@@ -523,15 +523,18 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
         // NOTE: When Mission Control opens, macOS 27.2 activates an application on another space by itself, and
         // Mission Control then shows that space. Hovering a window also activates it. Activations that do not match
         // the window under the cursor (the window a gesture would select) are not the user's doing, so put the
-        // application that Mission Control was opened from back in front.
+        // application that Mission Control was opened from back in front. A click selects a window as well,
+        // but its activation arrives while Mission Control is closing, when the window may not be found under the
+        // cursor any more, so an activation after a click is never undone.
         //
 
         pid_t prev_pid = __atomic_load_n(&g_mission_control_prev_pid, __ATOMIC_RELAXED);
         uint32_t prev_wid = __atomic_load_n(&g_mission_control_prev_wid, __ATOMIC_RELAXED);
         uint64_t prev_sid = __atomic_load_n(&g_mission_control_prev_sid, __ATOMIC_RELAXED);
         int reverted = __atomic_load_n(&g_mission_control_reverted_activations, __ATOMIC_RELAXED);
+        bool mouse_clicked = __atomic_load_n(&g_mission_control_mouse_clicked, __ATOMIC_RELAXED);
 
-        if (prev_pid && process->pid != prev_pid && reverted < 3) {
+        if (!mouse_clicked && prev_pid && process->pid != prev_pid && reverted < 3) {
             CGEventRef cursor_event = CGEventCreate(NULL);
             CGPoint cursor = CGEventGetLocation(cursor_event);
             CFRelease(cursor_event);

@@ -1527,9 +1527,13 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(treatsSpaceFocusCommandAfterMissionControlExitAsUserChoice)     \
     ANGRY_ENTRY(ignoresSpaceFocusCommandFromBeforeMissionControlExit)           \
     ANGRY_ENTRY(ignoresSpaceFocusCommandWhenMissionControlNeverExited)          \
+    ANGRY_ENTRY(recordsMissionControlStateAgainWhenReopenedAfterClick)          \
+    ANGRY_ENTRY(keepsMissionControlClickUntilMissionControlOpensAgain)          \
     ANGRY_ENTRY(clearsUserSpaceFocusTimeWhenMissionControlRecordsNewSession)    \
     ANGRY_ENTRY(recordsUserSpaceFocusForUserCommandsButNotInternalFocus)        \
     ANGRY_ENTRY(keepsUserSpaceSwitchAndHandsFocusOnSpaceChangedRightAfterMissionControlExit) \
+    ANGRY_ENTRY(revertsActivationInMissionControlWithoutClick)                  \
+    ANGRY_ENTRY(keepsActivationInMissionControlAfterClick)                      \
     ANGRY_ENTRY(ignoresDuplicateMissionControlExitAfterUserSpaceSwitch)         \
     ANGRY_ENTRY(untilesOrderedOutWindowDuringSpaceValidation)                   \
     ANGRY_ENTRY(keepsOrderedInWindowOnSameSpaceDuringSpaceValidation)           \
