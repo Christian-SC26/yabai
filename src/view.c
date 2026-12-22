@@ -1335,17 +1335,25 @@ static void view_order_linear_windows(struct view *view)
 // NOTE: a column that stopped at an edge with another display next to it is below the ones in view. Raising it would
 // cover them before they move, so it stays there and they uncover it. Returns false if that does not apply.
 //
+// The focused window can be one that was uncovered itself, and is the lowest of the ones in view then. If there are
+// more columns out of view between those and this one, they slide off it as well, so it stays below the nearest.
+//
 bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id)
 {
+    uint32_t window_list[SCROLL_MAX_COLUMNS_IN_VIEW];
+    int count = view_scroll_columns_in_view(view, window_list, array_count(window_list));
+
     view->uncovered_window_id = 0;
     if (node->is_parked || node->zoom || node->placed.x == node->area.x) return false;
 
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
     if (!focused || focused == node || focused->is_zoomed) return false;
 
-    uint32_t window_list[SCROLL_MAX_COLUMNS_IN_VIEW];
-    int count = view_scroll_columns_in_view(view, window_list, array_count(window_list));
-    if (!count || !scripting_addition_order_window(window_id, -1, window_list[count - 1])) return false;
+    if (!count) return false;
+
+    struct window_node *next = node->order_below ? view_find_window_node(view, node->order_below) : NULL;
+    uint32_t below = next && next->placed.x != next->area.x ? node->order_below : window_list[count - 1];
+    if (!scripting_addition_order_window(window_id, -1, below)) return false;
 
     view->uncovered_window_id = window_id;
     return true;
