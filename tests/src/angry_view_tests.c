@@ -476,11 +476,44 @@ ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheLeft)
     for (int i = 0; i < 3; ++i) view_place_node(leaves[i], leaves[i]->area);
     view_scroll_park(&cols.view, (struct view_neighbors) { .left = true });
 
-    ANGRY_ASSERT_ALL("expected the column past the left edge to stop there, below the outermost one in view",
+    ANGRY_ASSERT_ALL("expected the column past the left edge to be placed behind the outermost one in view",
                      cols.first.placed.x == 0.0f,
                      !cols.first.is_parked,
                      cols.first.order_below == 8102,
                      cols.second.order_below == 0 && cols.third.order_below == 0);
+}
+
+ANGRY_TEST(alignsScrollColumnWithEdgeNextToDisplay)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    int saved_peek    = g_window_manager.scroll_peek_width;
+    float saved_width = g_window_manager.scroll_column_width;
+    g_window_manager.scroll_peek_width = 24;
+
+    float edge[2][2];
+    float widths[] = { 0.5f, 0.66f };
+    for (int i = 0; i < 2; ++i) {
+        g_window_manager.scroll_column_width = widths[i];
+
+        struct view_neighbors left = { .left = true };
+        cols.view.scroll_offset = 10000;
+        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, 3, left), 3, left);
+        edge[i][0] = min(cols.first.placed.x, min(cols.second.placed.x, cols.third.placed.x));
+
+        struct view_neighbors right = { .right = true };
+        cols.view.scroll_offset = 10000;
+        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, 3, right), 3, right);
+        edge[i][1] = cols.third.placed.x + cols.third.placed.w;
+    }
+
+    g_window_manager.scroll_peek_width = saved_peek;
+    g_window_manager.scroll_column_width = saved_width;
+
+    ANGRY_ASSERT_ALL("expected a column to line up with the edge that has a display next to it, for any column width",
+                     edge[0][0] == 0.0f && edge[1][0] == 0.0f,
+                     fabsf(edge[0][1] - 1000.0f) < 1.0f && fabsf(edge[1][1] - 1000.0f) < 1.0f);
 }
 
 ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheRight)
@@ -497,7 +530,7 @@ ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheRight)
     for (int i = 0; i < 3; ++i) view_place_node(leaves[i], leaves[i]->area);
     view_scroll_park(&cols.view, (struct view_neighbors) { .right = true });
 
-    ANGRY_ASSERT_ALL("expected the column past the right edge to stop there, below the outermost one in view",
+    ANGRY_ASSERT_ALL("expected the column past the right edge to be placed behind the outermost one in view",
                      cols.third.placed.x == 505.0f,
                      cols.third.order_below == 8102,
                      cols.third.is_order_forward,
