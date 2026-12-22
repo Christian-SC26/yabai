@@ -226,6 +226,7 @@ extern bool g_verbose;
 #define ARGUMENT_WINDOW_TOGGLE_SPLIT    "split"
 #define ARGUMENT_WINDOW_TOGGLE_PARENT   "zoom-parent"
 #define ARGUMENT_WINDOW_TOGGLE_FULLSC   "zoom-fullscreen"
+#define ARGUMENT_WINDOW_TOGGLE_PEEK     "zoom-peek"
 #define ARGUMENT_WINDOW_TOGGLE_WINDOWED "windowed-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_NATIVE   "native-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_REAL     "real-fullscreen"
@@ -2960,6 +2961,12 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                     window_manager_toggle_window_zoom_fullscreen(&g_window_manager, acting_window);
                 } else {
                     daemon_fail(rsp, "could not locate the window to act on!\n");
+                }
+            } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_PEEK)) {
+                if (!acting_window) {
+                    daemon_fail(rsp, "could not locate the window to act on!\n");
+                } else if (!window_manager_toggle_window_zoom_peek(&g_window_manager, acting_window)) {
+                    daemon_fail(rsp, "zoom-peek only applies to windows in the scroll layout.\n");
                 }
             } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_WINDOWED)) {
                 if (acting_window) {

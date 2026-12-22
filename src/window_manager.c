@@ -3462,6 +3462,25 @@ void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct 
     }
 }
 
+bool window_manager_toggle_window_zoom_peek(struct window_manager *wm, struct window *window)
+{
+    TIME_FUNCTION;
+
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!view || view->layout != VIEW_SCROLL) return false;
+
+    struct window_node *node = view_find_window_node(view, window->id);
+    assert(node);
+
+    // NOTE: the only window of a space fills it already.
+    if (node == view->root) return true;
+
+    view_scroll_toggle_zoom_peek(node);
+    view_update(view);
+    view_flush(view);
+    return true;
+}
+
 void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, struct window *window)
 {
     TIME_FUNCTION;

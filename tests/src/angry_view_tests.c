@@ -567,6 +567,35 @@ ANGRY_TEST(zoomedScrollColumnFillsLayoutAndMovesOthersAside)
                      fills, aside, keeps_width, scrolled_x == 0.0f, returns);
 }
 
+ANGRY_TEST(peekZoomLeavesRoomForNextScrollColumnsAndRestoresWidth)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    struct window second = { .id = 8102, .column_width = 0.3f };
+    table_add(&g_window_manager.window, &second.id, &second);
+    g_window_manager.scroll_peek_width = 20;
+    g_window_manager.focused_window_id = 8102;
+
+    view_scroll_toggle_zoom_peek(&cols.second);
+    window_node_update(&cols.view, &cols.root);
+    float x = cols.second.area.x, w = cols.second.area.w;
+
+    cols.second.zoom = &cols.root;
+    view_scroll_toggle_zoom_peek(&cols.second);
+    bool replaces_fullscreen = !cols.second.zoom && second.is_zoom_peek && second.column_width == 1.0f;
+
+    view_scroll_toggle_zoom_peek(&cols.second);
+    bool restores = !second.is_zoom_peek && second.column_width == 0.3f;
+
+    table_remove(&g_window_manager.window, &second.id);
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_peek_width = 0;
+
+    ANGRY_ASSERT_ALL("expected zoom-peek to leave the peek width and the gap at both sides and to go back to the width from before",
+                     x == 30.0f, w == 940.0f, replaces_fullscreen, restores);
+}
+
 ANGRY_TEST(keepsScrollOffsetWhenFocusLeavesLayout)
 {
     struct angry_three_columns cols;

@@ -1756,6 +1756,7 @@ bool view_scroll_resize_column(struct view *view, struct window_node *node, floa
             // NOTE: a window that still refuses to be narrower has its min width learned again.
             if (delta < 0) window->learned_min_size.width = 0;
             window->column_width = ratio;
+            window->is_zoom_peek = false;
         }
         band = view_scroll_band(view);
     }
@@ -1764,13 +1765,40 @@ bool view_scroll_resize_column(struct view *view, struct window_node *node, floa
     return true;
 }
 
+//
+// NOTE: a column with a width of 1.0 fills the band, which leaves scroll_peek_width at both sides for the next ones. It
+// takes the place of zoom-fullscreen, and goes back to the width from before either of them.
+//
+void view_scroll_toggle_zoom_peek(struct window_node *node)
+{
+    bool is_zoom_peek = node->zoom != NULL;
+    node->zoom = NULL;
+
+    for (int i = 0; i < node->window_count && !is_zoom_peek; ++i) {
+        struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+        if (window) is_zoom_peek = !window->is_zoom_peek;
+        if (window) break;
+    }
+
+    for (int i = 0; i < node->window_count; ++i) {
+        struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
+        if (!window || window->is_zoom_peek == is_zoom_peek) continue;
+
+        if (is_zoom_peek) window->column_width_before_zoom = window->column_width;
+        window->column_width = is_zoom_peek ? 1.0f : window->column_width_before_zoom;
+        window->is_zoom_peek = is_zoom_peek;
+    }
+}
+
 void view_scroll_reset_columns(struct view *view)
 {
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         node->zoom = NULL;
         for (int i = 0; i < node->window_count; ++i) {
             struct window *window = window_manager_find_window(&g_window_manager, node->window_list[i]);
-            if (window) window->column_width = 0;
+            if (!window) continue;
+            window->column_width = 0;
+            window->is_zoom_peek = false;
         }
     }
 }

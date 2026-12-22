@@ -135,6 +135,9 @@
 # alt - d : yabai -m window --toggle zoom-parent
 # alt - f : yabai -m window --toggle zoom-fullscreen
 
+# scroll layout: zoom, but keep part of the next columns in view
+# alt - g : yabai -m window --toggle zoom-peek
+
 # toggle real fullscreen (whole display, menu bar and notch included, no new space)
 # shift + alt - f : yabai -m window --toggle real-fullscreen
 

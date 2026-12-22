@@ -404,6 +404,7 @@ int view_accordion_step(struct view *view, int count, uint32_t *window_id);
 uint32_t view_accordion_expand(struct view *view, int index, float velocity);
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
 void view_scroll_reset_columns(struct view *view);
+void view_scroll_toggle_zoom_peek(struct window_node *node);
 bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id);
 
 static inline struct area window_node_window_area(struct window_node *node)
