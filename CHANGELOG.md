@@ -6,6 +6,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [7.13.0] - 2026-12-22
+### Added
+- **`zoom-fullscreen` in the `scroll` and `accordion` layouts**: `window --toggle zoom-fullscreen` did nothing there. The window now covers the whole layout while it is the last focused window of it, goes back to its own place when another one gains focus, and covers it again when focus returns ([#38](https://github.com/Christian-SC26/yabai/issues/38))
+
+### Fixed
+- **Real fullscreen in the `scroll` and `accordion` layouts**: a window that went into real fullscreen was put back into its column. It is now left alone until it leaves, as in the `bsp` layout ([#38](https://github.com/Christian-SC26/yabai/issues/38))
+
 ## [7.12.0] - 2026-12-22
 ### Added
 - **`scroll` and `accordion` layouts**: `scroll` puts windows in a horizontal row of columns that moves to keep the focused one in view, with part of the next column visible at the sides (`scroll_column_width`, `scroll_peek_width`, `scroll_reversed`, `space --scroll`). `accordion` expands the focused window and leaves the title bars of the others visible above and below it (`accordion_ribbon_width`). Windows slide to their place (`layout_animation_duration`), which moves the windows themselves through the scripting addition (2.1.43, run `--load-sa` again) and needs no Screen Recording access. Windows stay on their own display: a column that does not fit next to another display is hidden behind the outermost one ([#32](https://github.com/Christian-SC26/yabai/pull/32), thanks @wiggly-sheets)
@@ -1141,7 +1148,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.12.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.13.0...HEAD
+[7.13.0]: https://github.com/Christian-SC26/yabai/compare/v7.12.0...v7.13.0
 [7.12.0]: https://github.com/Christian-SC26/yabai/compare/v7.11.1...v7.12.0
 [7.11.1]: https://github.com/Christian-SC26/yabai/compare/v7.11.0...v7.11.1
 [7.11.0]: https://github.com/Christian-SC26/yabai/compare/v7.10.0...v7.11.0
