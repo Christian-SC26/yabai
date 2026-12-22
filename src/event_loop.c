@@ -2434,7 +2434,46 @@ static struct view *mouse_scroll_view_at_point(CGPoint point)
     if (!sid || !space_is_user(sid)) return NULL;
 
     struct view *view = space_manager_find_view(&g_space_manager, sid);
-    return view->layout == VIEW_SCROLL ? view : NULL;
+    return view_is_linear_layout(view) ? view : NULL;
+}
+
+static int mouse_scroll_direction(struct view *view)
+{
+    bool is_vertical = __atomic_load_n(&g_mouse_state.scroll_is_vertical, __ATOMIC_ACQUIRE);
+    return view->layout == VIEW_SCROLL && is_vertical && g_window_manager.scroll_reversed ? -1 : 1;
+}
+
+//
+// NOTE: by one column, or in an accordion to the next window, which gains focus if the expanded one has it.
+//
+static void mouse_scroll_step(struct view *view, int count, bool can_slide)
+{
+    if (view->layout == VIEW_SCROLL) {
+        view_scroll_by(view, count);
+        view_flush(view);
+        return;
+    }
+
+    uint32_t window_id;
+    int index = view_accordion_step(view, count, &window_id);
+    struct window *window = window_manager_find_window(&g_window_manager, window_id);
+    if (!window || window_id == view->linear_window_id) return;
+
+    if (can_slide) {
+        // NOTE: puts the windows in the order they slide over each other in, where they are.
+        view_scroll_catch(view);
+        view_scroll_track(view, 0);
+        view_flush(view);
+
+        window_id = view_accordion_expand(view, index, 0);
+        view_flush(view);
+        if (window_id) window_manager_focus_window_without_raise(&window->application->psn, window_id);
+    } else if (view_find_window_node(view, g_window_manager.focused_window_id)) {
+        window_manager_focus_window_with_raise(&window->application->psn, window_id, window->ref);
+    } else {
+        view_accordion_expand(view, index, 0);
+        view_flush(view);
+    }
 }
 
 static EVENT_HANDLER(MOUSE_SCROLLED)
@@ -2444,8 +2483,8 @@ static EVENT_HANDLER(MOUSE_SCROLLED)
 
     struct view *view = mouse_scroll_view_at_point(point);
     if (view) {
-        view_scroll_by(view, param1);
-        view_flush(view);
+        bool can_slide = view_scroll_can_track(view) && scripting_addition_move_window_list(NULL, 0);
+        mouse_scroll_step(view, param1 * mouse_scroll_direction(view), can_slide);
     }
 
     CFRelease(context);
@@ -2471,7 +2510,7 @@ static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
         if (!view) return;
 
         g_mouse_state.scroll_distance = 0.0f;
-        is_stepped = !scripting_addition_move_window_list(NULL, 0);
+        is_stepped = !view_scroll_can_track(view) || !scripting_addition_move_window_list(NULL, 0);
         is_moved   = !is_stepped && view_scroll_catch(view);
         if (is_moved) view_flush(view);
         return;
@@ -2484,19 +2523,25 @@ static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
     }
 
     struct view *view = sid ? space_manager_find_view(&g_space_manager, sid) : NULL;
-    if (!view || view->layout != VIEW_SCROLL) return;
+    if (!view || !view_is_linear_layout(view)) return;
+    delta *= mouse_scroll_direction(view);
 
     if (param1 == MOUSE_SCROLL_ENDED) {
-        float velocity = (float)(intptr_t) context;
+        float velocity = (float)(intptr_t) context * mouse_scroll_direction(view);
         debug("%s: ended with %.0f points per second\n", __FUNCTION__, velocity);
 
         sid = 0;
         if (!is_moved) return;
-        view_scroll_settle(view, velocity);
+        uint32_t window_id = view_scroll_settle(view, velocity);
+        view_flush(view);
+
+        struct window *window = window_id ? window_manager_find_window(&g_window_manager, window_id) : NULL;
+        if (window) window_manager_focus_window_without_raise(&window->application->psn, window_id);
+        return;
     } else if (is_stepped) {
         int columns = mouse_scroll_columns(&g_mouse_state, delta, true);
-        if (!columns) return;
-        view_scroll_by(view, columns);
+        if (columns) mouse_scroll_step(view, columns, false);
+        return;
     } else {
         if (!delta) return;
         is_moved = true;

@@ -36,11 +36,16 @@ ANGRY_TEST(scrollsByColumnOnceTrackpadMovedFarEnough) {
                      mouse_scroll_columns(&ms, -100, true) == 0);
 }
 
-ANGRY_TEST(scrollsDownToNextColumnAlsoWhenReversed) {
-    ANGRY_ASSERT_ALL("mouse_scroll_delta must only flip vertical movement for reversed columns",
-                     mouse_scroll_delta(0, -5, true, false) == 5.0f,
-                     mouse_scroll_delta(0, -5, true, true) == -5.0f,
-                     mouse_scroll_delta(-5, 0, false, true) == 5.0f);
+ANGRY_TEST(scrollsAlongAxisFingersMoveOn) {
+    struct mouse_state ms = {0};
+    float down = mouse_scroll_delta(&ms, 1, -5, true);
+    bool down_is_vertical = ms.scroll_is_vertical;
+    float right = mouse_scroll_delta(&ms, -4, 1, false);
+    ANGRY_ASSERT_ALL("mouse_scroll_delta must go down or to the right for positive values and remember the axis",
+                     down == 5.0f,
+                     down_is_vertical,
+                     right == 4.0f,
+                     !ms.scroll_is_vertical);
 }
 
 ANGRY_TEST(measuresScrollVelocityOfEventsThatArriveTogether) {

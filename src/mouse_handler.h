@@ -89,6 +89,7 @@ struct mouse_state
     bool scroll_consumed;
     float scroll_distance;
     bool scroll_tracked;
+    bool scroll_is_vertical;
     float scroll_total_dx, scroll_total_dy;
     float scroll_velocity;
     uint64_t scroll_time;

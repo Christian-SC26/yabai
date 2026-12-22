@@ -899,15 +899,30 @@ bool window_manager_slide_windows(struct window_slide *window_list, int window_c
 
     for (int i = 0; i < window_count; ++i) {
         int index = window_manager_find_window_slide(window_list[i].wid);
+        bool goes_on = false;
         if (index != -1) {
-            window_list[i].from_x = g_window_slides[index].x;
-            window_list[i].from_y = g_window_slides[index].y;
+            struct window_slide *slide = &g_window_slides[index];
+
+            // NOTE: the layout is updated again when the window gains focus, which must not start the slide over.
+            goes_on = animate && !window_list[i].is_jump && slide->start &&
+                      slide->to_x  == window_list[i].to_x  && slide->to_y  == window_list[i].to_y &&
+                      slide->end_x == window_list[i].end_x && slide->end_y == window_list[i].end_y;
+
+            window_list[i].from_x = goes_on ? slide->from_x : slide->x;
+            window_list[i].from_y = goes_on ? slide->from_y : slide->y;
+            if (goes_on) {
+                window_list[i].start    = slide->start;
+                window_list[i].duration = slide->duration;
+                window_list[i].x        = slide->x;
+                window_list[i].y        = slide->y;
+            }
         }
 
         // NOTE: a window that jumps must not be moved again by a slide it was in the middle of.
         bool slides = animate && !window_list[i].is_jump;
         if (!slides && index != -1) g_window_slides[index] = g_window_slides[--g_window_slide_count];
 
+        if (goes_on) continue;
         window_list[i].x = window_manager_bound_window_slide(&window_list[i], slides ? window_list[i].from_x : window_list[i].end_x);
         window_list[i].y = slides ? window_list[i].from_y : window_list[i].end_y;
     }

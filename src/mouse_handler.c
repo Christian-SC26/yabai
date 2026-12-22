@@ -1,5 +1,4 @@
 extern struct event_loop g_event_loop;
-extern struct window_manager g_window_manager;
 extern volatile bool __pending_gesture;
 extern volatile uint64_t __last_gesture_time;
 
@@ -33,13 +32,13 @@ static bool mouse_scroll_is_consumed(struct mouse_state *mouse_state, uint8_t mo
 }
 
 //
-// NOTE: how far to scroll the row, to the right if positive. Scrolling down goes to the next column, which is the one to
-// the left if the columns are reversed.
+// NOTE: how far to scroll, down or to the right if positive. The event loop turns this around for vertical scrolling if
+// the columns are reversed: down goes to the next column, which is the one to the left then.
 //
-static float mouse_scroll_delta(double dx, double dy, bool is_vertical, bool is_reversed)
+static float mouse_scroll_delta(struct mouse_state *mouse_state, double dx, double dy, bool is_vertical)
 {
-    if (!is_vertical) return -dx;
-    return is_reversed ? dy : -dy;
+    __atomic_store_n(&mouse_state->scroll_is_vertical, is_vertical, __ATOMIC_RELEASE);
+    return is_vertical ? -dy : -dx;
 }
 
 int mouse_scroll_columns(struct mouse_state *mouse_state, float delta, bool is_continuous)
@@ -92,7 +91,7 @@ static void mouse_scroll_track_begin(struct mouse_state *mouse_state, CGEventRef
     event_loop_post(&g_event_loop, MOUSE_SCROLL_TRACKED, (void *) CFRetain(event), MOUSE_SCROLL_BEGAN);
 }
 
-static void mouse_scroll_track(struct mouse_state *mouse_state, double dx, double dy, bool is_reversed)
+static void mouse_scroll_track(struct mouse_state *mouse_state, double dx, double dy)
 {
     if (!mouse_state->scroll_tracked) return;
 
@@ -100,7 +99,7 @@ static void mouse_scroll_track(struct mouse_state *mouse_state, double dx, doubl
     mouse_state->scroll_total_dy += fabs(dy);
     bool is_vertical = mouse_state->scroll_total_dy >= mouse_state->scroll_total_dx;
 
-    float delta = mouse_scroll_delta(dx, dy, is_vertical, is_reversed);
+    float delta = mouse_scroll_delta(mouse_state, dx, dy, is_vertical);
     mouse_state->scroll_velocity = mouse_scroll_velocity(mouse_state->scroll_velocity, delta, mouse_scroll_elapsed(mouse_state));
     if (!delta) return;
 
@@ -222,15 +221,14 @@ static MOUSE_HANDLER(mouse_handler)
         double dx = CGEventGetDoubleValueField(event, is_continuous ? kCGScrollWheelEventPointDeltaAxis2 : kCGScrollWheelEventFixedPtDeltaAxis2);
         double dy = CGEventGetDoubleValueField(event, is_continuous ? kCGScrollWheelEventPointDeltaAxis1 : kCGScrollWheelEventFixedPtDeltaAxis1);
 
-        bool is_reversed = g_window_manager.scroll_reversed;
         if (phase) {
             if (phase == kCGScrollPhaseBegan || phase == kCGScrollPhaseMayBegin) mouse_scroll_track_begin(mouse_state, event);
-            mouse_scroll_track(mouse_state, dx, dy, is_reversed);
+            mouse_scroll_track(mouse_state, dx, dy);
             if (phase == kCGScrollPhaseEnded || phase == kCGScrollPhaseCancelled) mouse_scroll_track_end(mouse_state);
             return NULL;
         }
 
-        float delta = mouse_scroll_delta(dx, dy, fabs(dy) >= fabs(dx), is_reversed);
+        float delta = mouse_scroll_delta(mouse_state, dx, dy, fabs(dy) >= fabs(dx));
         int columns = mouse_scroll_columns(mouse_state, delta, is_continuous);
         if (columns) event_loop_post(&g_event_loop, MOUSE_SCROLLED, (void *) CFRetain(event), columns);
         return NULL;

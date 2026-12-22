@@ -448,7 +448,7 @@ Keyboard modifier used for moving and resizing windows.
 .sp
 \fBmouse_scroll_modifier\fP [\fInone|cmd|alt|shift|ctrl|fn\fP]
 .RS 4
-Keyboard modifier that is held to scroll the columns of the scroll layout with the mouse wheel or the trackpad, without changing focus.
+Keyboard modifier that is held to scroll the columns of the scroll layout with the mouse wheel or the trackpad, without changing focus. In the accordion layout it moves on to the next window, which gains focus.
 .br
 On a trackpad the columns move along with the fingers and come to rest at the nearest one, which needs System Integrity Protection to be partially disabled. Otherwise, and with a mouse wheel, they move by one column at a time.
 .br
@@ -459,7 +459,7 @@ Default: \fInone\fP.
 .sp
 \fBmouse_scroll_snap\fP [\fIon|off\fP]
 .RS 4
-Whether columns that were scrolled with \fImouse_scroll_modifier\fP on a trackpad come to rest at the start of a column (\fIon\fP) or wherever they stop (\fIoff\fP). They go back to a full column when focus changes.
+Whether columns that were scrolled with \fImouse_scroll_modifier\fP on a trackpad come to rest at the start of a column (\fIon\fP) or wherever they stop (\fIoff\fP). The accordion layout always comes to rest at a window. Columns go back to a full column when focus changes.
 .br
 Default: \fIon\fP.
 .RE

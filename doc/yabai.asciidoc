@@ -290,13 +290,13 @@ Global Settings
     Keyboard modifier used for moving and resizing windows.
 
 *mouse_scroll_modifier* ['none|cmd|alt|shift|ctrl|fn']::
-    Keyboard modifier that is held to scroll the columns of the scroll layout with the mouse wheel or the trackpad, without changing focus. +
+    Keyboard modifier that is held to scroll the columns of the scroll layout with the mouse wheel or the trackpad, without changing focus. In the accordion layout it moves on to the next window, which gains focus. +
     On a trackpad the columns move along with the fingers and come to rest at the nearest one, which needs System Integrity Protection to be partially disabled. Otherwise, and with a mouse wheel, they move by one column at a time. +
     Scrolls the space below the cursor. Applications do not receive scrolling while the modifier is held, also on spaces with another layout. +
     Default: 'none'.
 
 *mouse_scroll_snap* ['on|off']::
-    Whether columns that were scrolled with 'mouse_scroll_modifier' on a trackpad come to rest at the start of a column ('on') or wherever they stop ('off'). They go back to a full column when focus changes. +
+    Whether columns that were scrolled with 'mouse_scroll_modifier' on a trackpad come to rest at the start of a column ('on') or wherever they stop ('off'). The accordion layout always comes to rest at a window. Columns go back to a full column when focus changes. +
     Default: 'on'.
 
 *mouse_action1* ['move|resize']::

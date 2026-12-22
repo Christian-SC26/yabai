@@ -1484,6 +1484,14 @@ static int view_linear_index(struct view *view)
 {
     int index;
     uint32_t window_id = g_window_manager.focused_window_id;
+
+    // NOTE: a window that was scrolled to is expanded before it has focus (view_accordion_expand).
+    if (view->pending_window_id) {
+        float dt = ((float)(read_os_timer() - view->pending_time)) * (1000.0f / (float) read_os_freq());
+        if (window_id == view->pending_from_id && dt < 1000.0f) window_id = view->pending_window_id;
+        else view->pending_window_id = 0;
+    }
+
     int count = view_linear_leaf_state(view, window_id, &index);
 
     if (index < 0) {
@@ -1593,11 +1601,16 @@ void view_scroll_by(struct view *view, int columns)
     view_scroll_apply(view, band, neighbors);
 }
 
+static void view_accordion_track(struct view *view, float delta);
+static bool view_accordion_catch(struct view *view);
+static int view_accordion_rest_index(struct view *view, float velocity);
+
 //
 // NOTE: moves the row along with the fingers, by any distance.
 //
 void view_scroll_track(struct view *view, float delta)
 {
+    if (view->layout == VIEW_ACCORDION) view_accordion_track(view, delta);
     if (view->layout != VIEW_SCROLL) return;
     if (window_node_is_leaf(view->root)) return;
     if (!view_linear_leaf_state(view, 0, NULL)) return;
@@ -1616,6 +1629,7 @@ void view_scroll_track(struct view *view, float delta)
 //
 bool view_scroll_catch(struct view *view)
 {
+    if (view->layout == VIEW_ACCORDION) return view_accordion_catch(view);
     if (view->layout != VIEW_SCROLL || window_node_is_leaf(view->root)) return false;
 
     float distance = 0.0f;
@@ -1673,12 +1687,15 @@ static float view_scroll_rest_offset(struct view *view, struct scroll_band band,
     return result;
 }
 
-void view_scroll_settle(struct view *view, float velocity)
+// NOTE: returns the window that should gain focus, or 0 (view_accordion_expand).
+uint32_t view_scroll_settle(struct view *view, float velocity)
 {
+    if (view->layout == VIEW_ACCORDION) return view_accordion_expand(view, view_accordion_rest_index(view, velocity), velocity);
+
     view->scroll_tracked_time = 0;
-    if (view->layout != VIEW_SCROLL) return;
-    if (window_node_is_leaf(view->root)) return;
-    if (!view_linear_leaf_state(view, 0, NULL)) return;
+    if (view->layout != VIEW_SCROLL) return 0;
+    if (window_node_is_leaf(view->root)) return 0;
+    if (!view_linear_leaf_state(view, 0, NULL)) return 0;
 
     struct view_neighbors neighbors = view_neighbors(view);
     struct scroll_band band = view_scroll_band(view);
@@ -1691,6 +1708,7 @@ void view_scroll_settle(struct view *view, float velocity)
 
     view->scroll_offset = offset;
     view_scroll_apply(view, band, neighbors);
+    return 0;
 }
 
 //
@@ -1732,24 +1750,178 @@ void view_scroll_reset_columns(struct view *view)
     }
 }
 
+//
+// NOTE: every window but the first one has two places, up in the hand and down past the expanded one, which are the same
+// distance (travel) apart. The scroll offset moves them up one after the other: at a multiple of the travel, the window
+// with that index is the expanded one.
+//
+struct accordion_shape
+{
+    int count;
+    int ribbon;
+    int gap;
+    float expanded;
+    float travel;
+};
+
+static struct accordion_shape view_accordion_shape(struct view *view)
+{
+    struct accordion_shape shape = { .count = view_linear_leaf_state(view, 0, NULL) };
+    shape.gap    = shape.count > 1 ? window_node_get_gap(view) : 0;
+    shape.ribbon = max(g_window_manager.accordion_ribbon_width, 0);
+
+    if (shape.count > 1) {
+        int max_ribbon = max((int)((view->root->area.h - shape.gap) / shape.count), 0);
+        shape.ribbon = min(shape.ribbon, max_ribbon);
+    }
+
+    shape.expanded = view->root->area.h - (shape.count - 1) * shape.ribbon - shape.gap;
+    shape.travel   = shape.expanded + shape.gap - shape.ribbon;
+    return shape;
+}
+
+static float accordion_window_y(struct view *view, struct accordion_shape shape, int index, float offset)
+{
+    float down = clampf_range(index - offset / shape.travel, 0.0f, 1.0f);
+    return view->root->area.y + index * shape.ribbon + (index ? roundf(down * shape.travel) : 0.0f);
+}
+
+static struct window_node *view_linear_node_at(struct view *view, int index)
+{
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (window_node_is_occupied(node) && index-- == 0) return node;
+    }
+
+    return NULL;
+}
+
+//
+// NOTE: windows go past the bottom edge here. That is not possible with a display below, and on a display other than the
+// main one macOS takes a window away that is moved while its center is past the edge. A zoomed window covers the others.
+//
+bool view_scroll_can_track(struct view *view)
+{
+    if (view->layout == VIEW_SCROLL) return true;
+    if (view->layout != VIEW_ACCORDION || window_node_is_leaf(view->root)) return false;
+
+    uint32_t did = view->sid ? space_display_id(view->sid) : 0;
+    if ((did && did != CGMainDisplayID()) || view_neighbors(view).below) return false;
+
+    struct accordion_shape shape = view_accordion_shape(view);
+    if (shape.count < 2 || shape.travel < 1.0f) return false;
+
+    struct window_node *node = view_linear_node_at(view, view_linear_index(view));
+    return node && !node->zoom;
+}
+
+static void view_layout_accordion(struct view *view);
+static void view_accordion_track(struct view *view, float delta)
+{
+    struct accordion_shape shape = view_accordion_shape(view);
+    if (shape.count < 2 || shape.travel < 1.0f) return;
+
+    view->scroll_tracked_time = read_os_timer();
+    view->scroll_offset = clampf_range(view->scroll_offset + delta, 0.0f, (shape.count - 1) * shape.travel);
+    view_layout_accordion(view);
+}
+
+//
+// NOTE: starts from the expanded window, or from where the windows are seen if they are still moving.
+//
+static bool view_accordion_catch(struct view *view)
+{
+    struct accordion_shape shape = view_accordion_shape(view);
+    if (shape.count < 2 || shape.travel < 1.0f) return false;
+
+    int index = 0;
+    float down = 0.0f;
+    bool is_sliding = false;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+
+        CGRect frame;
+        if (index && SLSGetWindowBounds(g_connection, node->window_order[0], &frame) == kCGErrorSuccess) {
+            down += clampf_range((frame.origin.y - accordion_window_y(view, shape, index, INFINITY)) / shape.travel, 0.0f, 1.0f);
+        }
+        is_sliding |= window_manager_is_window_sliding(node->window_order[0]);
+        ++index;
+    }
+
+    view->scroll_offset = (is_sliding ? shape.count - 1 - down : view_linear_index(view)) * shape.travel;
+    if (is_sliding) view_accordion_track(view, 0.0f);
+    return is_sliding;
+}
+
+//
+// NOTE: the expanded window is the one that has focus, so focus goes along if it is on a window of this layout. The
+// windows are in order already and move first: giving focus to a window takes a moment, and raising it would cover the
+// window that slides off it. Returns the window that should gain focus, or 0.
+//
+uint32_t view_accordion_expand(struct view *view, int index, float velocity)
+{
+    struct accordion_shape shape = view_accordion_shape(view);
+    struct window_node *node = view_linear_node_at(view, index);
+    view->scroll_tracked_time = 0;
+    if (!node) return 0;
+
+    float distance = index * shape.travel - view->scroll_offset;
+    if (distance * velocity > 0.0f) view->scroll_settle_duration = clampf_range(3.0f * distance / velocity, 0.15f, 0.5f);
+
+    uint32_t result = 0;
+    uint32_t focused_id = g_window_manager.focused_window_id;
+    struct window_node *focused = view_find_window_node(view, focused_id);
+
+    view->pending_window_id = 0;
+    if (!focused) {
+        view->linear_window_id = node->window_order[0];
+    } else if (focused != node) {
+        result = node->window_order[0];
+        view->pending_window_id = result;
+        view->pending_from_id   = focused_id;
+        view->pending_time      = read_os_timer();
+    }
+
+    view_layout_accordion(view);
+    return result;
+}
+
+static int view_accordion_rest_index(struct view *view, float velocity)
+{
+    struct accordion_shape shape = view_accordion_shape(view);
+    if (shape.count < 2 || shape.travel < 1.0f) return 0;
+
+    float position = view->scroll_offset / shape.travel;
+    float goal     = roundf(position + velocity * SCROLL_ROLL_SECONDS / shape.travel);
+
+    if (velocity >=  SCROLL_FLICK_VELOCITY) goal = max(goal, floorf(position) + 1.0f);
+    if (velocity <= -SCROLL_FLICK_VELOCITY) goal = min(goal, ceilf(position) - 1.0f);
+    return (int) clampf_range(goal, 0.0f, shape.count - 1);
+}
+
+//
+// NOTE: returns the index of the window that is the given number of windows away, and the window.
+//
+int view_accordion_step(struct view *view, int count, uint32_t *window_id)
+{
+    int last  = view_linear_leaf_state(view, 0, NULL) - 1;
+    int index = max(min(view_linear_index(view) + count, last), 0);
+    struct window_node *node = view_linear_node_at(view, index);
+    *window_id = node ? node->window_order[0] : 0;
+    return index;
+}
+
 static void view_layout_accordion(struct view *view)
 {
     if (window_node_is_leaf(view->root) && !window_node_is_occupied(view->root)) return;
 
-    int ribbon = g_window_manager.accordion_ribbon_width;
-    if (ribbon < 0) ribbon = 0;
-
-    int count = view_linear_leaf_state(view, 0, NULL);
+    struct accordion_shape shape = view_accordion_shape(view);
+    int count  = shape.count;
+    int ribbon = shape.ribbon;
+    int gap    = shape.gap;
     if (!count) return;
     int focused = view_linear_index(view);
-    int gap = count > 1 ? window_node_get_gap(view) : 0;
     bool below = view_neighbors(view).below;
-
-    if (count > 1) {
-        int max_ribbon = (int)((view->root->area.h - gap) / count);
-        if (max_ribbon < 0) max_ribbon = 0;
-        if (ribbon > max_ribbon) ribbon = max_ribbon;
-    }
+    bool is_tracked = view_scroll_is_tracked(view) && count > 1 && shape.travel >= 1.0f && !below;
 
     //
     // NOTE: every window has the height of the expanded one and lies on top of the previous, like a hand of
@@ -1757,7 +1929,7 @@ static void view_layout_accordion(struct view *view)
     // one is where macOS raised it to, and a gap separates it from the windows that follow.
     //
 
-    float expanded = view->root->area.h - (count - 1) * ribbon - gap;
+    float expanded = shape.expanded;
     float y = view->root->area.y;
     struct window_node *prev = NULL;
     int i = 0;
@@ -1774,7 +1946,11 @@ static void view_layout_accordion(struct view *view)
         y += i == focused ? h + gap : h;
 
         view_place_node(node, (struct area) { node->area.x, node->area.y, node->area.w, max(expanded, h) });
-        if (below && i > focused) {
+        if (is_tracked) {
+            // NOTE: a window that moves up goes over the one before it, also over the expanded one.
+            node->placed.y = accordion_window_y(view, shape, i, view->scroll_offset);
+            if (prev) prev->order_below = node->window_order[0];
+        } else if (below && i > focused) {
             // NOTE: no room past the bottom edge, so it stays behind the expanded window with its lower end visible.
             node->placed.y         = node->area.y + node->area.h - node->placed.h;
             node->order_below      = prev->window_order[0];
@@ -1788,7 +1964,7 @@ static void view_layout_accordion(struct view *view)
         ++i;
     }
 
-    view_zoom_linear_window(view, focused);
+    if (!is_tracked) view_zoom_linear_window(view, focused);
 }
 
 static void window_node_update_tree(struct view *view, struct window_node *node)

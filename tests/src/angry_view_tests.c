@@ -349,6 +349,65 @@ ANGRY_TEST(settlesScrollColumnsAtNearestColumnOrNextOneAfterFlick)
                      flick_offset == 0.0f);
 }
 
+ANGRY_TEST(movesNextAccordionWindowUpAlongWithFingers)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_ACCORDION);
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8101;
+
+    window_node_update(&cols.view, &cols.root);
+    float second_down = cols.second.placed.y, third_down = cols.third.placed.y;
+
+    view_scroll_catch(&cols.view);
+    view_scroll_track(&cols.view, 100);
+    float second_y = cols.second.placed.y, third_y = cols.third.placed.y;
+    uint32_t first_below = cols.first.order_below;
+
+    uint32_t back_id = view_scroll_settle(&cols.view, 0);
+    float second_back = cols.second.placed.y;
+
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("only the next window must move up over the expanded one, and go back if it did not get far",
+                     second_y == second_down - 100.0f,
+                     third_y == third_down,
+                     first_below == 8102,
+                     back_id == 0,
+                     second_back == second_down);
+}
+
+ANGRY_TEST(expandsAccordionWindowScrolledToBeforeItHasFocus)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_ACCORDION);
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8101;
+
+    window_node_update(&cols.view, &cols.root);
+    view_scroll_catch(&cols.view);
+    view_scroll_track(&cols.view, 40);
+    uint32_t next_id = view_scroll_settle(&cols.view, 400);
+    float third_down = cols.third.placed.y;
+    float second_up  = cols.second.placed.y;
+
+    window_node_update(&cols.view, &cols.root);
+    float second_kept = cols.second.placed.y;
+
+    g_window_manager.focused_window_id = 8102;
+    window_node_update(&cols.view, &cols.root);
+    float second_focused = cols.second.placed.y, third_focused = cols.third.placed.y;
+
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("a flick must expand the next window, and focus arriving later must change nothing",
+                     next_id == 8102,
+                     second_up < third_down,
+                     second_kept == second_up,
+                     second_focused == second_up,
+                     third_focused == third_down);
+}
+
 ANGRY_TEST(leavesScrollColumnsWhereTheyRollToWithoutSnap)
 {
     struct angry_three_columns cols;
