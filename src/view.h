@@ -190,12 +190,14 @@ struct window_node
 
     //
     // NOTE: scroll and accordion. The area is where the layout shows the node; a window is given the frame
-    // in placed, which can reach further (accordion) or be behind another window (is_parked, scroll).
+    // in placed, which can reach further (accordion) or be behind another window (is_parked, scroll). A window
+    // that has a zoom only covers the layout (is_zoomed) while it is the last one in it that had focus.
     //
 
     struct area placed;
     bool is_placed;
     bool is_parked;
+    bool is_zoomed;
     uint32_t order_below;
     bool is_order_forward;
     struct window_node *parent;
@@ -267,8 +269,8 @@ struct view
     int window_gap;
     uint32_t auto_balance;
     float scroll_offset;
-    uint32_t accordion_window_id;
-    int accordion_index;
+    uint32_t linear_window_id;
+    int linear_index;
     enum split_algorithm split_algorithm;
     uint64_t flags;
 };
@@ -354,6 +356,11 @@ void view_scroll_by(struct view *view, int columns);
 static inline struct area window_node_window_area(struct window_node *node)
 {
     return node->is_placed ? node->placed : node->area;
+}
+
+static inline struct window_node *window_node_shown_zoom(struct window_node *node)
+{
+    return node->is_placed && !node->is_zoomed ? NULL : node->zoom;
 }
 
 struct view *view_create(uint64_t sid);

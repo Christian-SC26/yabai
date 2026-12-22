@@ -615,6 +615,6 @@ ANGRY_TEST(relayoutsAccordionWhenWindowReceivesFocus)
     g_window_manager.focused_window_psn = saved_psn;
     table_remove(&g_window_manager.managed_window, &second.id);
     ANGRY_ASSERT_ALL("expected the window that gained focus to be the expanded one of the accordion",
-                     view.accordion_window_id == second.id,
+                     view.linear_window_id == second.id,
                      b.area.h > a.area.h);
 }

@@ -1367,7 +1367,8 @@ static bool tabbed_window_swap(struct view *view, struct window *a, struct windo
 
     // NOTE: not window_node_flush; that animates the incoming tab in from the frame it kept while hidden.
     struct window_node *node = view_find_window_node(view, b->id);
-    struct area area = node->zoom ? node->zoom->area : node->area;
+    struct window_node *zoom = window_node_shown_zoom(node);
+    struct area area = zoom ? zoom->area : node->area;
     window_manager_set_window_frame(b, area.x, area.y, area.w, area.h);
 
     debug("%s: %s %d -> %d\n", __FUNCTION__, b->application->name, a->id, b->id);
@@ -1433,11 +1434,12 @@ static EVENT_HANDLER(WINDOW_MOVED)
             struct view *view = window_manager_find_managed_window(&g_window_manager, window);
             if (view) {
                 struct window_node *node = view_find_window_node(view, window->id);
+                struct window_node *zoom = node ? window_node_shown_zoom(node) : NULL;
                 if (node && (AX_DIFF(window_node_window_area(node).x, new_origin.x) ||
                              AX_DIFF(window_node_window_area(node).y, new_origin.y))
                          &&
-                   (!node->zoom || AX_DIFF(node->zoom->area.x, new_origin.x) ||
-                                   AX_DIFF(node->zoom->area.y, new_origin.y))) {
+                   (!zoom || AX_DIFF(zoom->area.x, new_origin.x) ||
+                             AX_DIFF(zoom->area.y, new_origin.y))) {
                     if (space_is_visible(view->sid)) {
                         window_node_flush(node);
                     } else {
@@ -1577,15 +1579,16 @@ static EVENT_HANDLER(WINDOW_RESIZED)
                 struct view *view = window_manager_find_managed_window(&g_window_manager, window);
                 if (view) {
                     struct window_node *node = view_find_window_node(view, window->id);
+                    struct window_node *zoom = node ? window_node_shown_zoom(node) : NULL;
                     if (node && (AX_DIFF(window_node_window_area(node).x, new_frame.origin.x)   ||
                                  AX_DIFF(window_node_window_area(node).y, new_frame.origin.y)   ||
                                  AX_DIFF(window_node_window_area(node).w, new_frame.size.width) ||
                                  AX_DIFF(window_node_window_area(node).h, new_frame.size.height))
                              &&
-                       (!node->zoom || AX_DIFF(node->zoom->area.x, new_frame.origin.x)   ||
-                                       AX_DIFF(node->zoom->area.y, new_frame.origin.y)   ||
-                                       AX_DIFF(node->zoom->area.w, new_frame.size.width) ||
-                                       AX_DIFF(node->zoom->area.h, new_frame.size.height))) {
+                       (!zoom || AX_DIFF(zoom->area.x, new_frame.origin.x)   ||
+                                 AX_DIFF(zoom->area.y, new_frame.origin.y)   ||
+                                 AX_DIFF(zoom->area.w, new_frame.size.width) ||
+                                 AX_DIFF(zoom->area.h, new_frame.size.height))) {
                         //
                         // NOTE: with window_size_constraints, a window that left its area on its own may have new
                         // limits (a new window applying its min size, a tab bar shown), so lay the tree out again.
