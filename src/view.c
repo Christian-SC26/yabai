@@ -1777,6 +1777,50 @@ static bool window_is_on_other_display(CGRect frame, uint32_t did)
 }
 
 //
+// NOTE: an application that is busy gives its window a size late, and can still do so after it was asked for another
+// one. All widths it was asked for a moment ago count for where the window can go (window_slide_bound_x). It takes
+// less time than view_schedule_placed_check, which then puts the window where it belongs.
+//
+#define WINDOW_REQUESTED_WIDTH_MS 250.0f
+#define WINDOW_STRAYED_MS 1000.0f
+
+static bool window_was_resized_within(struct window *window, float ms)
+{
+    float dt = ((float)(read_os_timer() - window->requested_time)) * (1000.0f / (float) read_os_freq());
+    return window->requested_time && dt < ms;
+}
+
+static bool window_has_requested_width(struct window *window)
+{
+    return window_was_resized_within(window, WINDOW_REQUESTED_WIDTH_MS);
+}
+
+//
+// NOTE: a window that gets its size later than expected can still end up on the display next to it for a moment. It was
+// not moved there by the user, so its view keeps it and puts it back.
+//
+bool view_keeps_strayed_window(struct view *view, struct window *window)
+{
+    if (!view_is_linear_layout(view) || window == g_mouse_state.window) return false;
+    if (!window_was_resized_within(window, WINDOW_STRAYED_MS)) return false;
+
+    uint64_t sid = window_space(window->id);
+    if (!sid || sid == view->sid || !space_is_visible(sid) || !space_is_visible(view->sid)) return false;
+
+    debug("%s: %s %d strayed to space %lld\n", __FUNCTION__, window->application->name, window->id, sid);
+    view_schedule_placed_check(window->id);
+    return true;
+}
+
+static void window_add_requested_width(struct window *window, float width)
+{
+    bool has_requested = window_has_requested_width(window);
+    window->requested_min_w = has_requested ? min(window->requested_min_w, width) : width;
+    window->requested_max_w = has_requested ? max(window->requested_max_w, width) : width;
+    window->requested_time  = read_os_timer();
+}
+
+//
 // NOTE: a change of focus lays out the whole view again, but only moves windows, so the windows themselves are
 // moved through the scripting-addition instead of animating a picture of them: they keep their shadow and corners,
 // and can go past the edge of the display. A window that is where it should be, or that refused the same size
@@ -1793,6 +1837,7 @@ static void view_flush_linear(struct view *view)
     //
     bool is_other_display = view_did && view_did != CGMainDisplayID();
     CGRect bounds = view_did ? CGDisplayBounds(view_did) : CGRectNull;
+    struct view_neighbors neighbors = view_neighbors(view);
     view_order_linear_windows(view);
 
     //
@@ -1825,6 +1870,27 @@ static void view_flush_linear(struct view *view)
         }
         if (same_size) window->placed_attempts = 0;
 
+        struct window_slide slide = {
+            .wid        = window->id,
+            .to_x       = node->is_parked ? node->parked_x : area.x,
+            .to_y       = area.y,
+            .end_x      = area.x,
+            .end_y      = area.y,
+            .w          = area.w,
+            .h          = area.h,
+            .is_bounded = neighbors.left || neighbors.right,
+            .min_center = neighbors.left  ? CGRectGetMinX(bounds) : -INFINITY,
+            .max_center = neighbors.right ? CGRectGetMaxX(bounds) : INFINITY,
+            .min_w      = area.w,
+            .max_w      = area.w
+        };
+
+        if (slide.is_bounded && window_has_requested_width(window)) {
+            slide.min_w = min(slide.min_w, window->requested_min_w);
+            slide.max_w = max(slide.max_w, window->requested_max_w);
+            if (window_slide_bound_x(&slide, area.x, area.w) != area.x) view_schedule_placed_check(window->id);
+        }
+
         //
         // NOTE: macOS limits the size of a window to what fits on the display from where the window is, so it is
         // resized at a place where all of it fits, before it goes to its own. A window that comes from another
@@ -1835,7 +1901,24 @@ static void view_flush_linear(struct view *view)
         if (is_elsewhere || (!same_size && window->placed_attempts < WINDOW_PLACED_MAX_ATTEMPTS)) {
             float max_x = view->root->area.x + view->root->area.w - area.w;
             float fit_x = max(min(area.x, max_x), view->root->area.x);
+
+            // NOTE: it is given its size where it is, so it has to be where the center stays on the display with both.
+            if (slide.is_bounded && !is_elsewhere) {
+                window_manager_cancel_window_slide(window->id);
+                SLSGetWindowBounds(g_connection, window->id, &frame);
+
+                fit_x = window_slide_bound_x(&slide, fit_x, frame.size.width);
+                if (window_slide_bound_x(&slide, frame.origin.x, frame.size.width) != frame.origin.x) {
+                    // NOTE: the application may not know yet where its window is. It ignores a move to where it thinks the
+                    // window is, and gives it a size at that place, so both the window and the application are told.
+                    slide.x = fit_x;
+                    slide.y = view->root->area.y;
+                    scripting_addition_move_window_list(&slide, 1);
+                    window_manager_move_window(window, slide.x, slide.y);
+                }
+            }
             window_manager_set_window_frame(window, fit_x, view->root->area.y, area.w, area.h);
+            window_add_requested_width(window, area.w);
             if (is_elsewhere) SLSGetWindowBounds(g_connection, window->id, &frame);
             else              ++window->placed_attempts;
             if (!same_size) view_schedule_placed_check(window->id);
@@ -1849,17 +1932,8 @@ static void view_flush_linear(struct view *view)
             }
         }
 
-        struct window_slide slide = {
-            .wid    = window->id,
-            .from_x = window->is_parked ? window->parked_x : is_pulled ? seen_x : frame.origin.x,
-            .from_y = frame.origin.y,
-            .to_x   = node->is_parked ? node->parked_x : area.x,
-            .to_y   = area.y,
-            .end_x  = area.x,
-            .end_y  = area.y,
-            .w      = area.w,
-            .h      = area.h
-        };
+        slide.from_x = window->is_parked ? window->parked_x : is_pulled ? seen_x : frame.origin.x;
+        slide.from_y = frame.origin.y;
 
         // NOTE: one that stays covered must not show while the column that covers it moves.
         slide.is_jump = window->is_parked && node->is_parked && node->parked_x != node->area.x;

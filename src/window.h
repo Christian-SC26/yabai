@@ -98,6 +98,9 @@ struct window
     float placed_x; // scroll, accordion: only holds while placed_size is set
     CGSize placed_size;
     int placed_attempts;
+    float requested_min_w; // scroll, accordion: widths the application was asked for a moment ago
+    float requested_max_w;
+    uint64_t requested_time;
     float column_width; // scroll: part of the width of the layout, 0 = scroll_column_width
     CFStringRef role;
     CFStringRef subrole;

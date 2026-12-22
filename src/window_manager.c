@@ -811,6 +811,14 @@ static int window_manager_find_window_slide(uint32_t wid)
     return -1;
 }
 
+static float window_manager_bound_window_slide(struct window_slide *slide, float x)
+{
+    CGRect frame;
+    if (!slide->is_bounded) return x;
+    if (SLSGetWindowBounds(g_connection, slide->wid, &frame) != kCGErrorSuccess) return x;
+    return window_slide_bound_x(slide, x, frame.size.width);
+}
+
 bool window_manager_is_window_sliding(uint32_t wid)
 {
     pthread_mutex_lock(&g_window_slide_lock);
@@ -845,7 +853,7 @@ static CVReturn window_manager_slide_windows_thread_proc(CVDisplayLinkRef link, 
         bool done = t >= 1.0;
         float mt = done ? 1.0f : 1.0f - (float)((1.0 - t) * (1.0 - t) * (1.0 - t));
 
-        slide->x = done ? slide->end_x : lerp(slide->from_x, mt, slide->to_x);
+        slide->x = window_manager_bound_window_slide(slide, done ? slide->end_x : lerp(slide->from_x, mt, slide->to_x));
         slide->y = done ? slide->end_y : lerp(slide->from_y, mt, slide->to_y);
         frame_list[frame_count++] = *slide;
 
@@ -888,7 +896,7 @@ bool window_manager_slide_windows(struct window_slide *window_list, int window_c
         bool slides = animate && !window_list[i].is_jump;
         if (!slides && index != -1) g_window_slides[index] = g_window_slides[--g_window_slide_count];
 
-        window_list[i].x = slides ? window_list[i].from_x : window_list[i].end_x;
+        window_list[i].x = window_manager_bound_window_slide(&window_list[i], slides ? window_list[i].from_x : window_list[i].end_x);
         window_list[i].y = slides ? window_list[i].from_y : window_list[i].end_y;
     }
 
@@ -3657,6 +3665,8 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
                 continue;
             }
 
+            if (view_keeps_strayed_window(view, window)) continue;
+
             //
             // @cleanup
             //
@@ -3746,6 +3756,7 @@ static void window_manager_check_for_windows_on_space(struct space_manager *sm, 
             //
 
             if (window == g_mouse_state.window) continue;
+            if (view_keeps_strayed_window(existing_view, window)) continue;
 
             //
             // @cleanup

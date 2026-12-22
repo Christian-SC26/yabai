@@ -624,6 +624,30 @@ ANGRY_TEST(showsNextScrollColumnBelowTheOneInViewNextToDisplay)
                      right, left, strip > 100.0f);
 }
 
+ANGRY_TEST(keepsWindowOnItsDisplayWhileItsSizeChanges)
+{
+    struct window_slide slide = { .min_w = 1000, .max_w = 1000, .is_bounded = true, .min_center = -INFINITY, .max_center = 1800 };
+    float same    = window_slide_bound_x(&slide, 1600, 1000);
+    float shrinks = window_slide_bound_x(&slide, 1600, 1700);
+    float grows   = window_slide_bound_x(&slide, 1600, 600);
+
+    slide.max_w = 1700;
+    float asked = window_slide_bound_x(&slide, 1600, 1000);
+
+    slide.min_center = 0;
+    slide.max_center = INFINITY;
+    float left = window_slide_bound_x(&slide, -900, 600);
+
+    slide.is_bounded = false;
+    ANGRY_ASSERT_ALL("expected a window that changes its size to keep its center on the display with the old and the new one",
+                     same == 1299.0f,
+                     shrinks == 949.0f,
+                     grows == 1299.0f,
+                     asked == 949.0f,
+                     left == -299.0f,
+                     window_slide_bound_x(&slide, 1600, 1000) == 1600.0f);
+}
+
 ANGRY_TEST(coversWideScrollColumnThatIsNotNext)
 {
     struct angry_three_columns cols;

@@ -69,7 +69,24 @@ struct window_slide
     float end_x, end_y;
     float w, h;
     uint64_t start;
+
+    // NOTE: the center must stay between these if is_bounded (window_slide_bound_x), at every width the window can have.
+    bool is_bounded;
+    float min_center, max_center;
+    float min_w, max_w;
 };
+
+//
+// NOTE: a window that gets another size takes a moment to do so, and macOS goes by the size it has. Its center has to
+// stay on the display with either one, or it is moved to the space of the display next to it.
+//
+static inline float window_slide_bound_x(struct window_slide *slide, float x, float current_w)
+{
+    if (!slide->is_bounded) return x;
+    x = min(x, floorf(slide->max_center - 0.5f * max(slide->max_w, current_w)) - 1.0f);
+    x = max(x, ceilf(slide->min_center - 0.5f * min(slide->min_w, current_w)) + 1.0f);
+    return x;
+}
 
 //
 // NOTE: some applications (Gemini) move a window that reaches past the edge of the display back to that edge when it
@@ -294,6 +311,7 @@ struct view
     uint64_t flags;
 };
 
+bool view_keeps_strayed_window(struct view *view, struct window *window);
 static inline bool view_is_linear_layout(struct view *view)
 {
     return view->layout == VIEW_SCROLL || view->layout == VIEW_ACCORDION;
