@@ -71,6 +71,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_AUTO_BALANCE          "auto_balance"
 #define COMMAND_CONFIG_MOUSE_MOD             "mouse_modifier"
 #define COMMAND_CONFIG_MOUSE_SCROLL_MOD      "mouse_scroll_modifier"
+#define COMMAND_CONFIG_MOUSE_SCROLL_SNAP     "mouse_scroll_snap"
 #define COMMAND_CONFIG_MOUSE_ACTION1         "mouse_action1"
 #define COMMAND_CONFIG_MOUSE_ACTION2         "mouse_action2"
 #define COMMAND_CONFIG_MOUSE_DROP_ACTION     "mouse_drop_action"
@@ -2058,6 +2059,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_CTRL);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_FN)) {
                 window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_FN);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_MOUSE_SCROLL_SNAP)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.mouse_scroll_snap]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.mouse_scroll_snap = false;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_window_manager.mouse_scroll_snap = true;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

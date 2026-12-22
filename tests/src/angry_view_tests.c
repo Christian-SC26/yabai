@@ -326,6 +326,9 @@ ANGRY_TEST(settlesScrollColumnsAtNearestColumnOrNextOneAfterFlick)
     struct angry_three_columns cols;
     angry_three_columns_begin(&cols, VIEW_SCROLL);
 
+    bool saved_snap = g_window_manager.mouse_scroll_snap;
+    g_window_manager.mouse_scroll_snap = true;
+
     cols.view.scroll_offset = 0;
     view_scroll_track(&cols.view, 120);
     view_scroll_settle(&cols.view, 0);
@@ -338,11 +341,37 @@ ANGRY_TEST(settlesScrollColumnsAtNearestColumnOrNextOneAfterFlick)
     view_scroll_track(&cols.view, -20);
     view_scroll_settle(&cols.view, -400);
     float flick_offset = cols.view.scroll_offset;
+    g_window_manager.mouse_scroll_snap = saved_snap;
 
     ANGRY_ASSERT_ALL("the row must come to rest at the start of a column",
                      back_offset == 0.0f,
                      near_offset == 505.0f,
                      flick_offset == 0.0f);
+}
+
+ANGRY_TEST(leavesScrollColumnsWhereTheyRollToWithoutSnap)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+    bool saved_snap = g_window_manager.mouse_scroll_snap;
+    g_window_manager.mouse_scroll_snap = false;
+
+    cols.view.scroll_offset = 0;
+    view_scroll_track(&cols.view, 120);
+    view_scroll_settle(&cols.view, 0);
+    float rest_offset = cols.view.scroll_offset;
+
+    view_scroll_settle(&cols.view, 500);
+    float roll_offset = cols.view.scroll_offset;
+
+    view_scroll_settle(&cols.view, 9000);
+    float end_offset = cols.view.scroll_offset;
+    g_window_manager.mouse_scroll_snap = saved_snap;
+
+    ANGRY_ASSERT_ALL("without mouse_scroll_snap the row must stay where it stops, but not go past its end",
+                     rest_offset == 120.0f,
+                     roll_offset == 270.0f,
+                     end_offset == 505.0f);
 }
 
 ANGRY_TEST(clampsScrollOffsetPastFirstAndLastColumn)

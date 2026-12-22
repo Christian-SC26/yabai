@@ -112,6 +112,7 @@ struct window_manager
     bool window_native_tabs;
     float scroll_column_width;
     bool scroll_reversed;
+    bool mouse_scroll_snap;
     int accordion_ribbon_width;
     bool focus_loop;
     int scroll_peek_width;

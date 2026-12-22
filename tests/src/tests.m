@@ -1164,6 +1164,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(clampsScrollOffsetPastFirstAndLastColumn)                       \
     ANGRY_ENTRY(movesScrollColumnsAlongWithFingers)                             \
     ANGRY_ENTRY(settlesScrollColumnsAtNearestColumnOrNextOneAfterFlick)         \
+    ANGRY_ENTRY(leavesScrollColumnsWhereTheyRollToWithoutSnap)                  \
     ANGRY_ENTRY(reversesScrollColumnOrderWhenScrollReversed)                    \
     ANGRY_ENTRY(clampsReversedScrollOffsetAtBothEnds)                            \
     ANGRY_ENTRY(reflowsScrollColumnsAfterRemovingWindow)                        \

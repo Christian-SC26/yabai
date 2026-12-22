@@ -295,6 +295,10 @@ Global Settings
     Scrolls the space below the cursor. Applications do not receive scrolling while the modifier is held, also on spaces with another layout. +
     Default: 'none'.
 
+*mouse_scroll_snap* ['on|off']::
+    Whether columns that were scrolled with 'mouse_scroll_modifier' on a trackpad come to rest at the start of a column ('on') or wherever they stop ('off'). They go back to a full column when focus changes. +
+    Default: 'on'.
+
 *mouse_action1* ['move|resize']::
     Action performed when pressing 'mouse_modifier' + 'button1'.
 

@@ -3919,6 +3919,7 @@ void window_manager_init(struct window_manager *wm)
     wm->window_native_tabs = false;
     wm->scroll_column_width = 0.5f;
     wm->scroll_reversed = false;
+    wm->mouse_scroll_snap = true;
     wm->accordion_ribbon_width = 24;
     wm->focus_loop = true;
     wm->scroll_peek_width = 24;

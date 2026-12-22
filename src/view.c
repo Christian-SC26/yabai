@@ -1637,7 +1637,8 @@ bool view_scroll_catch(struct view *view)
 
 //
 // NOTE: the place where the row comes to rest: the start of the column nearest to where it would roll to with the
-// velocity (points per second) it has when the fingers are lifted. A flick goes on by one column at least.
+// velocity (points per second) it has when the fingers are lifted. A flick goes on by one column at least. Without
+// mouse_scroll_snap it rests wherever it rolls to.
 //
 #define SCROLL_ROLL_SECONDS   0.3f
 #define SCROLL_FLICK_VELOCITY 300.0f
@@ -1647,6 +1648,8 @@ static float view_scroll_rest_offset(struct view *view, struct scroll_band band,
     // NOTE: the ends of the row, as in view_scroll_apply.
     float last_offset = max(band.max_offset - band.inset, band.inset);
     float goal    = view->scroll_offset + velocity * SCROLL_ROLL_SECONDS;
+    if (!g_window_manager.mouse_scroll_snap) return clampf_range(roundf(goal), band.inset, last_offset);
+
     float result  = view->scroll_offset;
     float nearest = INFINITY;
 
@@ -1683,7 +1686,8 @@ void view_scroll_settle(struct view *view, float velocity)
     float distance = offset - view->scroll_offset;
 
     // NOTE: a slide starts at three times its average speed (ease-out cubic), so this goes on as fast as the fingers did.
-    if (distance * velocity > 0.0f) view->scroll_settle_duration = clampf_range(3.0f * distance / velocity, 0.15f, 0.5f);
+    float max_duration = g_window_manager.mouse_scroll_snap ? 0.5f : 3.0f * SCROLL_ROLL_SECONDS;
+    if (distance * velocity > 0.0f) view->scroll_settle_duration = clampf_range(3.0f * distance / velocity, 0.15f, max_duration);
 
     view->scroll_offset = offset;
     view_scroll_apply(view, band, neighbors);
