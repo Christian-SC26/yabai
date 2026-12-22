@@ -1780,7 +1780,20 @@ bool window_manager_focus_window_below_expanded(struct window_manager *wm, struc
         break;
     }
 
-    if (!next_id || !scripting_addition_order_window(window->id, -1, next_id)) return false;
+    if (!next_id) return false;
+
+    //
+    // NOTE: the expanded window was raised above the ones that follow it. It takes its place below them again before
+    // it slides, or it would be put behind all others by then and move out of sight.
+    //
+    uint32_t prev_id = 0;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+        if (prev_id && !node->is_order_forward) scripting_addition_order_window(node->window_order[0], 1, prev_id);
+        if (prev_id || window_node_contains_window(node, wm->focused_window_id)) prev_id = node->window_order[0];
+    }
+
+    if (!scripting_addition_order_window(window->id, -1, next_id)) return false;
 
     window_manager_focus_window_without_raise(&window->application->psn, window->id);
     return true;
