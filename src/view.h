@@ -61,6 +61,7 @@ struct window_capture
 
 struct window_slide
 {
+    bool is_jump; // goes to its place without sliding
     uint32_t wid;
     float x, y;
     float from_x, from_y;

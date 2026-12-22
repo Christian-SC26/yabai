@@ -884,13 +884,19 @@ bool window_manager_slide_windows(struct window_slide *window_list, int window_c
             window_list[i].from_y = g_window_slides[index].y;
         }
 
-        window_list[i].x = animate ? window_list[i].from_x : window_list[i].end_x;
-        window_list[i].y = animate ? window_list[i].from_y : window_list[i].end_y;
+        // NOTE: a window that jumps must not be moved again by a slide it was in the middle of.
+        bool slides = animate && !window_list[i].is_jump;
+        if (!slides && index != -1) g_window_slides[index] = g_window_slides[--g_window_slide_count];
+
+        window_list[i].x = slides ? window_list[i].from_x : window_list[i].end_x;
+        window_list[i].y = slides ? window_list[i].from_y : window_list[i].end_y;
     }
 
     bool result = scripting_addition_move_window_list(window_list, window_count);
     if (result && animate) {
         for (int i = 0; i < window_count; ++i) {
+            if (window_list[i].is_jump) continue;
+
             int index = window_manager_find_window_slide(window_list[i].wid);
             if (index == -1 && g_window_slide_count == array_count(g_window_slides)) continue;
             g_window_slides[index != -1 ? index : g_window_slide_count++] = window_list[i];

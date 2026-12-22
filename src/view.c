@@ -1721,6 +1721,13 @@ static void view_flush_linear(struct view *view)
 {
     struct window_slide *slide_list = NULL;
     uint32_t view_did = view->sid ? space_display_id(view->sid) : 0;
+
+    //
+    // NOTE: macOS gives a window that is moved while its center is on no display to the main one, and with that to
+    // another space. Every step of a slide is such a move, so on other displays these windows go in a single one.
+    //
+    bool is_other_display = view_did && view_did != CGMainDisplayID();
+    CGRect bounds = is_other_display ? CGDisplayBounds(view_did) : CGRectNull;
     view_order_linear_windows(view);
 
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
@@ -1773,6 +1780,13 @@ static void view_flush_linear(struct view *view)
             .w      = area.w,
             .h      = area.h
         };
+
+        if (is_other_display) {
+            float half = 0.5f * area.w;
+            float low  = min(slide.from_x, min(slide.to_x, slide.end_x)) + half;
+            float high = max(slide.from_x, max(slide.to_x, slide.end_x)) + half;
+            slide.is_jump = low <= CGRectGetMinX(bounds) || high >= CGRectGetMaxX(bounds);
+        }
 
         bool same_origin = fabs(frame.origin.x - area.x) < 1.0 && fabs(frame.origin.y - area.y) < 1.0;
         if (!same_origin || !same_size || is_elsewhere || window->is_parked != node->is_parked) ts_buf_push(slide_list, slide);
