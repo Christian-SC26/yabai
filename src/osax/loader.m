@@ -1,7 +1,10 @@
 #include <Cocoa/Cocoa.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
+#include <mach-o/dyld.h>
+#include <mach-o/dyld_images.h>
 #include <dlfcn.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -118,6 +121,80 @@ static pid_t get_dock_pid(void)
     return 0;
 }
 
+#ifdef __arm64__
+#ifndef CPU_SUBTYPE_ARM64E_X1
+#define CPU_SUBTYPE_ARM64E_X1 ((cpu_subtype_t) 12)
+#endif
+
+#define LOADER_RESPAWN_ENV "YABAI_LOADER_RESPAWNED"
+
+extern const struct mach_header_64 _mh_execute_header;
+extern char **environ;
+
+struct shared_cache_id
+{
+    uint64_t base;
+    uint8_t uuid[16];
+};
+
+static bool get_shared_cache_id(mach_port_t task, struct shared_cache_id *id)
+{
+    struct task_dyld_info dyld_info;
+    mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
+    if (task_info(task, TASK_DYLD_INFO, (task_info_t) &dyld_info, &count) != KERN_SUCCESS) return false;
+    if (!dyld_info.all_image_info_addr) return false;
+
+    struct dyld_all_image_infos infos = {};
+    mach_vm_size_t size = offsetof(struct dyld_all_image_infos, sharedCacheBaseAddress) + sizeof(infos.sharedCacheBaseAddress);
+    if (mach_vm_read_overwrite(task, dyld_info.all_image_info_addr, size, (mach_vm_address_t) &infos, &size) != KERN_SUCCESS) return false;
+
+    // NOTE: sharedCacheBaseAddress exists since version 15 of the struct.
+    if (infos.version < 15 || !infos.sharedCacheBaseAddress) return false;
+
+    id->base = infos.sharedCacheBaseAddress;
+    memcpy(id->uuid, infos.sharedCacheUUID, sizeof(id->uuid));
+    return true;
+}
+
+//
+// NOTE: the addresses written into the shell code are looked up in this process, so they are only
+// valid in a target that maps the same shared cache at the same address. An arm64e.x1 process does
+// not share it with arm64 and arm64e processes. When the target has another one, run the other slice
+// of this binary in our place, and give up if that one does not match either: a target that jumps to
+// the wrong address dies. When the shared cache cannot be determined the injection is attempted.
+//
+static bool match_shared_cache(mach_port_t task, char **argv)
+{
+    struct shared_cache_id self_id, task_id;
+    if (!get_shared_cache_id(mach_task_self(), &self_id)) return true;
+    if (!get_shared_cache_id(task, &task_id))             return true;
+
+    if (self_id.base == task_id.base && memcmp(self_id.uuid, task_id.uuid, sizeof(self_id.uuid)) == 0) return true;
+    if (getenv(LOADER_RESPAWN_ENV)) return false;
+
+    char path[PATH_MAX];
+    uint32_t path_size = sizeof(path);
+    if (_NSGetExecutablePath(path, &path_size) != 0) return false;
+
+    bool is_x1 = (_mh_execute_header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E_X1;
+    cpu_type_t type = CPU_TYPE_ARM64;
+    cpu_subtype_t subtype = is_x1 ? CPU_SUBTYPE_ARM64E : CPU_SUBTYPE_ARM64E_X1;
+
+    posix_spawnattr_t attr;
+    if (posix_spawnattr_init(&attr) != 0) return false;
+
+    // NOTE: with POSIX_SPAWN_SETEXEC a successful posix_spawn replaces this process and does not return.
+    if (posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETEXEC) == 0 &&
+        posix_spawnattr_setarchpref_np(&attr, 1, &type, &subtype, NULL) == 0) {
+        setenv(LOADER_RESPAWN_ENV, "1", 1);
+        posix_spawn(NULL, path, NULL, &attr, argv, environ);
+    }
+
+    posix_spawnattr_destroy(&attr);
+    return false;
+}
+#endif
+
 //
 // NOTE: with no arguments the scripting-addition is loaded into the Dock. `loader <pid> <path>`
 // loads the given payload into that process instead (real fullscreen, see rfs_payload.m).
@@ -149,6 +226,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "could not retrieve task port for pid: %d\n", pid);
         return 1;
     }
+
+#ifdef __arm64__
+    if (!match_shared_cache(task, argv)) {
+        fprintf(stderr, "pid %d uses a different shared cache than any slice of the loader\n", pid);
+        return 1;
+    }
+#endif
 
     if (mach_vm_allocate(task, &stack, stack_size, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
         fprintf(stderr, "could not allocate stack segment\n");
