@@ -856,10 +856,10 @@ static CVReturn window_manager_slide_windows_thread_proc(CVDisplayLinkRef link, 
     int frame_count = 0;
 
     pthread_mutex_lock(&g_window_slide_lock);
-    double duration = g_window_manager.layout_animation_duration * g_cv_host_clock_frequency;
     for (int i = 0; i < g_window_slide_count; ++i) {
         struct window_slide *slide = &g_window_slides[i];
         if (!slide->start) slide->start = now->hostTime;
+        double duration = (slide->duration ? slide->duration : g_window_manager.layout_animation_duration) * g_cv_host_clock_frequency;
 
         double t = duration > 0.0 ? (double)(output_time->hostTime - slide->start) / duration : 1.0;
         bool done = t >= 1.0;

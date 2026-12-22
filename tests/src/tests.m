@@ -1033,6 +1033,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(initializesMouseStateWithDefaultParameters)                     \
     ANGRY_ENTRY(parsesMouseModifierFromCommandAndAltFlags)                      \
     ANGRY_ENTRY(parsesMouseModifierFromShiftAndControlFlags)                    \
+    ANGRY_ENTRY(scrollsOneColumnPerWheelNotchHoweverFastItTurns)                \
+    ANGRY_ENTRY(scrollsByColumnOnceTrackpadMovedFarEnough)                      \
+    ANGRY_ENTRY(scrollsDownToNextColumnAlsoWhenReversed)                        \
+    ANGRY_ENTRY(measuresScrollVelocityOfEventsThatArriveTogether)               \
+    ANGRY_ENTRY(keepsScrollGestureWithWhoeverItStartedFor)                      \
     ANGRY_ENTRY(populatesMouseWindowInfoCalculatingDeltasAndFlags)              \
     ANGRY_ENTRY(treatsReleaseNearGestureOriginAsStationaryClick)                \
     ANGRY_ENTRY(treatsReleaseFarFromGestureOriginAsDrag)                        \
@@ -1157,6 +1162,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(readsEveryLayoutNameFromSession)                                \
     ANGRY_ENTRY(relayoutsAccordionWhenWindowReceivesFocus)                      \
     ANGRY_ENTRY(clampsScrollOffsetPastFirstAndLastColumn)                       \
+    ANGRY_ENTRY(movesScrollColumnsAlongWithFingers)                             \
+    ANGRY_ENTRY(settlesScrollColumnsAtNearestColumnOrNextOneAfterFlick)         \
     ANGRY_ENTRY(reversesScrollColumnOrderWhenScrollReversed)                    \
     ANGRY_ENTRY(clampsReversedScrollOffsetAtBothEnds)                            \
     ANGRY_ENTRY(reflowsScrollColumnsAfterRemovingWindow)                        \

@@ -33,15 +33,17 @@ static bool mouse_scroll_is_consumed(struct mouse_state *mouse_state, uint8_t mo
 }
 
 //
-// NOTE: returns the signed number of columns to scroll by, to the right if positive. Scrolling down goes to the next
-// column, which is the one to the left if the columns are reversed.
+// NOTE: how far to scroll the row, to the right if positive. Scrolling down goes to the next column, which is the one to
+// the left if the columns are reversed.
 //
-static int mouse_scroll_columns(struct mouse_state *mouse_state, double dx, double dy, bool is_continuous, bool is_reversed)
+static float mouse_scroll_delta(double dx, double dy, bool is_vertical, bool is_reversed)
 {
-    bool is_vertical = fabs(dy) >= fabs(dx);
-    float delta = is_vertical ? -dy : -dx;
-    if (is_vertical && is_reversed) delta = -delta;
+    if (!is_vertical) return -dx;
+    return is_reversed ? dy : -dy;
+}
 
+int mouse_scroll_columns(struct mouse_state *mouse_state, float delta, bool is_continuous)
+{
     if (!is_continuous) return (delta > 0.0f) - (delta < 0.0f);
 
     if (delta * mouse_state->scroll_distance < 0.0f) mouse_state->scroll_distance = 0.0f;
@@ -50,6 +52,71 @@ static int mouse_scroll_columns(struct mouse_state *mouse_state, double dx, doub
     int columns = mouse_state->scroll_distance / MOUSE_SCROLL_COLUMN_DISTANCE;
     mouse_state->scroll_distance -= columns * MOUSE_SCROLL_COLUMN_DISTANCE;
     return columns;
+}
+
+//
+// NOTE: in points per second, over about the last SCROLL_VELOCITY_SECONDS. Events can arrive several at once, so every
+// movement counts for what it adds instead of being divided by the time since the one before it.
+//
+#define SCROLL_VELOCITY_SECONDS 0.04f
+
+static float mouse_scroll_velocity(float velocity, float delta, float dt)
+{
+    return velocity * expf(-dt / SCROLL_VELOCITY_SECONDS) + delta / SCROLL_VELOCITY_SECONDS;
+}
+
+static float mouse_scroll_elapsed(struct mouse_state *mouse_state)
+{
+    uint64_t now = read_os_timer();
+    float result = (float)(now - mouse_state->scroll_time) / (float) read_os_freq();
+    mouse_state->scroll_time = now;
+    return result;
+}
+
+//
+// NOTE: a gesture moves the row along with the fingers. The movement adds up until the event loop gets to it, so there
+// is one event for it in the queue at most. What macOS adds after the fingers are lifted is not used: the row goes on
+// with the velocity it has by then, to the start of a column.
+//
+static void mouse_scroll_track_begin(struct mouse_state *mouse_state, CGEventRef event)
+{
+    if (mouse_state->scroll_tracked) return;
+
+    mouse_state->scroll_tracked  = true;
+    mouse_state->scroll_total_dx = 0.0f;
+    mouse_state->scroll_total_dy = 0.0f;
+    mouse_state->scroll_velocity = 0.0f;
+    mouse_state->scroll_time     = read_os_timer();
+    __atomic_store_n(&mouse_state->scroll_pending_delta, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&mouse_state->scroll_pending, false, __ATOMIC_RELEASE);
+    event_loop_post(&g_event_loop, MOUSE_SCROLL_TRACKED, (void *) CFRetain(event), MOUSE_SCROLL_BEGAN);
+}
+
+static void mouse_scroll_track(struct mouse_state *mouse_state, double dx, double dy, bool is_reversed)
+{
+    if (!mouse_state->scroll_tracked) return;
+
+    mouse_state->scroll_total_dx += fabs(dx);
+    mouse_state->scroll_total_dy += fabs(dy);
+    bool is_vertical = mouse_state->scroll_total_dy >= mouse_state->scroll_total_dx;
+
+    float delta = mouse_scroll_delta(dx, dy, is_vertical, is_reversed);
+    mouse_state->scroll_velocity = mouse_scroll_velocity(mouse_state->scroll_velocity, delta, mouse_scroll_elapsed(mouse_state));
+    if (!delta) return;
+
+    __atomic_add_fetch(&mouse_state->scroll_pending_delta, (int) delta, __ATOMIC_ACQ_REL);
+    if (!__atomic_exchange_n(&mouse_state->scroll_pending, true, __ATOMIC_ACQ_REL)) {
+        event_loop_post(&g_event_loop, MOUSE_SCROLL_TRACKED, NULL, MOUSE_SCROLL_MOVED);
+    }
+}
+
+static void mouse_scroll_track_end(struct mouse_state *mouse_state)
+{
+    if (!mouse_state->scroll_tracked) return;
+
+    mouse_state->scroll_tracked = false;
+    float velocity = mouse_scroll_velocity(mouse_state->scroll_velocity, 0.0f, mouse_scroll_elapsed(mouse_state));
+    event_loop_post(&g_event_loop, MOUSE_SCROLL_TRACKED, (void *)(intptr_t) velocity, MOUSE_SCROLL_ENDED);
 }
 
 //
@@ -144,7 +211,10 @@ static MOUSE_HANDLER(mouse_handler)
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
         int64_t phase = CGEventGetIntegerValueField(event, kCGScrollWheelEventScrollPhase);
         int64_t momentum_phase = CGEventGetIntegerValueField(event, kCGScrollWheelEventMomentumPhase);
-        if (!mouse_scroll_is_consumed(mouse_state, mod, phase, momentum_phase)) return event;
+        if (!mouse_scroll_is_consumed(mouse_state, mod, phase, momentum_phase)) {
+            mouse_scroll_track_end(mouse_state);
+            return event;
+        }
         if (momentum_phase) return NULL;
 
         // NOTE: a wheel that turns slowly moves by less than a line, which only the fixed point delta shows.
@@ -152,7 +222,16 @@ static MOUSE_HANDLER(mouse_handler)
         double dx = CGEventGetDoubleValueField(event, is_continuous ? kCGScrollWheelEventPointDeltaAxis2 : kCGScrollWheelEventFixedPtDeltaAxis2);
         double dy = CGEventGetDoubleValueField(event, is_continuous ? kCGScrollWheelEventPointDeltaAxis1 : kCGScrollWheelEventFixedPtDeltaAxis1);
 
-        int columns = mouse_scroll_columns(mouse_state, dx, dy, is_continuous, g_window_manager.scroll_reversed);
+        bool is_reversed = g_window_manager.scroll_reversed;
+        if (phase) {
+            if (phase == kCGScrollPhaseBegan || phase == kCGScrollPhaseMayBegin) mouse_scroll_track_begin(mouse_state, event);
+            mouse_scroll_track(mouse_state, dx, dy, is_reversed);
+            if (phase == kCGScrollPhaseEnded || phase == kCGScrollPhaseCancelled) mouse_scroll_track_end(mouse_state);
+            return NULL;
+        }
+
+        float delta = mouse_scroll_delta(dx, dy, fabs(dy) >= fabs(dx), is_reversed);
+        int columns = mouse_scroll_columns(mouse_state, delta, is_continuous);
         if (columns) event_loop_post(&g_event_loop, MOUSE_SCROLLED, (void *) CFRetain(event), columns);
         return NULL;
     } break;

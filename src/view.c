@@ -1064,6 +1064,18 @@ struct view_neighbors view_find_neighbors(CGRect bounds, CGRect *display_list, i
     return result;
 }
 
+//
+// NOTE: true while fingers move the row. The end of a gesture can get lost, so this does not last without movement.
+//
+#define SCROLL_TRACKED_MS 1000.0f
+
+static bool view_scroll_is_tracked(struct view *view)
+{
+    if (!view->scroll_tracked_time) return false;
+    float dt = ((float)(read_os_timer() - view->scroll_tracked_time)) * (1000.0f / (float) read_os_freq());
+    return dt < SCROLL_TRACKED_MS;
+}
+
 static struct view_neighbors view_neighbors(struct view *view)
 {
     uint32_t did = view->sid ? space_display_id(view->sid) : 0;
@@ -1075,7 +1087,15 @@ static struct view_neighbors view_neighbors(struct view *view)
     CGGetActiveDisplayList(array_count(display_id), display_id, &count);
     for (uint32_t i = 0; i < count; ++i) display_list[i] = CGDisplayBounds(display_id[i]);
 
-    return view_find_neighbors(CGDisplayBounds(did), display_list, count);
+    struct view_neighbors result = view_find_neighbors(CGDisplayBounds(did), display_list, count);
+
+    //
+    // NOTE: a window whose center is on no display goes to the main one when it is moved again, and while fingers move
+    // the row every window is moved all the time. Treat the outer edges like ones with a display next to them then.
+    //
+    if (did != CGMainDisplayID() && view_scroll_is_tracked(view)) result.left = result.right = true;
+
+    return result;
 }
 
 struct scroll_band
@@ -1383,6 +1403,22 @@ static void view_order_linear_windows_once(struct view *view, uint32_t lowest_id
 //
 #define SCROLL_MAX_COLUMNS_IN_VIEW 32
 
+static uint64_t view_scroll_order_hash(struct view *view)
+{
+    uint64_t hash = 14695981039346656037ULL;
+#define hash_value(v) hash = (hash ^ (uint64_t)(v)) * 1099511628211ULL
+    hash_value(g_window_manager.focused_window_id);
+    hash_value(view->uncovered_window_id);
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+        hash_value(node->window_order[0]);
+        hash_value(node->order_below);
+        hash_value((node->placed.x != node->area.x) | node->is_order_forward << 1);
+    }
+#undef hash_value
+    return hash;
+}
+
 static void view_order_linear_windows(struct view *view)
 {
     if (view->layout != VIEW_SCROLL) {
@@ -1513,7 +1549,7 @@ static void view_layout_scroll(struct view *view)
 
     // NOTE: focus can be on a window outside of the layout (a floating one, say); stay where we are then.
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
-    if (focused) {
+    if (focused && !view_scroll_is_tracked(view)) {
         float start  = focused->area.x;
         float excess = focused->area.w - band.w;
 
@@ -1554,6 +1590,102 @@ void view_scroll_by(struct view *view, int columns)
         view->scroll_offset = next;
     }
 
+    view_scroll_apply(view, band, neighbors);
+}
+
+//
+// NOTE: moves the row along with the fingers, by any distance.
+//
+void view_scroll_track(struct view *view, float delta)
+{
+    if (view->layout != VIEW_SCROLL) return;
+    if (window_node_is_leaf(view->root)) return;
+    if (!view_linear_leaf_state(view, 0, NULL)) return;
+
+    view->scroll_tracked_time = read_os_timer();
+    struct view_neighbors neighbors = view_neighbors(view);
+    struct scroll_band band = view_scroll_band(view);
+    view->scroll_offset += delta;
+    view_scroll_apply(view, band, neighbors);
+}
+
+//
+// NOTE: stops a row that is still moving where it is seen. A column that comes from behind another one or from the
+// edge has a shorter way than the row, so the one that has the longest way left tells where the row is. Returns false
+// if nothing was moving.
+//
+bool view_scroll_catch(struct view *view)
+{
+    if (view->layout != VIEW_SCROLL || window_node_is_leaf(view->root)) return false;
+
+    float distance = 0.0f;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node) || node->placed.x != node->area.x) continue;
+        if (!window_manager_is_window_sliding(node->window_order[0])) continue;
+
+        CGRect frame;
+        if (SLSGetWindowBounds(g_connection, node->window_order[0], &frame) != kCGErrorSuccess) continue;
+
+        float left = node->placed.x - frame.origin.x;
+        if (fabsf(left) > fabsf(distance)) distance = left;
+    }
+
+    if (fabsf(distance) < 1.0f) return false;
+    view_scroll_track(view, distance);
+    return true;
+}
+
+//
+// NOTE: the place where the row comes to rest: the start of the column nearest to where it would roll to with the
+// velocity (points per second) it has when the fingers are lifted. A flick goes on by one column at least.
+//
+#define SCROLL_ROLL_SECONDS   0.3f
+#define SCROLL_FLICK_VELOCITY 300.0f
+
+static float view_scroll_rest_offset(struct view *view, struct scroll_band band, float velocity)
+{
+    // NOTE: the ends of the row, as in view_scroll_apply.
+    float last_offset = max(band.max_offset - band.inset, band.inset);
+    float goal    = view->scroll_offset + velocity * SCROLL_ROLL_SECONDS;
+    float result  = view->scroll_offset;
+    float nearest = INFINITY;
+
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+
+        // NOTE: a column wider than the band rests in the middle, like when it gains focus.
+        float offset = node->area.x + 0.5f * max(node->area.w - band.w, 0.0f);
+        offset = clampf_range(offset, band.inset, last_offset);
+
+        if (velocity >=  SCROLL_FLICK_VELOCITY && offset <= view->scroll_offset) continue;
+        if (velocity <= -SCROLL_FLICK_VELOCITY && offset >= view->scroll_offset) continue;
+
+        float distance = fabsf(offset - goal);
+        if (distance < nearest) {
+            nearest = distance;
+            result  = offset;
+        }
+    }
+
+    return result;
+}
+
+void view_scroll_settle(struct view *view, float velocity)
+{
+    view->scroll_tracked_time = 0;
+    if (view->layout != VIEW_SCROLL) return;
+    if (window_node_is_leaf(view->root)) return;
+    if (!view_linear_leaf_state(view, 0, NULL)) return;
+
+    struct view_neighbors neighbors = view_neighbors(view);
+    struct scroll_band band = view_scroll_band(view);
+    float offset   = view_scroll_rest_offset(view, band, velocity);
+    float distance = offset - view->scroll_offset;
+
+    // NOTE: a slide starts at three times its average speed (ease-out cubic), so this goes on as fast as the fingers did.
+    if (distance * velocity > 0.0f) view->scroll_settle_duration = clampf_range(3.0f * distance / velocity, 0.15f, 0.5f);
+
+    view->scroll_offset = offset;
     view_scroll_apply(view, band, neighbors);
 }
 
@@ -1838,7 +1970,18 @@ static void view_flush_linear(struct view *view)
     bool is_other_display = view_did && view_did != CGMainDisplayID();
     CGRect bounds = view_did ? CGDisplayBounds(view_did) : CGRectNull;
     struct view_neighbors neighbors = view_neighbors(view);
-    view_order_linear_windows(view);
+
+    //
+    // NOTE: while fingers move the row the order only changes when a column comes into view or leaves it, and every
+    // window follows at once.
+    //
+    bool is_tracked = view_scroll_is_tracked(view);
+    uint64_t order_hash = view_scroll_order_hash(view);
+    if (!is_tracked || view->scroll_order_hash != order_hash) view_order_linear_windows(view);
+    view->scroll_order_hash = is_tracked ? order_hash : 0;
+
+    float duration = view->scroll_settle_duration;
+    view->scroll_settle_duration = 0;
 
     //
     // NOTE: activating an application can raise its other windows as well, after this. Put them back in order.
@@ -1872,6 +2015,7 @@ static void view_flush_linear(struct view *view)
 
         struct window_slide slide = {
             .wid        = window->id,
+            .duration   = duration,
             .to_x       = node->is_parked ? node->parked_x : area.x,
             .to_y       = area.y,
             .end_x      = area.x,
@@ -1945,8 +2089,10 @@ static void view_flush_linear(struct view *view)
             slide.is_jump |= low <= CGRectGetMinX(bounds) || high >= CGRectGetMaxX(bounds);
         }
 
+        slide.is_jump |= is_tracked;
+
         bool same_origin = fabs(frame.origin.x - area.x) < 1.0 && fabs(frame.origin.y - area.y) < 1.0;
-        if (!same_origin || !same_size || is_elsewhere || window->is_parked != node->is_parked) ts_buf_push(slide_list, slide);
+        if (!same_origin || !same_size || is_elsewhere || window->is_parked != node->is_parked || is_tracked) ts_buf_push(slide_list, slide);
 
         window->is_parked    = node->is_parked;
         window->parked_x     = node->parked_x;

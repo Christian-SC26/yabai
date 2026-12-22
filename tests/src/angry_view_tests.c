@@ -297,6 +297,54 @@ ANGRY_TEST(tellsWindowPulledToDisplayEdgeFromMovedWindow)
                      !is_pulled_to_display_edge(bounds, 1824, left));
 }
 
+ANGRY_TEST(movesScrollColumnsAlongWithFingers)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+    cols.view.scroll_offset = 0;
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8101;
+
+    view_scroll_track(&cols.view, 120);
+    window_node_update(&cols.view, &cols.root);
+    float first_x = cols.first.area.x, second_x = cols.second.area.x;
+
+    view_scroll_track(&cols.view, 5000);
+    float end_offset = cols.view.scroll_offset;
+
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("the row must follow the fingers, not the focused column, and stop at its end",
+                     first_x == -120.0f,
+                     second_x == 385.0f,
+                     end_offset == 505.0f);
+}
+
+ANGRY_TEST(settlesScrollColumnsAtNearestColumnOrNextOneAfterFlick)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    cols.view.scroll_offset = 0;
+    view_scroll_track(&cols.view, 120);
+    view_scroll_settle(&cols.view, 0);
+    float back_offset = cols.view.scroll_offset;
+
+    view_scroll_track(&cols.view, 300);
+    view_scroll_settle(&cols.view, 0);
+    float near_offset = cols.view.scroll_offset;
+
+    view_scroll_track(&cols.view, -20);
+    view_scroll_settle(&cols.view, -400);
+    float flick_offset = cols.view.scroll_offset;
+
+    ANGRY_ASSERT_ALL("the row must come to rest at the start of a column",
+                     back_offset == 0.0f,
+                     near_offset == 505.0f,
+                     flick_offset == 0.0f);
+}
+
 ANGRY_TEST(clampsScrollOffsetPastFirstAndLastColumn)
 {
     struct angry_three_columns cols;

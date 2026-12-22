@@ -24,17 +24,32 @@ ANGRY_TEST(parsesMouseModifierFromShiftAndControlFlags) {
 ANGRY_TEST(scrollsOneColumnPerWheelNotchHoweverFastItTurns) {
     struct mouse_state ms = {0};
     ANGRY_ASSERT_ALL("mouse_scroll_columns must turn a wheel notch into one column",
-                     mouse_scroll_columns(&ms, 0, -0.1, false, false) == 1,
-                     mouse_scroll_columns(&ms, 0, 12.0, false, false) == -1,
-                     mouse_scroll_columns(&ms, 0, -1.0, false, true) == -1);
+                     mouse_scroll_columns(&ms, 0.1f, false) == 1,
+                     mouse_scroll_columns(&ms, -12.0f, false) == -1);
 }
 
 ANGRY_TEST(scrollsByColumnOnceTrackpadMovedFarEnough) {
     struct mouse_state ms = {0};
     ANGRY_ASSERT_ALL("mouse_scroll_columns must add up small trackpad movements",
-                     mouse_scroll_columns(&ms, -100, 3, true, false) == 0,
-                     mouse_scroll_columns(&ms, -100, 3, true, false) == 1,
-                     mouse_scroll_columns(&ms, 100, 3, true, false) == 0);
+                     mouse_scroll_columns(&ms, 100, true) == 0,
+                     mouse_scroll_columns(&ms, 100, true) == 1,
+                     mouse_scroll_columns(&ms, -100, true) == 0);
+}
+
+ANGRY_TEST(scrollsDownToNextColumnAlsoWhenReversed) {
+    ANGRY_ASSERT_ALL("mouse_scroll_delta must only flip vertical movement for reversed columns",
+                     mouse_scroll_delta(0, -5, true, false) == 5.0f,
+                     mouse_scroll_delta(0, -5, true, true) == -5.0f,
+                     mouse_scroll_delta(-5, 0, false, true) == 5.0f);
+}
+
+ANGRY_TEST(measuresScrollVelocityOfEventsThatArriveTogether) {
+    float velocity = 0;
+    for (int i = 0; i < 50; ++i) velocity = mouse_scroll_velocity(mouse_scroll_velocity(velocity, 8, 0.016f), 8, 0);
+    ANGRY_ASSERT_ALL("mouse_scroll_velocity must measure 16 points in 16 ms as about 1000 points per second, and forget it after a pause",
+                     velocity > 800.0f,
+                     velocity < 1300.0f,
+                     mouse_scroll_velocity(velocity, 0, 0.3f) < 5.0f);
 }
 
 ANGRY_TEST(keepsScrollGestureWithWhoeverItStartedFor) {

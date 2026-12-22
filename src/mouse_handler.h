@@ -21,10 +21,17 @@
 // NOTE: only asked for while mouse_scroll_modifier is set, so that scrolling does not pass through yabai otherwise.
 #define MOUSE_EVENT_MASK_SCROLL (1 << kCGEventScrollWheel)
 
-// NOTE: how far fingers move on a trackpad to scroll by one column, in points.
+// NOTE: how far a mouse without gestures, or a trackpad without the scripting-addition, scrolls to go by one column.
 #define MOUSE_SCROLL_COLUMN_DISTANCE 150.0f
 
 #define MOUSE_HANDLER(name) CGEventRef name(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *context)
+
+enum mouse_scroll_phase
+{
+    MOUSE_SCROLL_BEGAN,
+    MOUSE_SCROLL_MOVED,
+    MOUSE_SCROLL_ENDED
+};
 
 enum mouse_drop_action
 {
@@ -81,6 +88,12 @@ struct mouse_state
     volatile uint8_t scroll_modifier;
     bool scroll_consumed;
     float scroll_distance;
+    bool scroll_tracked;
+    float scroll_total_dx, scroll_total_dy;
+    float scroll_velocity;
+    uint64_t scroll_time;
+    int scroll_pending_delta;
+    bool scroll_pending;
     enum mouse_mode drop_action;
     enum mouse_mode current_action;
     CGPoint down_location;
@@ -124,6 +137,7 @@ void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, st
 void mouse_drop_no_target(struct space_manager *sm, struct window_manager *wm, struct view *src_view, struct view *dst_view, struct window *window, struct window_node *node);
 void mouse_drop_try_adjust_bsp_grid(struct window_manager *wm, struct view *view, struct window *window, struct mouse_window_info *info);
 
+int mouse_scroll_columns(struct mouse_state *mouse_state, float delta, bool is_continuous);
 void mouse_state_init(struct mouse_state *mouse_state);
 bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask);
 void mouse_handler_end(struct mouse_state *mouse_state);

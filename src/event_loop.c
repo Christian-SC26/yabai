@@ -2424,26 +2424,86 @@ out:
     CFRelease(context);
 }
 
-static EVENT_HANDLER(MOUSE_SCROLLED)
+static struct view *mouse_scroll_view_at_point(CGPoint point)
 {
-    if (mission_control_is_active())                     goto out;
-    if (g_mouse_state.current_action != MOUSE_MODE_NONE) goto out;
-
-    CGPoint point = CGEventGetLocation(context);
-    debug("%s: %.2f, %.2f, %d\n", __FUNCTION__, point.x, point.y, param1);
+    if (mission_control_is_active())                     return NULL;
+    if (g_mouse_state.current_action != MOUSE_MODE_NONE) return NULL;
 
     uint32_t did = display_manager_point_display_id(point);
     uint64_t sid = did ? display_space_id(did) : 0;
-    if (!sid || !space_is_user(sid)) goto out;
+    if (!sid || !space_is_user(sid)) return NULL;
 
     struct view *view = space_manager_find_view(&g_space_manager, sid);
-    if (view->layout != VIEW_SCROLL) goto out;
+    return view->layout == VIEW_SCROLL ? view : NULL;
+}
 
-    view_scroll_by(view, param1);
-    view_flush(view);
+static EVENT_HANDLER(MOUSE_SCROLLED)
+{
+    CGPoint point = CGEventGetLocation(context);
+    debug("%s: %.2f, %.2f, %d\n", __FUNCTION__, point.x, point.y, param1);
 
-out:
+    struct view *view = mouse_scroll_view_at_point(point);
+    if (view) {
+        view_scroll_by(view, param1);
+        view_flush(view);
+    }
+
     CFRelease(context);
+}
+
+//
+// NOTE: only the scripting-addition can move windows as fast as the fingers do. Without it the row goes by one column at
+// a time.
+//
+static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
+{
+    static uint64_t sid;
+    static bool is_moved;
+    static bool is_stepped;
+
+    if (param1 == MOUSE_SCROLL_BEGAN) {
+        CGPoint point = CGEventGetLocation(context);
+        debug("%s: %.2f, %.2f\n", __FUNCTION__, point.x, point.y);
+        CFRelease(context);
+
+        struct view *view = mouse_scroll_view_at_point(point);
+        sid = view ? view->sid : 0;
+        if (!view) return;
+
+        g_mouse_state.scroll_distance = 0.0f;
+        is_stepped = !scripting_addition_move_window_list(NULL, 0);
+        is_moved   = !is_stepped && view_scroll_catch(view);
+        if (is_moved) view_flush(view);
+        return;
+    }
+
+    int delta = 0;
+    if (param1 == MOUSE_SCROLL_MOVED) {
+        __atomic_store_n(&g_mouse_state.scroll_pending, false, __ATOMIC_RELEASE);
+        delta = __atomic_exchange_n(&g_mouse_state.scroll_pending_delta, 0, __ATOMIC_ACQ_REL);
+    }
+
+    struct view *view = sid ? space_manager_find_view(&g_space_manager, sid) : NULL;
+    if (!view || view->layout != VIEW_SCROLL) return;
+
+    if (param1 == MOUSE_SCROLL_ENDED) {
+        float velocity = (float)(intptr_t) context;
+        debug("%s: ended with %.0f points per second\n", __FUNCTION__, velocity);
+
+        sid = 0;
+        if (!is_moved) return;
+        view_scroll_settle(view, velocity);
+    } else if (is_stepped) {
+        int columns = mouse_scroll_columns(&g_mouse_state, delta, true);
+        if (!columns) return;
+        view_scroll_by(view, columns);
+    } else {
+        if (!delta) return;
+        is_moved = true;
+        view_scroll_track(view, delta);
+    }
+
+    view_flush(view);
 }
 
 static EVENT_HANDLER(MOUSE_MOVED)
@@ -3136,7 +3196,8 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
 
     if (!event_loop_take_slot(event_loop)) {
         debug("%s: event queue is full, dropping event %d..\n", __FUNCTION__, type);
-        if (context && (type == MOUSE_DOWN || type == MOUSE_UP || type == MOUSE_DRAGGED || type == MOUSE_MOVED || type == MOUSE_SCROLLED)) CFRelease(context);
+        if (context && (type == MOUSE_DOWN || type == MOUSE_UP || type == MOUSE_DRAGGED || type == MOUSE_MOVED || type == MOUSE_SCROLLED ||
+                        (type == MOUSE_SCROLL_TRACKED && param1 == MOUSE_SCROLL_BEGAN))) CFRelease(context);
         else if (context && type == RFS_LOAD_RESULT) free(context);
         return;
     }

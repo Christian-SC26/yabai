@@ -69,6 +69,7 @@ struct window_slide
     float end_x, end_y;
     float w, h;
     uint64_t start;
+    float duration; // in seconds, layout_animation_duration if 0
 
     // NOTE: the center must stay between these if is_bounded (window_slide_bound_x), at every width the window can have.
     bool is_bounded;
@@ -303,6 +304,9 @@ struct view
     int window_gap;
     uint32_t auto_balance;
     float scroll_offset;
+    uint64_t scroll_tracked_time;
+    uint64_t scroll_order_hash;
+    float scroll_settle_duration;
     uint32_t linear_window_id;
     int linear_index;
     uint32_t uncovered_window_id;
@@ -389,6 +393,9 @@ void view_flush(struct view *view);
 void view_flush_direct(struct view *view);
 void view_update(struct view *view);
 void view_scroll_by(struct view *view, int columns);
+void view_scroll_track(struct view *view, float delta);
+bool view_scroll_catch(struct view *view);
+void view_scroll_settle(struct view *view, float velocity);
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
 void view_scroll_reset_columns(struct view *view);
 bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id);
