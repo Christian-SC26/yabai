@@ -585,7 +585,7 @@ ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheLeft)
     view_scroll_park(&cols.view, (struct view_neighbors) { .left = true });
 
     ANGRY_ASSERT_ALL("expected the column past the left edge to be placed behind the outermost one in view",
-                     cols.first.placed.x == 0.0f,
+                     cols.first.placed.x == -246.0f,
                      !cols.first.is_parked,
                      cols.first.order_below == 8102,
                      cols.second.order_below == 0 && cols.third.order_below == 0);
@@ -599,26 +599,66 @@ ANGRY_TEST(showsNextScrollColumnBelowTheOneInViewNextToDisplay)
     int saved_peek    = g_window_manager.scroll_peek_width;
     float saved_width = g_window_manager.scroll_column_width;
     g_window_manager.scroll_peek_width = 24;
-    g_window_manager.scroll_column_width = 0.66f;
+    g_window_manager.scroll_column_width = 0.9f;
 
     cols.view.scroll_offset = 0;
     view_scroll_apply(&cols.view, view_scroll_band(&cols.view), (struct view_neighbors) { .right = true });
     bool right = cols.first.placed.x == 0.0f &&
-                 cols.second.placed.x + cols.second.placed.w == 1000.0f &&
+                 cols.second.placed.x + 0.5f * cols.second.placed.w < 1000.0f &&
+                 cols.second.placed.x + 0.5f * cols.second.placed.w >= 998.0f &&
                  cols.second.order_below == 8101 && cols.third.order_below == 8102;
     float strip = 1000.0f - (cols.first.placed.x + cols.first.placed.w);
 
     cols.view.scroll_offset = 10000;
     view_scroll_apply(&cols.view, view_scroll_band(&cols.view), (struct view_neighbors) { .left = true });
     bool left = cols.third.placed.x + cols.third.placed.w == 1000.0f &&
-                cols.second.placed.x == 0.0f && cols.first.placed.x == 0.0f &&
+                cols.second.placed.x + 0.5f * cols.second.placed.w > 0.0f &&
+                cols.second.placed.x + 0.5f * cols.second.placed.w <= 2.0f &&
+                cols.first.placed.x == cols.second.placed.x &&
                 cols.second.order_below == 8103 && cols.first.order_below == 8102;
 
     g_window_manager.scroll_peek_width = saved_peek;
     g_window_manager.scroll_column_width = saved_width;
 
-    ANGRY_ASSERT_ALL("expected the next column to stop at the edge with a display next to it and show from below the one in view",
-                     right, left, strip > 300.0f);
+    ANGRY_ASSERT_ALL("expected the next column to stop with half of it past the edge with a display next to it and show from below the one in view",
+                     right, left, strip > 100.0f);
+}
+
+ANGRY_TEST(coversWideScrollColumnThatIsNotNext)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    // NOTE: a wide column in view and a narrow one at the edge, then the next one and one further away.
+    struct window_node fourth = { .parent = &cols.third, .window_count = 1, .window_order = { 8104 }, .window_list = { 8104 } };
+    struct window_node next   = { .parent = &cols.third, .window_count = 1, .window_order = { 8103 }, .window_list = { 8103 } };
+    cols.third = (struct window_node) { .parent = &cols.root, .left = &next, .right = &fourth };
+
+    cols.first.area  = (struct area) {    0, 0, 790, 600 };
+    cols.second.area = (struct area) {  800, 0, 200, 600 };
+    next.area        = (struct area) { 1010, 0, 300, 600 };
+    fourth.area      = (struct area) { 1320, 0, 700, 600 };
+
+    struct window_node *leaves[] = { &cols.first, &cols.second, &next, &fourth };
+    for (int i = 0; i < 4; ++i) view_place_node(leaves[i], leaves[i]->area);
+    view_scroll_park(&cols.view, (struct view_neighbors) { .right = true });
+
+    bool covered = next.placed.x == 849.0f && !next.is_parked &&
+                   fourth.placed.x == 0.0f && fourth.is_parked && fourth.parked_x == 649.0f &&
+                   fourth.order_below == 8103;
+
+    // NOTE: none is wide enough, and the first one reaches the other edge.
+    cols.first.area = (struct area) { -10, 0, 600, 600 };
+    for (int i = 0; i < 4; ++i) view_place_node(leaves[i], leaves[i]->area);
+    view_scroll_park(&cols.view, (struct view_neighbors) { .right = true });
+    bool opposite = fourth.placed.x + 700.0f == 590.0f && fourth.is_parked && fourth.parked_x == 649.0f;
+
+    for (int i = 0; i < 4; ++i) view_place_node(leaves[i], leaves[i]->area);
+    view_scroll_park(&cols.view, (struct view_neighbors) { .left = true, .right = true });
+    bool stopped = fourth.placed.x == 649.0f && !fourth.is_parked;
+
+    ANGRY_ASSERT_ALL("expected a wide column behind the next one to be covered, or else to go past an edge without a display",
+                     covered, opposite, stopped);
 }
 
 ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheRight)
@@ -636,7 +676,7 @@ ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheRight)
     view_scroll_park(&cols.view, (struct view_neighbors) { .right = true });
 
     ANGRY_ASSERT_ALL("expected the column past the right edge to be placed behind the outermost one in view",
-                     cols.third.placed.x == 505.0f,
+                     cols.third.placed.x == 751.0f,
                      cols.third.order_below == 8102,
                      cols.third.is_order_forward,
                      cols.first.order_below == 0 && cols.second.order_below == 0);

@@ -1035,8 +1035,8 @@ static struct window_node *window_node_layout_root(struct window_node *node)
 }
 
 //
-// NOTE: a window that is mostly on another display is moved to the space shown there by macOS, so windows must not
-// go past an edge that has a display on the other side.
+// NOTE: a window that is mostly on another display is moved to the space shown there by macOS, so not more than half
+// of a window can go past an edge that has a display on the other side. That half does not show on the other display.
 //
 struct view_neighbors
 {
@@ -1180,6 +1180,7 @@ static inline void view_place_node(struct window_node *node, struct area placed)
     node->placed      = placed;
     node->is_placed   = true;
     node->is_parked   = false;
+    node->parked_x    = placed.x;
     node->is_zoomed   = false;
     node->order_below = 0;
     node->is_order_forward = false;
@@ -1189,9 +1190,74 @@ static inline void view_place_node(struct window_node *node, struct area placed)
 // NOTE: macOS keeps a part of every window on the display, so columns that are scrolled out of view would pile
 // up at its edges. Park them behind the outermost column that is in view instead. Their area stays where the
 // column would be, which is where an animation shows them going. At an edge with another display next to it, a
-// column can not go past the edge: it stops there, below the ones in view, and shows the part that is not covered.
+// column goes past the edge by half of its width at most: it stops there, below the ones in view, and the next one
+// shows the part that is not covered.
 //
 #define SCROLL_MIN_VISIBLE_WIDTH 1.0f
+
+static float view_scroll_stop_x(struct view *view, struct view_neighbors neighbors, struct window_node *node)
+{
+    bool has_padding = view_check_flag(view, VIEW_ENABLE_PADDING);
+    float left  = view->root->area.x - (has_padding ? view->left_padding : 0);
+    float right = view->root->area.x + view->root->area.w + (has_padding ? view->right_padding : 0);
+    float half  = 0.5f * node->area.w;
+
+    float x = node->area.x;
+    if (neighbors.right) x = min(x, floorf(right - half) - 1.0f);
+    if (neighbors.left)  x = max(x, ceilf(left - half) + 1.0f);
+    return x;
+}
+
+//
+// NOTE: a wide column that stopped at the edge can still reach past a narrow one in view, and show in the gap beside
+// it. Unless it is the next column and there is room to show it, it is parked behind a column in view that is wide
+// enough to cover it, or else past the opposite edge if there is no display. It still slides from where it stopped.
+//
+static void view_scroll_cover(struct view *view, struct view_neighbors neighbors, struct window_node *first, struct window_node *last)
+{
+    bool has_padding = view_check_flag(view, VIEW_ENABLE_PADDING);
+    float left  = view->root->area.x - (has_padding ? view->left_padding : 0);
+    float right = view->root->area.x + view->root->area.w + (has_padding ? view->right_padding : 0);
+    float first_end = first->area.x + first->area.w;
+    float last_end  = last->area.x + last->area.w;
+
+    struct window_node *prev = NULL;
+    struct window_node *next = NULL;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+        if (first->area.x > left && node->area.x < first->area.x && (!prev || node->area.x > prev->area.x)) prev = node;
+        if (last_end < right     && node->area.x > last->area.x  && (!next || node->area.x < next->area.x)) next = node;
+    }
+
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node) || node->is_parked || node == prev || node == next) continue;
+
+        bool past_last  = node->area.x > last->area.x  && node->placed.x < last->area.x;
+        bool past_first = node->area.x < first->area.x && node->placed.x + node->area.w > first_end;
+        if (!past_last && !past_first) continue;
+
+        struct window_node *cover = window_node_find_first_leaf(view->root);
+        for (; cover; cover = window_node_find_next_leaf(cover)) {
+            if (!window_node_is_occupied(cover) || cover->area.x < first->area.x || cover->area.x > last->area.x) continue;
+            if (cover->area.w >= node->area.w) break;
+        }
+
+        float x;
+        if (cover) {
+            x = cover->area.x;
+        } else if (past_last && !neighbors.left && first->area.x <= left) {
+            x = first_end - node->area.w;
+        } else if (past_first && !neighbors.right && last_end >= right) {
+            x = last->area.x;
+        } else {
+            continue;
+        }
+
+        node->is_parked = true;
+        node->parked_x  = node->placed.x;
+        node->placed.x  = x;
+    }
+}
 
 static void view_scroll_park(struct view *view, struct view_neighbors neighbors)
 {
@@ -1206,8 +1272,7 @@ static void view_scroll_park(struct view *view, struct view_neighbors neighbors)
         float visible = min(node->area.x + node->area.w, right) - max(node->area.x, left);
         bool is_parked = visible < min(SCROLL_MIN_VISIBLE_WIDTH, node->area.w);
 
-        if (neighbors.left  && node->area.x < left - 1.0f) continue;
-        if (neighbors.right && node->area.x + node->area.w > right + 1.0f) continue;
+        if (view_scroll_stop_x(view, neighbors, node) != node->area.x) continue;
 
         node->is_parked = is_parked;
         if (is_parked) continue;
@@ -1219,8 +1284,7 @@ static void view_scroll_park(struct view *view, struct view_neighbors neighbors)
     if (!first) {
         for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
             node->is_parked = false;
-            if (neighbors.right) node->placed.x = min(node->placed.x, right - node->area.w);
-            if (neighbors.left)  node->placed.x = max(node->placed.x, left);
+            node->placed.x  = view_scroll_stop_x(view, neighbors, node);
         }
         return;
     }
@@ -1235,9 +1299,9 @@ static void view_scroll_park(struct view *view, struct view_neighbors neighbors)
 
         // NOTE: one that is wider than the column it is behind reaches past the edge of the display.
         if (node->area.x < first->area.x) {
-            node->placed.x = neighbors.left ? left : first->area.x + first->area.w - node->area.w;
+            node->placed.x = neighbors.left ? view_scroll_stop_x(view, neighbors, node) : first->area.x + first->area.w - node->area.w;
         } else if (node->area.x > last->area.x) {
-            node->placed.x = neighbors.right ? right - node->area.w : last->area.x;
+            node->placed.x = neighbors.right ? view_scroll_stop_x(view, neighbors, node) : last->area.x;
         }
 
         if (node->placed.x != node->area.x) {
@@ -1256,6 +1320,8 @@ static void view_scroll_park(struct view *view, struct view_neighbors neighbors)
 
         prev = node;
     }
+
+    view_scroll_cover(view, neighbors, first, last);
 }
 
 //
@@ -1274,7 +1340,7 @@ static void view_order_linear_window(struct view *view, struct window_node *node
 
     if (!scripting_addition_order_window(node->window_order[0], -1, below) && node->is_parked) {
         node->is_parked = false;
-        node->placed    = node->area;
+        node->placed.x  = node->parked_x;
     }
 }
 
@@ -1344,7 +1410,8 @@ bool view_scroll_order_uncovered(struct view *view, struct window_node *node, ui
     int count = view_scroll_columns_in_view(view, window_list, array_count(window_list));
 
     view->uncovered_window_id = 0;
-    if (node->is_parked || node->zoom || node->placed.x == node->area.x) return false;
+    if (node->is_parked && node->parked_x == node->area.x) return false;
+    if (node->zoom || node->placed.x == node->area.x) return false;
 
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
     if (!focused || focused == node || focused->is_zoomed) return false;
@@ -1786,7 +1853,7 @@ static void view_flush_linear(struct view *view)
             .wid    = window->id,
             .from_x = window->is_parked ? window->parked_x : is_pulled ? seen_x : frame.origin.x,
             .from_y = frame.origin.y,
-            .to_x   = node->is_parked ? node->area.x : area.x,
+            .to_x   = node->is_parked ? node->parked_x : area.x,
             .to_y   = area.y,
             .end_x  = area.x,
             .end_y  = area.y,
@@ -1794,18 +1861,21 @@ static void view_flush_linear(struct view *view)
             .h      = area.h
         };
 
+        // NOTE: one that stays covered must not show while the column that covers it moves.
+        slide.is_jump = window->is_parked && node->is_parked && node->parked_x != node->area.x;
+
         if (is_other_display) {
             float half = 0.5f * area.w;
             float low  = min(slide.from_x, min(slide.to_x, slide.end_x)) + half;
             float high = max(slide.from_x, max(slide.to_x, slide.end_x)) + half;
-            slide.is_jump = low <= CGRectGetMinX(bounds) || high >= CGRectGetMaxX(bounds);
+            slide.is_jump |= low <= CGRectGetMinX(bounds) || high >= CGRectGetMaxX(bounds);
         }
 
         bool same_origin = fabs(frame.origin.x - area.x) < 1.0 && fabs(frame.origin.y - area.y) < 1.0;
         if (!same_origin || !same_size || is_elsewhere || window->is_parked != node->is_parked) ts_buf_push(slide_list, slide);
 
         window->is_parked    = node->is_parked;
-        window->parked_x     = node->area.x;
+        window->parked_x     = node->parked_x;
         window->placed_x     = area.x;
         window->frame.origin = CGPointMake(area.x, area.y);
     }
