@@ -1,18 +1,13 @@
 #!/bin/bash
 #
-# Try the scroll and accordion layouts before they are in a release.
+# Try the scroll and accordion layouts, and put everything back afterwards.
 #
-#   git clone https://github.com/Christian-SC26/yabai && cd yabai
-#   examples/try-layouts.sh install     build this version and run it instead of the installed yabai
-#   examples/try-layouts.sh start       use the scroll layout on the current space, and add key bindings
-#   examples/try-layouts.sh stop        put the layouts, settings and key bindings back
-#   examples/try-layouts.sh uninstall   the same, and go back to the yabai you had
+#   try-layouts.sh start [scroll|accordion] [space]    use the layout and add key bindings (default: scroll, here)
+#   try-layouts.sh stop                                put the layouts, settings and key bindings back
+#   try-layouts.sh report                              print what is useful in a bug report (no window titles)
 #
-#   start [scroll|accordion] [space]    choose the layout and space; can be used for several spaces
-#   report                              print what is useful in a bug report (no window titles)
-#
-# Requires an installed yabai that works, and Xcode or its command line tools for install. Windows only slide with
-# the scripting addition loaded (SIP partially disabled); without it they jump to their place. skhd is optional.
+# Requires yabai 7.12.0. Can be started for several spaces. Windows only slide with the scripting addition loaded
+# (SIP partially disabled); without it they jump to their place. skhd is optional.
 #
 set -u
 
@@ -33,64 +28,12 @@ skhdrc() {
 
 current_space() { yabai -m query --spaces --space | sed -n 's/.*"index":\([0-9]*\).*/\1/p' | head -1; }
 
-wait_for_yabai() {
-    for _ in $(seq 50); do yabai -m query --displays >/dev/null 2>&1 && return 0; sleep 0.2; done
-    return 1
-}
-
-restart() {
-    yabai --restart-service
-    if ! wait_for_yabai; then
-        echo "yabai does not answer yet. This build has another signature, so macOS asks for access again:"
-        echo "turn yabai off and on in System Settings > Privacy & Security, where you allowed it before."
-        echo "Waiting for up to two minutes.."
-        for _ in $(seq 12); do wait_for_yabai && break; done
-        wait_for_yabai || die "Still no answer. Run 'yabai --restart-service' after you gave it access."
-    fi
-    if csrutil status | grep -q "status: enabled"; then
-        echo "SIP is enabled, so the scripting addition is not loaded. Windows will not slide."
-    else
-        echo "Loading the scripting addition, which restarts the Dock once (asks for your password):"
-        sudo yabai --load-sa; sleep 4; sudo yabai --load-sa
-    fi
-}
-
 case "${1:-}" in
-install)
-    cd "$(dirname "$SELF")/.." || exit 1
-    [ -f makefile ] && [ -d src ] || die "Run install from a clone of the repository."
-    target="$(command -v yabai)" || die "yabai is not installed."
-    while [ -L "$target" ]; do
-        link="$(readlink "$target")"
-        case "$link" in /*) target="$link";; *) target="$(dirname "$target")/$link";; esac
-    done
-    [ -w "$(dirname "$target")" ] || die "$(dirname "$target") is not writable."
-
-    echo "Building.."
-    log="$(mktemp)"; make install >"$log" 2>&1 || { tail -20 "$log"; die "The build failed, nothing was changed."; }
-
-    mkdir -p "$STATE"
-    if [ ! -f "$STATE/yabai" ]; then
-        cp "$target" "$STATE/yabai" && echo "$target" > "$STATE/target" || die "Could not save the installed yabai."
-    fi
-    rm -f "$target" && cp bin/yabai "$target" && chmod 755 "$target" || die "Could not replace $target, your copy is $STATE/yabai"
-    restart
-    echo "Done. Next: $0 start"
-    ;;
-uninstall)
-    "$SELF" stop
-    [ -f "$STATE/yabai" ] || die "No saved yabai found in $STATE."
-    target="$(cat "$STATE/target")"
-    rm -f "$target" && cp "$STATE/yabai" "$target" && chmod 555 "$target" || die "Could not restore $target, your copy is $STATE/yabai"
-    rm -f "$STATE/yabai" "$STATE/target"
-    restart
-    echo "Done, you are back on $(yabai --version)."
-    ;;
 start)
     layout="${2:-scroll}"
     case "$layout" in scroll|accordion) ;; *) die "The layout is scroll or accordion.";; esac
     yabai -m query --displays >/dev/null 2>&1 || die "yabai is not running."
-    conf layout_animation_duration >/dev/null 2>&1 || die "This yabai does not have the layouts yet. First: $0 install"
+    conf layout_animation_duration >/dev/null 2>&1 || die "This yabai does not have the layouts, 7.12.0 or later is required."
     space="${3:-$(current_space)}"
     old_layout="$(conf --space "$space" layout)" || die "Space $space was not found."
 
@@ -195,6 +138,6 @@ function run(argv) {
 J
     ;;
 *)
-    sed -n '3,15p' "$SELF" | sed 's/^# \{0,1\}//'
+    sed -n '3,10p' "$SELF" | sed 's/^# \{0,1\}//'
     ;;
 esac

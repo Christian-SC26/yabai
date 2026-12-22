@@ -57,6 +57,7 @@ Real fullscreen is a port of [RealFullScreen](https://github.com/Christian-SC26/
 ## What's different from upstream
 
 - **Real fullscreen.** A window fills the whole display without a new space, with the menu bar, Dock and title bar hidden. Pick apps and options with rules. See [Real fullscreen](#real-fullscreen).
+- **`scroll` and `accordion` layouts.** `scroll` keeps windows in a horizontal row that moves with focus. `accordion` expands the focused window and keeps the title bars of the others in view. Set one with `yabai -m space --layout scroll`. The windows slide to their place if the scripting addition is loaded.
 - **Scripting addition on macOS 27.0–27.3.** `sudo yabai --load-sa` works on macOS 27. On 27.2+, where Apple removed the Dock function for moving spaces, `space --move`, `--swap` and `--display` move spaces through the WindowServer instead.
 - **Space switching with SIP enabled.** `yabai -m space --focus` works without the scripting addition on macOS 27. Jumps across several spaces land on the right space (7.1.37). The swipe direction follows your natural scrolling setting, or set it with `space_gesture_natural_scrolling`.
 - **Focus fixes.** Activating an app switches to its space, even after `space --focus`. Focusing an empty space stays there. Focus and the menu bar stay in sync after Mission Control.
