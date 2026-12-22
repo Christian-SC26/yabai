@@ -615,6 +615,27 @@ bool scripting_addition_move_window_list(struct window_slide *window_list, int w
 }
 
 //
+// NOTE: a payload ignores a message it does not know, and sending that still succeeds. One from before an update keeps
+// running in the Dock until --load-sa runs, so ask for its version before relying on a message that was added later.
+//
+static bool scripting_addition_is_payload_outdated(void)
+{
+    static bool is_reported;
+
+    uint32_t attrib = 0;
+    char version[SA_SOCKET_BUFF_LEN] = {0};
+    if (!scripting_addition_request_handshake(version, &attrib)) return false;
+
+    bool result = !string_equals(version, OSAX_VERSION);
+    if (result && !is_reported) {
+        notify("scripting-addition", "payload v%s is outdated (expected v%s), run 'sudo yabai --load-sa'", version, OSAX_VERSION);
+    }
+
+    is_reported = result;
+    return result;
+}
+
+//
 // NOTE: orders windows and moves them. All of the order changes at once, but it can be seen a few milliseconds after the
 // moves (WINDOW_HELD_MS).
 //
@@ -622,7 +643,7 @@ bool scripting_addition_arrange_window_list(struct window_order *order_list, int
 {
     if (!order_count) return !window_count || scripting_addition_move_window_list(window_list, window_count);
 
-    if (order_count + window_count > SA_LIST_ARRANGE_MAX_COUNT) {
+    if (order_count + window_count > SA_LIST_ARRANGE_MAX_COUNT || scripting_addition_is_payload_outdated()) {
         for (int i = 0; i < order_count; ++i) {
             if (!scripting_addition_order_window(order_list[i].wid, order_list[i].order, order_list[i].other_wid)) return false;
         }

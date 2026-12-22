@@ -1337,6 +1337,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(failsHandshakeRequestWhenSocketServerIsAbsent)                  \
     ANGRY_ENTRY(returnsExpectedAttributesForOperatingSystemVersion)             \
     ANGRY_ENTRY(performsValidationFailingWhenSocketIsAbsent)                    \
+    ANGRY_ENTRY(ordersWindowsWithMessagesThatAnOutdatedPayloadKnows)            \
+    ANGRY_ENTRY(arrangesWindowsInOneMessageWithTheCurrentPayload)               \
     ANGRY_ENTRY(evaluatesSystemIntegrityProtectionCompatibility)                \
     ANGRY_ENTRY(attemptsMachLoaderPayloadInjection)                             \
     ANGRY_ENTRY(uninstallsScriptingAdditionWithPermissionChecks)                \
