@@ -307,7 +307,7 @@ Space Settings
 
 *layout* ['bsp|stack|float|scroll|accordion']::
     Set the layout of the selected space. +
-    'scroll': Lay out windows as horizontal columns whose width is *scroll_column_width*, scrolling to keep the focused column visible. Columns outside of the visible part are kept behind the outermost visible one, and never on a display next to it. +
+    'scroll': Lay out windows as horizontal columns whose width is *scroll_column_width*, scrolling to keep the focused column visible. Columns outside of the visible part are kept behind the outermost visible one. At an edge with another display next to it, the next column stops at the edge and shows from below the visible one. +
     'accordion': Give the focused window the full height and collapse the other windows into *accordion_ribbon_width* ribbons.
 
 *split_type* ['vertical|horizontal|auto']::
