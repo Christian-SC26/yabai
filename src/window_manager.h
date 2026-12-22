@@ -110,6 +110,10 @@ struct window_manager
     float normal_window_opacity;
     float window_opacity_duration;
     bool window_native_tabs;
+    float scroll_column_width;
+    bool scroll_reversed;
+    int accordion_ribbon_width;
+    bool focus_loop;
     float window_animation_duration;
     int window_animation_easing;
     struct rgba_color insert_feedback_color;

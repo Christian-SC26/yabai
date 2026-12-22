@@ -534,6 +534,53 @@ static void angry_tiled_pair_end(struct angry_tiled_pair *pair)
     pair->view->root = pair->saved_root;
 }
 
+ANGRY_TEST(wrapsFocusAcrossEndsOfLoopingLayout)
+{
+    struct angry_tiled_pair pair;
+    angry_tiled_pair_begin(&pair);
+    enum view_type saved_layout = pair.view->layout;
+    bool saved_loop = g_window_manager.focus_loop;
+    pair.view->layout = VIEW_SCROLL;
+    g_window_manager.focus_loop = true;
+
+    struct window *wrapped_next = window_manager_find_next_managed_window(&g_space_manager, &g_window_manager, &pair.large);
+    struct window *wrapped_prev = window_manager_find_prev_managed_window(&g_space_manager, &g_window_manager, &pair.small);
+    uint32_t next_wid = wrapped_next ? wrapped_next->id : 0;
+    uint32_t prev_wid = wrapped_prev ? wrapped_prev->id : 0;
+
+    pair.view->layout = saved_layout;
+    g_window_manager.focus_loop = saved_loop;
+    angry_tiled_pair_end(&pair);
+
+    ANGRY_ASSERT_ALL("focus must loop through the ends of a scroll layout",
+                     next_wid == pair.small.id,
+                     prev_wid == pair.large.id);
+}
+
+ANGRY_TEST(keepsFocusAtEndsOutsideLoopingLayoutOrWhenDisabled)
+{
+    struct angry_tiled_pair pair;
+    angry_tiled_pair_begin(&pair);
+    enum view_type saved_layout = pair.view->layout;
+    bool saved_loop = g_window_manager.focus_loop;
+
+    pair.view->layout = VIEW_SCROLL;
+    g_window_manager.focus_loop = false;
+    struct window *disabled_next = window_manager_find_next_managed_window(&g_space_manager, &g_window_manager, &pair.large);
+
+    pair.view->layout = VIEW_BSP;
+    g_window_manager.focus_loop = true;
+    struct window *bsp_next = window_manager_find_next_managed_window(&g_space_manager, &g_window_manager, &pair.large);
+    struct window *bsp_prev = window_manager_find_prev_managed_window(&g_space_manager, &g_window_manager, &pair.small);
+    bool stopped = ANGRY_ALL((disabled_next == NULL), (bsp_next == NULL), (bsp_prev == NULL));
+
+    pair.view->layout = saved_layout;
+    g_window_manager.focus_loop = saved_loop;
+    angry_tiled_pair_end(&pair);
+
+    ANGRY_ASSERT(stopped, "focus must stop at the ends unless the layout loops and the setting is on");
+}
+
 ANGRY_TEST(findsFirstManagedWindowOnActiveSpace)
 {
     struct angry_tiled_pair pair;
@@ -2271,6 +2318,35 @@ ANGRY_TEST(keepsWindowManagedAfterCrossSpaceWarp)
                      a_managed_on_b,
                      a_in_b,
                      a_not_in_a);
+}
+
+ANGRY_TEST(relayoutsAccordionViewAfterSameSpaceSwap)
+{
+    struct angry_tiled_pair pair;
+    angry_tiled_pair_begin(&pair);
+    enum view_type saved_layout = pair.view->layout;
+    int saved_ribbon = g_window_manager.accordion_ribbon_width;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    pair.view->layout = VIEW_ACCORDION;
+    g_window_manager.accordion_ribbon_width = 100;
+    g_window_manager.focused_window_id = pair.small.id;
+    angry_place_window(pair.small.id, g_mock_active_space);
+    angry_place_window(pair.large.id, g_mock_active_space);
+
+    enum window_op_error err = window_manager_swap_window(&g_space_manager, &g_window_manager, &pair.small, &pair.large);
+
+    bool swapped = pair.left.window_list[0] == pair.large.id && pair.right.window_list[0] == pair.small.id;
+    bool relaid_out = pair.left.area.h == 100.0f && pair.right.area.y == pair.root.area.y + 100.0f && pair.right.area.h > 100.0f;
+
+    pair.view->layout = saved_layout;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+    g_window_manager.focused_window_id = saved_focus;
+    angry_tiled_pair_end(&pair);
+
+    ANGRY_ASSERT_ALL("swapping windows in an accordion view must swap nodes and relayout around the focused window",
+                     err == WINDOW_OP_ERROR_SUCCESS,
+                     swapped,
+                     relaid_out);
 }
 
 ANGRY_TEST(keepsSwappedWindowsManagedAfterCrossSpaceSwap)

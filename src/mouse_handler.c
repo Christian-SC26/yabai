@@ -246,6 +246,9 @@ void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, st
         }
     }
 
+    if (view_is_linear_layout(src_view)) view_update(src_view);
+    if (dst_view != src_view && view_is_linear_layout(dst_view)) view_update(dst_view);
+
     struct window_capture *window_list = NULL;
     window_node_capture_windows(src_node, &window_list);
     window_node_capture_windows(dst_node, &window_list);

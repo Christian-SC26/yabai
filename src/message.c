@@ -60,6 +60,10 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_WINDOW_GAP            "window_gap"
 #define COMMAND_CONFIG_SPLIT_RATIO           "split_ratio"
 #define COMMAND_CONFIG_SPLIT_TYPE            "split_type"
+#define COMMAND_CONFIG_SPLIT_ALGO            "split_algorithm"
+#define COMMAND_CONFIG_SCROLL_COLUMN_WIDTH   "scroll_column_width"
+#define COMMAND_CONFIG_SCROLL_REVERSED       "scroll_reversed"
+#define COMMAND_CONFIG_ACCORDION_RIBBON_WIDTH "accordion_ribbon_width"
 #define COMMAND_CONFIG_AUTO_BALANCE          "auto_balance"
 #define COMMAND_CONFIG_MOUSE_MOD             "mouse_modifier"
 #define COMMAND_CONFIG_MOUSE_ACTION1         "mouse_action1"
@@ -67,6 +71,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_MOUSE_DROP_ACTION     "mouse_drop_action"
 #define COMMAND_CONFIG_MOUSE_BSP_LIVE_RESIZE "mouse_bsp_live_resize"
 #define COMMAND_CONFIG_MOUSE_LIVE_RESIZE     "mouse_live_resize"
+#define COMMAND_CONFIG_FOCUS_LOOP            "focus_loop"
 #define COMMAND_CONFIG_EXTERNAL_BAR          "external_bar"
 #define COMMAND_CONFIG_SKIP_SPACE_ANIMATION  "skip_window_focus_animation"
 #define COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING "space_gesture_natural_scrolling"
@@ -94,9 +99,17 @@ extern bool g_verbose;
 #define ARGUMENT_CONFIG_LAYOUT_BSP            "bsp"
 #define ARGUMENT_CONFIG_LAYOUT_STACK          "stack"
 #define ARGUMENT_CONFIG_LAYOUT_FLOAT          "float"
+#define ARGUMENT_CONFIG_LAYOUT_SCROLL         "scroll"
+#define ARGUMENT_CONFIG_LAYOUT_ACCORDION      "accordion"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_Y          "vertical"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_X          "horizontal"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_AUTO       "auto"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST    "longest_side"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST   "shortest_side"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE  "alternate_axis"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL     "spiral"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE    "dwindle"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN     "golden"
 #define ARGUMENT_CONFIG_MOUSE_MOD_ALT         "alt"
 #define ARGUMENT_CONFIG_MOUSE_MOD_SHIFT       "shift"
 #define ARGUMENT_CONFIG_MOUSE_MOD_CMD         "cmd"
@@ -129,6 +142,7 @@ extern bool g_verbose;
 #define COMMAND_SPACE_BALANCE  "--balance"
 #define COMMAND_SPACE_MIRROR   "--mirror"
 #define COMMAND_SPACE_ROTATE   "--rotate"
+#define COMMAND_SPACE_SCROLL   "--scroll"
 #define COMMAND_SPACE_PADDING  "--padding"
 #define COMMAND_SPACE_GAP      "--gap"
 #define COMMAND_SPACE_TOGGLE   "--toggle"
@@ -153,6 +167,8 @@ extern bool g_verbose;
 #define ARGUMENT_SPACE_LAYOUT_BSP   "bsp"
 #define ARGUMENT_SPACE_LAYOUT_STACK "stack"
 #define ARGUMENT_SPACE_LAYOUT_FLT   "float"
+#define ARGUMENT_SPACE_LAYOUT_SCROLL "scroll"
+#define ARGUMENT_SPACE_LAYOUT_ACCORDION "accordion"
 /* ----------------------------------------------------------------------------- */
 
 /* --------------------------------DOMAIN WINDOW-------------------------------- */
@@ -391,6 +407,26 @@ static bool token_is_positive_integer(struct token token, int *value)
     return true;
 }
 
+static bool token_is_integer(struct token token, int *value)
+{
+    if (!token_is_valid(token)) return false;
+
+    int start = token.text[0] == '-' ? 1 : 0;
+    if (start == token.length) return false;
+
+    long long parsed = 0;
+    for (int i = start; i < token.length; ++i) {
+        char c = token.text[i];
+        if (!(c >= '0' && c <= '9')) return false;
+        parsed = parsed * 10 + token_char_int_table[(int)c];
+        if (parsed > 2147483648LL) return false;
+    }
+
+    if (start == 0 && parsed > 2147483647LL) return false;
+    *value = start ? (int)(-parsed) : (int)parsed;
+    return true;
+}
+
 static bool token_is_hexadecimal(struct token token, uint32_t *value)
 {
     *value = 0;
@@ -449,6 +485,25 @@ static struct token_value token_to_value(struct token token)
     }
 
     return value;
+}
+
+static bool token_to_split_algorithm(struct token value, enum split_algorithm *algorithm)
+{
+    if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST)) {
+        *algorithm = SPLIT_ALGO_LONGEST_SIDE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST)) {
+        *algorithm = SPLIT_ALGO_SHORTEST_SIDE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE)) {
+        *algorithm = SPLIT_ALGO_ALTERNATE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL) || token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE)) {
+        *algorithm = SPLIT_ALGO_SPIRAL;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN)) {
+        *algorithm = SPLIT_ALGO_GOLDEN;
+    } else {
+        return false;
+    }
+
+    return true;
 }
 
 static inline void daemon_fail(FILE *rsp, char *fmt, ...)
@@ -1745,6 +1800,24 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                     } else {
                         daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
                     }
+                } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_SCROLL)) {
+                    if (space_is_user(sel_sid)) {
+                        view_set_flag(view, VIEW_LAYOUT);
+                        view->layout = VIEW_SCROLL;
+                        view_clear(view);
+                        window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sel_sid);
+                    } else {
+                        daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
+                    }
+                } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_ACCORDION)) {
+                    if (space_is_user(sel_sid)) {
+                        view_set_flag(view, VIEW_LAYOUT);
+                        view->layout = VIEW_ACCORDION;
+                        view_clear(view);
+                        window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sel_sid);
+                    } else {
+                        daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
+                    }
                 } else {
                     daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
                 }
@@ -1757,6 +1830,10 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                     space_manager_set_layout_for_all_spaces(&g_space_manager, VIEW_STACK);
                 } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_FLOAT)) {
                     space_manager_set_layout_for_all_spaces(&g_space_manager, VIEW_FLOAT);
+                } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_SCROLL)) {
+                    space_manager_set_layout_for_all_spaces(&g_space_manager, VIEW_SCROLL);
+                } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_ACCORDION)) {
+                    space_manager_set_layout_for_all_spaces(&g_space_manager, VIEW_ACCORDION);
                 } else {
                     daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
                 }
@@ -1836,6 +1913,68 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 } else {
                     daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
                 }
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPLIT_ALGO)) {
+            struct token value = get_token(&message);
+            struct view *view = sel_sid ? space_manager_find_view(&g_space_manager, sel_sid) : NULL;
+            enum split_algorithm algorithm;
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", split_algorithm_str[view ? view->split_algorithm : g_space_manager.split_algorithm]);
+            } else if (token_to_split_algorithm(value, &algorithm)) {
+                if (view) {
+                    view_set_flag(view, VIEW_SPLIT_ALGO);
+                    view->split_algorithm = algorithm;
+                    view_update(view);
+                    view_flush(view);
+                } else {
+                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, algorithm);
+                }
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SCROLL_COLUMN_WIDTH)) {
+            struct token_value value = token_to_value(get_token(&message));
+            if (value.type == TOKEN_TYPE_INVALID) {
+                fprintf(rsp, "%.4f\n", g_window_manager.scroll_column_width);
+            } else if (value.type == TOKEN_TYPE_FLOAT) {
+                g_window_manager.scroll_column_width = clampf_range(value.float_value, 0.1f, 0.9f);
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SCROLL_REVERSED)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.scroll_reversed]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.scroll_reversed = false;
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_window_manager.scroll_reversed = true;
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_ACCORDION_RIBBON_WIDTH)) {
+            struct token_value value = token_to_value(get_token(&message));
+            if (value.type == TOKEN_TYPE_INVALID) {
+                fprintf(rsp, "%d\n", g_window_manager.accordion_ribbon_width);
+            } else if (value.type == TOKEN_TYPE_INT) {
+                g_window_manager.accordion_ribbon_width = value.int_value;
+                space_manager_update_views_for_layout(&g_space_manager, VIEW_ACCORDION);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_FOCUS_LOOP)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.focus_loop]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.focus_loop = false;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_window_manager.focus_loop = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_MOUSE_MOD)) {
             struct token value = get_token(&message);
@@ -2198,6 +2337,20 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
+        } else if (token_equals(command, COMMAND_SPACE_SCROLL)) {
+            int columns;
+            struct token value = get_token(&message);
+            if (token_is_integer(value, &columns)) {
+                struct view *view = space_manager_find_view(&g_space_manager, acting_sid);
+                if (view->layout != VIEW_SCROLL) {
+                    daemon_fail(rsp, "cannot scroll a space that is not using the scroll layout.\n");
+                } else {
+                    view_scroll_by(view, columns);
+                    view_flush(view);
+                }
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
         } else if (token_equals(command, COMMAND_SPACE_PADDING)) {
             int t, b, l, r;
             char type[MAXLEN];
@@ -2254,6 +2407,18 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
             } else if (token_equals(value, ARGUMENT_SPACE_LAYOUT_FLT)) {
                 if (space_is_user(acting_sid)) {
                     space_manager_set_layout_for_space(&g_space_manager, acting_sid, VIEW_FLOAT);
+                } else {
+                    daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
+                }
+            } else if (token_equals(value, ARGUMENT_SPACE_LAYOUT_SCROLL)) {
+                if (space_is_user(acting_sid)) {
+                    space_manager_set_layout_for_space(&g_space_manager, acting_sid, VIEW_SCROLL);
+                } else {
+                    daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
+                }
+            } else if (token_equals(value, ARGUMENT_SPACE_LAYOUT_ACCORDION)) {
+                if (space_is_user(acting_sid)) {
+                    space_manager_set_layout_for_space(&g_space_manager, acting_sid, VIEW_ACCORDION);
                 } else {
                     daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
                 }
@@ -2566,9 +2731,9 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             if (selector.did_parse && selector.window) {
                 enum window_op_error result = window_manager_swap_window(&g_space_manager, &g_window_manager, acting_window, selector.window);
                 if (result == WINDOW_OP_ERROR_INVALID_SRC_VIEW) {
-                    daemon_fail(rsp, "the acting window is not within a bsp space.\n");
+                    daemon_fail(rsp, "the acting window is not within a managed space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_DST_VIEW) {
-                    daemon_fail(rsp, "the selected window is not within a bsp space.\n");
+                    daemon_fail(rsp, "the selected window is not within a managed space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_SRC_NODE) {
                     daemon_fail(rsp, "the acting window is not managed.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_DST_NODE) {
