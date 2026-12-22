@@ -1302,10 +1302,8 @@ static uint32_t view_scroll_lowest_window(struct view *view)
     return 0;
 }
 
-static void view_order_linear_windows(struct view *view)
+static void view_order_linear_windows_once(struct view *view, uint32_t lowest_id)
 {
-    uint32_t lowest_id = view->layout == VIEW_SCROLL ? view_scroll_lowest_window(view) : 0;
-
     for (struct window_node *node = window_node_find_last_leaf(view->root); node; node = window_node_find_prev_leaf(node)) {
         if (window_node_is_occupied(node) && node->order_below && !node->is_order_forward) view_order_linear_window(view, node, lowest_id);
     }
@@ -1313,6 +1311,44 @@ static void view_order_linear_windows(struct view *view)
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         if (window_node_is_occupied(node) && node->order_below && node->is_order_forward) view_order_linear_window(view, node, lowest_id);
     }
+}
+
+//
+// NOTE: an application raises its window whenever it gets to it. When that happens between looking up the lowest
+// column in view and ordering the others below it, they end up above the one that is the lowest by then.
+//
+#define SCROLL_ORDER_MAX_ATTEMPTS 3
+
+static void view_order_linear_windows(struct view *view)
+{
+    if (view->layout != VIEW_SCROLL) {
+        view_order_linear_windows_once(view, 0);
+        return;
+    }
+
+    uint32_t lowest_id = view_scroll_lowest_window(view);
+    for (int i = 0; i < SCROLL_ORDER_MAX_ATTEMPTS; ++i) {
+        view_order_linear_windows_once(view, lowest_id);
+
+        uint32_t current_id = view_scroll_lowest_window(view);
+        if (current_id == lowest_id) break;
+        lowest_id = current_id;
+    }
+}
+
+//
+// NOTE: a column that stopped at an edge with another display next to it is below the ones in view. Raising it would
+// cover them before they move, so it stays there and they uncover it. Returns false if that does not apply.
+//
+bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id)
+{
+    if (node->is_parked || node->zoom || node->placed.x == node->area.x) return false;
+
+    struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
+    if (!focused || focused == node || focused->is_zoomed) return false;
+
+    uint32_t lowest_id = view_scroll_lowest_window(view);
+    return lowest_id && scripting_addition_order_window(window_id, -1, lowest_id);
 }
 
 static int view_linear_leaf_state(struct view *view, uint32_t window_id, int *index)

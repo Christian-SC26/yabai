@@ -356,6 +356,7 @@ void view_update(struct view *view);
 void view_scroll_by(struct view *view, int columns);
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
 void view_scroll_reset_columns(struct view *view);
+bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id);
 
 static inline struct area window_node_window_area(struct window_node *node)
 {

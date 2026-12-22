@@ -1760,10 +1760,19 @@ void window_manager_focus_window_without_raise(ProcessSerialNumber *window_psn, 
 // that one would hide the movement, so it is placed right below the window that follows it instead. Returns false
 // if this does not apply, or if windows can not be ordered, and the window should be raised as usual.
 //
-bool window_manager_focus_window_below_expanded(struct window_manager *wm, struct window *window)
+bool window_manager_focus_window_uncovered(struct window_manager *wm, struct window *window)
 {
     struct view *view = window_manager_find_managed_window(wm, window);
-    if (!view || view->layout != VIEW_ACCORDION || !space_is_visible(view->sid)) return false;
+    if (!view || !view_is_linear_layout(view) || !space_is_visible(view->sid)) return false;
+
+    if (view->layout == VIEW_SCROLL) {
+        struct window_node *node = view_find_window_node(view, window->id);
+        if (!node || !view_scroll_order_uncovered(view, node, window->id)) return false;
+
+        window_manager_focus_window_without_raise(&window->application->psn, window->id);
+        return true;
+    }
+
     if (!wm->focused_window_id || wm->focused_window_id != view->linear_window_id) return false;
 
     uint32_t next_id = 0;
