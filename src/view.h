@@ -52,6 +52,10 @@ struct window_capture
 {
     struct window *window;
     float x, y, w, h;
+    bool slide_in;
+    bool slide_out;
+    float slide_in_x;
+    float slide_out_x;
 };
 
 struct window_proxy
@@ -70,6 +74,8 @@ struct window_animation
     struct window *window;
     uint32_t wid;
     float x, y, w, h;
+    bool slide_in;
+    float slide_in_x;
     int cid;
     struct window_proxy proxy;
     volatile bool skip;
@@ -171,6 +177,16 @@ struct feedback_window
 struct window_node
 {
     struct area area;
+
+    //
+    // NOTE: scroll and accordion. The area is where the layout shows the node; a window is given the frame
+    // in placed, which can reach further (accordion) or be behind another window (is_parked, scroll).
+    //
+
+    struct area placed;
+    bool is_placed;
+    bool is_parked;
+    uint32_t order_below;
     struct window_node *parent;
     struct window_node *left;
     struct window_node *right;

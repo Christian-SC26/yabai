@@ -401,6 +401,48 @@ ANGRY_TEST(keepsAccordionWindowExpandedWhenFocusLeavesLayout)
                      replaced_h == 552.0f);
 }
 
+ANGRY_TEST(parksScrolledOutColumnBehindEdgeColumn)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8103;
+    window_node_update(&cols.view, &cols.root);
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("expected a column that is out of view to be placed behind the outermost one in view",
+                     cols.first.is_parked && !cols.second.is_parked && !cols.third.is_parked,
+                     cols.first.area.x == -520.0f,
+                     cols.first.placed.x == cols.second.placed.x,
+                     cols.first.order_below == 8102);
+}
+
+ANGRY_TEST(keepsAccordionWindowSizeWhenFocusChanges)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_ACCORDION);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    int saved_ribbon     = g_window_manager.accordion_ribbon_width;
+    g_window_manager.accordion_ribbon_width = 24;
+    g_window_manager.focused_window_id = 8101;
+    window_node_update(&cols.view, &cols.root);
+    float before = cols.second.placed.h;
+
+    g_window_manager.focused_window_id = 8102;
+    window_node_update(&cols.view, &cols.root);
+    float after = cols.second.placed.h;
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+
+    ANGRY_ASSERT_ALL("expected accordion windows to only move when focus changes, each on top of the previous",
+                     before == 552.0f && after == 552.0f,
+                     cols.first.order_below == 8102,
+                     cols.second.order_below == 8103,
+                     cols.third.order_below == 0);
+}
+
 ANGRY_TEST(clampsReversedScrollOffsetAtBothEnds)
 {
     struct angry_three_columns cols;

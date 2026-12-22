@@ -217,9 +217,9 @@ void mouse_drop_action_stack(struct window_manager *wm, struct view *src_view, s
         scripting_addition_order_window(src_window->id, 1, dst_node->window_order[1]);
 
         if (dst_node->zoom) {
-            window_manager_animate_window((struct window_capture) { src_window, dst_node->zoom->area.x, dst_node->zoom->area.y, dst_node->zoom->area.w, dst_node->zoom->area.h });
+            window_manager_animate_window((struct window_capture) { .window = src_window, .x = dst_node->zoom->area.x, .y = dst_node->zoom->area.y, .w = dst_node->zoom->area.w, .h = dst_node->zoom->area.h });
         } else {
-            window_manager_animate_window((struct window_capture) { src_window, dst_node->area.x, dst_node->area.y, dst_node->area.w, dst_node->area.h });
+            window_manager_animate_window((struct window_capture) { .window = src_window, .x = dst_node->area.x, .y = dst_node->area.y, .w = dst_node->area.w, .h = dst_node->area.h });
         }
     }
 }
@@ -246,8 +246,15 @@ void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, st
         }
     }
 
-    if (view_is_linear_layout(src_view)) view_update(src_view);
-    if (dst_view != src_view && view_is_linear_layout(dst_view)) view_update(dst_view);
+    if (view_is_linear_layout(src_view) || view_is_linear_layout(dst_view)) {
+        view_update(src_view);
+        view_flush(src_view);
+        if (dst_view != src_view) {
+            view_update(dst_view);
+            view_flush(dst_view);
+        }
+        return;
+    }
 
     struct window_capture *window_list = NULL;
     window_node_capture_windows(src_node, &window_list);

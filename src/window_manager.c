@@ -332,6 +332,8 @@ void window_manager_remove_managed_window(struct window_manager *wm, uint32_t wi
         window->learned_min_size    = CGSizeZero;
         window->step_requested_size = CGSizeZero;
         window->step_actual_size    = CGSizeZero;
+        window->placed_size         = CGSizeZero;
+        window->is_parked           = false;
     }
 }
 
@@ -580,6 +582,7 @@ static void *window_manager_build_window_proxy_thread_proc(void *data)
     animation->proxy.level = window_level(animation->wid);
     animation->proxy.sub_level = window_sub_level(animation->wid);
     SLSGetWindowBounds(animation->cid, animation->wid, &animation->proxy.frame);
+    if (animation->slide_in) animation->proxy.frame.origin.x = animation->slide_in_x;
     animation->proxy.tx = animation->proxy.frame.origin.x;
     animation->proxy.ty = animation->proxy.frame.origin.y;
     animation->proxy.tw = animation->proxy.frame.size.width;
@@ -687,10 +690,12 @@ void window_manager_animate_window_list_async(struct window_capture *window_list
     for (int i = 0; i < window_count; ++i) {
         context->animation_list[i].window = window_list[i].window;
         context->animation_list[i].wid    = window_list[i].window->id;
-        context->animation_list[i].x      = window_list[i].x;
+        context->animation_list[i].x      = window_list[i].slide_out ? window_list[i].slide_out_x : window_list[i].x;
         context->animation_list[i].y      = window_list[i].y;
         context->animation_list[i].w      = window_list[i].w;
         context->animation_list[i].h      = window_list[i].h;
+        context->animation_list[i].slide_in   = window_list[i].slide_in;
+        context->animation_list[i].slide_in_x = window_list[i].slide_in_x;
         context->animation_list[i].cid    = context->animation_connection;
         context->animation_list[i].skip   = false;
         memset(&context->animation_list[i].proxy, 0, sizeof(struct window_proxy));
@@ -758,7 +763,7 @@ void window_manager_animate_window_list_async(struct window_capture *window_list
 
     TIME_BODY(window_manager_animate_window_list_async___set_frame, {
     for (int i = 0; i < window_count; ++i) {
-        window_manager_set_window_frame(context->animation_list[i].window, context->animation_list[i].x, context->animation_list[i].y, context->animation_list[i].w, context->animation_list[i].h);
+        window_manager_set_window_frame(window_list[i].window, window_list[i].x, window_list[i].y, window_list[i].w, window_list[i].h);
     }
     });
 
@@ -2546,7 +2551,7 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
     scripting_addition_order_window(b->id, 1, a_node->window_order[1]);
 
     struct area area = a_node->zoom ? a_node->zoom->area : a_node->area;
-    window_manager_animate_window((struct window_capture) { b, area.x, area.y, area.w, area.h });
+    window_manager_animate_window((struct window_capture) { .window = b, .x = area.x, .y = area.y, .w = area.w, .h = area.h });
     return WINDOW_OP_ERROR_SUCCESS;
 }
 
@@ -2768,7 +2773,12 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
 
     if (view_is_linear_layout(a_view)) {
         view_update(a_view);
-        if (b_view != a_view) view_update(b_view);
+        view_flush(a_view);
+        if (b_view != a_view) {
+            view_update(b_view);
+            view_flush(b_view);
+        }
+        return WINDOW_OP_ERROR_SUCCESS;
     }
 
     struct window_capture *window_list = NULL;

@@ -93,6 +93,9 @@ struct window
     uint32_t id;
     uint32_t *volatile id_ptr;
     uint64_t pending_rule_generation;
+    bool is_parked;
+    float parked_x;
+    CGSize placed_size;
     CFStringRef role;
     CFStringRef subrole;
     CFStringRef title;
