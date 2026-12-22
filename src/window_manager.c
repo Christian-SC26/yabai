@@ -3256,7 +3256,7 @@ bool window_manager_check_real_fullscreen(struct window_manager *wm, struct wind
 {
     bool was_real_fullscreen = window_check_flag(window, WINDOW_REAL_FULLSCREEN);
     struct view *view = window_manager_find_managed_window(wm, window);
-    if (!was_real_fullscreen && (!view || view->layout != VIEW_BSP)) return false;
+    if (!was_real_fullscreen && (!view || (view->layout != VIEW_BSP && !view_is_linear_layout(view)))) return false;
 
     CGRect frame = window_ax_frame(window);
     uint32_t did = display_manager_point_display_id((CGPoint) { CGRectGetMidX(frame), CGRectGetMidY(frame) });
@@ -3280,7 +3280,7 @@ bool window_manager_check_real_fullscreen(struct window_manager *wm, struct wind
     if (!fills_display) return false;
 
     struct window_node *node = view_find_window_node(view, window->id);
-    if (!node || window_manager_frame_fills_area(frame, node->area)) return false;
+    if (!node || window_manager_frame_fills_area(frame, window_node_window_area(node))) return false;
     if (node->zoom && window_manager_frame_fills_area(frame, node->zoom->area)) return false;
 
     debug("%s: %s %d went into real fullscreen, no longer managed\n", __FUNCTION__, window->application->name, window->id);
