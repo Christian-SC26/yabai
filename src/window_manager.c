@@ -240,18 +240,30 @@ void window_manager_apply_rules_to_window(struct space_manager *sm, struct windo
     if (effects.scratchpad) free(effects.scratchpad);
 }
 
-void window_manager_set_focus_follows_mouse(struct window_manager *wm, enum ffm_mode mode)
+static void window_manager_restart_mouse_handler(enum ffm_mode mode, uint8_t scroll_modifier)
 {
+    uint32_t mask = MOUSE_EVENT_MASK;
+    if (mode != FFM_DISABLED)              mask |= MOUSE_EVENT_MASK_FFM;
+    if (scroll_modifier != MOUSE_MOD_NONE) mask |= MOUSE_EVENT_MASK_SCROLL;
+
     event_loop_reset_open_menus();
     mouse_handler_end(&g_mouse_state);
+    mouse_handler_begin(&g_mouse_state, mask);
+}
 
-    if (mode == FFM_DISABLED) {
-        mouse_handler_begin(&g_mouse_state, MOUSE_EVENT_MASK);
-    } else {
-        mouse_handler_begin(&g_mouse_state, MOUSE_EVENT_MASK_FFM);
-    }
-
+void window_manager_set_focus_follows_mouse(struct window_manager *wm, enum ffm_mode mode)
+{
+    window_manager_restart_mouse_handler(mode, g_mouse_state.scroll_modifier);
     wm->ffm_mode = mode;
+}
+
+void window_manager_set_mouse_scroll_modifier(struct window_manager *wm, uint8_t modifier)
+{
+    bool was_enabled = g_mouse_state.scroll_modifier != MOUSE_MOD_NONE;
+    bool is_enabled  = modifier != MOUSE_MOD_NONE;
+
+    if (was_enabled != is_enabled) window_manager_restart_mouse_handler(wm->ffm_mode, modifier);
+    g_mouse_state.scroll_modifier = modifier;
 }
 
 void window_manager_set_window_opacity_enabled(struct window_manager *wm, bool enabled)

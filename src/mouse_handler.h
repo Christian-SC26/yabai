@@ -18,6 +18,12 @@
                              (1 << kCGEventRightMouseDragged) | \
                              (1 << /* kCGSEventDockControl */ 30)
 
+// NOTE: only asked for while mouse_scroll_modifier is set, so that scrolling does not pass through yabai otherwise.
+#define MOUSE_EVENT_MASK_SCROLL (1 << kCGEventScrollWheel)
+
+// NOTE: how far fingers move on a trackpad to scroll by one column, in points.
+#define MOUSE_SCROLL_COLUMN_DISTANCE 150.0f
+
 #define MOUSE_HANDLER(name) CGEventRef name(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *context)
 
 enum mouse_drop_action
@@ -72,6 +78,9 @@ struct mouse_state
     enum mouse_mode action1;
     enum mouse_mode action2;
     volatile uint8_t modifier;
+    volatile uint8_t scroll_modifier;
+    bool scroll_consumed;
+    float scroll_distance;
     enum mouse_mode drop_action;
     enum mouse_mode current_action;
     CGPoint down_location;

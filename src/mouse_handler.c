@@ -1,4 +1,5 @@
 extern struct event_loop g_event_loop;
+extern struct window_manager g_window_manager;
 extern volatile bool __pending_gesture;
 extern volatile uint64_t __last_gesture_time;
 
@@ -13,6 +14,42 @@ static inline uint8_t mouse_mod_from_cgflags(uint32_t cgflags)
     if ((cgflags & kCGEventFlagMaskSecondaryFn) == kCGEventFlagMaskSecondaryFn) flags |= MOUSE_MOD_FN;
 
     return flags;
+}
+
+//
+// NOTE: a trackpad scrolls in phases, followed by momentum once the fingers are lifted. What the modifier was at the
+// start holds until the end, so that the application never gets a part of a gesture. A wheel has no phases.
+//
+static bool mouse_scroll_is_consumed(struct mouse_state *mouse_state, uint8_t mod, int64_t phase, int64_t momentum_phase)
+{
+    bool starts = !momentum_phase && (!phase || phase == kCGScrollPhaseBegan || phase == kCGScrollPhaseMayBegin);
+
+    if (starts) {
+        mouse_state->scroll_consumed = mod == mouse_state->scroll_modifier;
+        if (phase) mouse_state->scroll_distance = 0.0f;
+    }
+
+    return mouse_state->scroll_consumed;
+}
+
+//
+// NOTE: returns the signed number of columns to scroll by, to the right if positive. Scrolling down goes to the next
+// column, which is the one to the left if the columns are reversed.
+//
+static int mouse_scroll_columns(struct mouse_state *mouse_state, double dx, double dy, bool is_continuous, bool is_reversed)
+{
+    bool is_vertical = fabs(dy) >= fabs(dx);
+    float delta = is_vertical ? -dy : -dx;
+    if (is_vertical && is_reversed) delta = -delta;
+
+    if (!is_continuous) return (delta > 0.0f) - (delta < 0.0f);
+
+    if (delta * mouse_state->scroll_distance < 0.0f) mouse_state->scroll_distance = 0.0f;
+    mouse_state->scroll_distance += delta;
+
+    int columns = mouse_state->scroll_distance / MOUSE_SCROLL_COLUMN_DISTANCE;
+    mouse_state->scroll_distance -= columns * MOUSE_SCROLL_COLUMN_DISTANCE;
+    return columns;
 }
 
 //
@@ -102,6 +139,22 @@ static MOUSE_HANDLER(mouse_handler)
         if (mod == mouse_state->modifier) return event;
 
         event_loop_post(&g_event_loop, MOUSE_MOVED, (void *) CFRetain(event), mod);
+    } break;
+    case kCGEventScrollWheel: {
+        uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
+        int64_t phase = CGEventGetIntegerValueField(event, kCGScrollWheelEventScrollPhase);
+        int64_t momentum_phase = CGEventGetIntegerValueField(event, kCGScrollWheelEventMomentumPhase);
+        if (!mouse_scroll_is_consumed(mouse_state, mod, phase, momentum_phase)) return event;
+        if (momentum_phase) return NULL;
+
+        // NOTE: a wheel that turns slowly moves by less than a line, which only the fixed point delta shows.
+        bool is_continuous = CGEventGetIntegerValueField(event, kCGScrollWheelEventIsContinuous);
+        double dx = CGEventGetDoubleValueField(event, is_continuous ? kCGScrollWheelEventPointDeltaAxis2 : kCGScrollWheelEventFixedPtDeltaAxis2);
+        double dy = CGEventGetDoubleValueField(event, is_continuous ? kCGScrollWheelEventPointDeltaAxis1 : kCGScrollWheelEventFixedPtDeltaAxis1);
+
+        int columns = mouse_scroll_columns(mouse_state, dx, dy, is_continuous, g_window_manager.scroll_reversed);
+        if (columns) event_loop_post(&g_event_loop, MOUSE_SCROLLED, (void *) CFRetain(event), columns);
+        return NULL;
     } break;
     case /* kCGSEventDockControl */ 30: {
         int type = CGEventGetIntegerValueField(event, /* kCGEventGestureHIDType */ 110);
@@ -362,6 +415,7 @@ end:
 void mouse_state_init(struct mouse_state *state)
 {
     state->modifier        = MOUSE_MOD_FN;
+    state->scroll_modifier = MOUSE_MOD_NONE;
     state->action1         = MOUSE_MODE_MOVE;
     state->action2         = MOUSE_MODE_RESIZE;
     state->drop_action     = MOUSE_MODE_SWAP;
@@ -441,7 +495,7 @@ bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask)
     if (!mouse_handler_unavailable) {
         mouse_handler_unavailable = true;
         warn("yabai: could not create the mouse event tap (full Accessibility / System & App Protection Override access is required)! "
-             "running without mouse features (focus_follows_mouse, mouse_modifier actions); retrying every %.0fs..\n",
+             "running without mouse features (focus_follows_mouse, mouse_modifier actions, mouse_scroll_modifier); retrying every %.0fs..\n",
              MOUSE_HANDLER_RETRY_INTERVAL);
     }
 

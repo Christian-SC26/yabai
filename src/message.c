@@ -70,6 +70,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_ACCORDION_RIBBON_WIDTH "accordion_ribbon_width"
 #define COMMAND_CONFIG_AUTO_BALANCE          "auto_balance"
 #define COMMAND_CONFIG_MOUSE_MOD             "mouse_modifier"
+#define COMMAND_CONFIG_MOUSE_SCROLL_MOD      "mouse_scroll_modifier"
 #define COMMAND_CONFIG_MOUSE_ACTION1         "mouse_action1"
 #define COMMAND_CONFIG_MOUSE_ACTION2         "mouse_action2"
 #define COMMAND_CONFIG_MOUSE_DROP_ACTION     "mouse_drop_action"
@@ -116,6 +117,7 @@ extern bool g_verbose;
 #define ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL     "spiral"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE    "dwindle"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN     "golden"
+#define ARGUMENT_CONFIG_MOUSE_MOD_NONE        "none"
 #define ARGUMENT_CONFIG_MOUSE_MOD_ALT         "alt"
 #define ARGUMENT_CONFIG_MOUSE_MOD_SHIFT       "shift"
 #define ARGUMENT_CONFIG_MOUSE_MOD_CMD         "cmd"
@@ -2037,6 +2039,25 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 g_mouse_state.modifier = MOUSE_MOD_CTRL;
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_FN)) {
                 g_mouse_state.modifier = MOUSE_MOD_FN;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_MOUSE_SCROLL_MOD)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", mouse_mod_str[g_mouse_state.scroll_modifier]);
+            } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_NONE)) {
+                window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_NONE);
+            } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_ALT)) {
+                window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_ALT);
+            } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_SHIFT)) {
+                window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_SHIFT);
+            } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_CMD)) {
+                window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_CMD);
+            } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_CTRL)) {
+                window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_CTRL);
+            } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_FN)) {
+                window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_FN);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

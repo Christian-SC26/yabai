@@ -2424,6 +2424,28 @@ out:
     CFRelease(context);
 }
 
+static EVENT_HANDLER(MOUSE_SCROLLED)
+{
+    if (mission_control_is_active())                     goto out;
+    if (g_mouse_state.current_action != MOUSE_MODE_NONE) goto out;
+
+    CGPoint point = CGEventGetLocation(context);
+    debug("%s: %.2f, %.2f, %d\n", __FUNCTION__, point.x, point.y, param1);
+
+    uint32_t did = display_manager_point_display_id(point);
+    uint64_t sid = did ? display_space_id(did) : 0;
+    if (!sid || !space_is_user(sid)) goto out;
+
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    if (view->layout != VIEW_SCROLL) goto out;
+
+    view_scroll_by(view, param1);
+    view_flush(view);
+
+out:
+    CFRelease(context);
+}
+
 static EVENT_HANDLER(MOUSE_MOVED)
 {
     if (g_window_manager.ffm_mode == FFM_DISABLED) goto out;
@@ -3114,7 +3136,7 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
 
     if (!event_loop_take_slot(event_loop)) {
         debug("%s: event queue is full, dropping event %d..\n", __FUNCTION__, type);
-        if (context && (type == MOUSE_DOWN || type == MOUSE_UP || type == MOUSE_DRAGGED || type == MOUSE_MOVED)) CFRelease(context);
+        if (context && (type == MOUSE_DOWN || type == MOUSE_UP || type == MOUSE_DRAGGED || type == MOUSE_MOVED || type == MOUSE_SCROLLED)) CFRelease(context);
         else if (context && type == RFS_LOAD_RESULT) free(context);
         return;
     }

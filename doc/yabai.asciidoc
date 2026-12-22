@@ -289,6 +289,11 @@ Global Settings
 *mouse_modifier* ['cmd|alt|shift|ctrl|fn']::
     Keyboard modifier used for moving and resizing windows.
 
+*mouse_scroll_modifier* ['none|cmd|alt|shift|ctrl|fn']::
+    Keyboard modifier that is held to scroll the columns of the scroll layout with the mouse wheel or the trackpad, without changing focus. +
+    Scrolls the space below the cursor. Applications do not receive scrolling while the modifier is held, also on spaces with another layout. +
+    Default: 'none'.
+
 *mouse_action1* ['move|resize']::
     Action performed when pressing 'mouse_modifier' + 'button1'.
 

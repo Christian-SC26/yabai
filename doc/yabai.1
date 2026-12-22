@@ -446,6 +446,15 @@ Specify the size distribution when a window is split.
 Keyboard modifier used for moving and resizing windows.
 .RE
 .sp
+\fBmouse_scroll_modifier\fP [\fInone|cmd|alt|shift|ctrl|fn\fP]
+.RS 4
+Keyboard modifier that is held to scroll the columns of the scroll layout with the mouse wheel or the trackpad, without changing focus.
+.br
+Scrolls the space below the cursor. Applications do not receive scrolling while the modifier is held, also on spaces with another layout.
+.br
+Default: \fInone\fP.
+.RE
+.sp
 \fBmouse_action1\fP [\fImove|resize\fP]
 .RS 4
 Action performed when pressing \fImouse_modifier\fP + \fIbutton1\fP.

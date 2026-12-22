@@ -21,6 +21,32 @@ ANGRY_TEST(parsesMouseModifierFromShiftAndControlFlags) {
     ANGRY_ASSERT(mod == (MOUSE_MOD_SHIFT | MOUSE_MOD_CTRL | MOUSE_MOD_FN), "mouse_mod_from_cgflags failed on Shift+Ctrl+Fn");
 }
 
+ANGRY_TEST(scrollsOneColumnPerWheelNotchHoweverFastItTurns) {
+    struct mouse_state ms = {0};
+    ANGRY_ASSERT_ALL("mouse_scroll_columns must turn a wheel notch into one column",
+                     mouse_scroll_columns(&ms, 0, -0.1, false, false) == 1,
+                     mouse_scroll_columns(&ms, 0, 12.0, false, false) == -1,
+                     mouse_scroll_columns(&ms, 0, -1.0, false, true) == -1);
+}
+
+ANGRY_TEST(scrollsByColumnOnceTrackpadMovedFarEnough) {
+    struct mouse_state ms = {0};
+    ANGRY_ASSERT_ALL("mouse_scroll_columns must add up small trackpad movements",
+                     mouse_scroll_columns(&ms, -100, 3, true, false) == 0,
+                     mouse_scroll_columns(&ms, -100, 3, true, false) == 1,
+                     mouse_scroll_columns(&ms, 100, 3, true, false) == 0);
+}
+
+ANGRY_TEST(keepsScrollGestureWithWhoeverItStartedFor) {
+    struct mouse_state ms = { .scroll_modifier = MOUSE_MOD_ALT };
+    ANGRY_ASSERT_ALL("mouse_scroll_is_consumed must decide at the start of a gesture",
+                     mouse_scroll_is_consumed(&ms, MOUSE_MOD_ALT, kCGScrollPhaseBegan, 0),
+                     mouse_scroll_is_consumed(&ms, 0, kCGScrollPhaseChanged, 0),
+                     mouse_scroll_is_consumed(&ms, 0, 0, kCGMomentumScrollPhaseContinue),
+                     !mouse_scroll_is_consumed(&ms, 0, kCGScrollPhaseBegan, 0),
+                     !mouse_scroll_is_consumed(&ms, MOUSE_MOD_ALT, kCGScrollPhaseChanged, 0));
+}
+
 ANGRY_TEST(populatesMouseWindowInfoCalculatingDeltasAndFlags) {
     struct window win = { .frame = {{ 120, 160 }, { 800, 600 }} };
     struct mouse_state ms = { .window = &win, .window_frame = {{ 100, 150 }, { 750, 600 }} };
