@@ -50,8 +50,17 @@ bool application_observe(struct application *application)
             if (result == kAXErrorSuccess || result == kAXErrorNotificationAlreadyRegistered) {
                 application->notification |= 1 << i;
             } else {
-                if (result == kAXErrorCannotComplete) application->ax_retry = true;
                 debug("%s: error '%s' for application '%s' and notification '%s'\n", __FUNCTION__, ax_error_str[-result], application->name, ax_application_notification_str[i]);
+
+                //
+                // NOTE: an application that hangs lets every request run into the timeout, and all other events wait
+                // for it. It has to be observed again later anyway, so do not ask for the remaining notifications.
+                //
+
+                if (result == kAXErrorCannotComplete) {
+                    application->ax_retry = true;
+                    break;
+                }
             }
         }
 

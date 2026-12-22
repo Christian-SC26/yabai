@@ -287,12 +287,12 @@ uint64_t process_ax_retry(struct process *process)
 {
     if (process->ax_retry_count >= 10) return 0;
 
-    uint64_t delay = 100000000ULL;
-    for (int i = 0; i < process->ax_retry_count && delay < 2000000000ULL; ++i) delay *= 2;
-    if (delay > 2000000000ULL) delay = 2000000000ULL;
+    //
+    // NOTE: the delay doubles from 0.1 to 51.2 seconds. An attempt on an application that hangs blocks all other events
+    // until it times out, so these become rare, while an application that recovers within 100 seconds is still found.
+    //
 
-    ++process->ax_retry_count;
-    return delay;
+    return 100000000ULL << process->ax_retry_count++;
 }
 
 struct process *process_manager_find_process(struct process_manager *pm, ProcessSerialNumber *psn)
