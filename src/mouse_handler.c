@@ -1,4 +1,5 @@
 extern struct event_loop g_event_loop;
+extern struct window_manager g_window_manager;
 extern volatile bool __pending_gesture;
 extern volatile uint64_t __last_gesture_time;
 
@@ -363,7 +364,7 @@ void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, st
         dst_view->insertion_point = src_window->id;
     }
 
-    window_node_swap_window_list(src_node, dst_node);
+    view_scroll_swap_places(src_node, dst_node);
 
     if (src_view->sid != dst_view->sid) {
         for (int i = 0; i < src_node->window_count; ++i) {
@@ -395,8 +396,39 @@ void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, st
     if (dst_view != src_view) view_update_stack_indicators(dst_view);
 }
 
+//
+// NOTE: scroll. Dropped on the upper or lower part of a window it goes into the column of that one, above or below it, and
+// on the left or right part it gets a column of its own beside it.
+//
+static void mouse_drop_action_column(struct window_manager *wm, struct view *src_view, struct window *src_window, struct view *dst_view, struct window *dst_window, enum window_node_split split, enum window_node_child child)
+{
+    if (src_view != dst_view) {
+        space_manager_untile_window(src_view, src_window);
+        window_manager_remove_managed_window(wm, src_window->id);
+        window_manager_purify_window(wm, src_window);
+        view_add_window_node_with_insertion_point(dst_view, src_window, dst_window->id);
+        window_manager_add_managed_window(wm, src_window, dst_view);
+    }
+
+    bool before = child == CHILD_FIRST;
+    if (split == SPLIT_X) {
+        view_scroll_join_column(dst_view, src_window->id, dst_window->id, before);
+    } else {
+        // NOTE: the columns go from right to left if they are reversed.
+        view_scroll_leave_column(dst_view, src_window->id, dst_window->id, before != g_window_manager.scroll_reversed);
+    }
+
+    view_update(dst_view);
+    view_flush(dst_view);
+}
+
 void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, struct window_node *src_node, struct window *src_window, struct view *dst_view, struct window_node *dst_node, struct window *dst_window, enum window_node_split split, enum window_node_child child)
 {
+    if (dst_view->layout == VIEW_SCROLL) {
+        mouse_drop_action_column(wm, src_view, src_window, dst_view, dst_window, split, child);
+        return;
+    }
+
     if ((src_node->parent && dst_node->parent) &&
         (src_node->parent == dst_node->parent) &&
         (src_node->window_count == 1)) {
@@ -453,9 +485,12 @@ void mouse_drop_try_adjust_bsp_grid(struct window_manager *wm, struct view *view
     bool success = true;
 
     if (view->layout == VIEW_SCROLL) {
-        // NOTE: a column only has a width; the height of the window is put back.
-        success = info->changed_w &&
-                  window_manager_resize_window_relative(wm, window, info->changed_x ? HANDLE_LEFT : HANDLE_RIGHT, info->changed_x ? -info->dw : info->dw, 0, true) == WINDOW_OP_ERROR_SUCCESS;
+        // NOTE: the height of a window that is alone in its column is put back.
+        int direction = 0;
+        if (info->changed_w) direction |= info->changed_x ? HANDLE_LEFT : HANDLE_RIGHT;
+        if (info->changed_h) direction |= info->changed_y ? HANDLE_TOP : HANDLE_BOTTOM;
+        success = direction &&
+                  window_manager_resize_window_relative(wm, window, direction, info->changed_x ? -info->dw : info->dw, info->changed_y ? -info->dh : info->dh, true) == WINDOW_OP_ERROR_SUCCESS;
         goto end;
     }
 

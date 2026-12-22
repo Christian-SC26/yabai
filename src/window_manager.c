@@ -453,11 +453,21 @@ enum window_op_error window_manager_resize_window_relative(struct window_manager
         if (!node) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
 
         if (view_is_linear_layout(view)) {
-            bool left = direction != HANDLE_ABS && (direction & HANDLE_LEFT);
-            if (direction != HANDLE_ABS && !(direction & (HANDLE_LEFT | HANDLE_RIGHT))) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+            if (view->layout != VIEW_SCROLL) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
 
-            float delta = direction == HANDLE_ABS ? dx - node->area.w : left ? -dx : dx;
-            if (!view_scroll_resize_column(view, node, delta, left)) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+            bool result = false;
+            if (direction == HANDLE_ABS) {
+                // NOTE: the last window of a column has none below it to take the height from.
+                float height = dy - node->area.h;
+                if (dy > 0.0f) result |= view_scroll_resize_row(node, height, false) || view_scroll_resize_row(node, height, true);
+                if (dx > 0.0f) result |= view_scroll_resize_column(view, node, dx - node->area.w, false);
+            } else {
+                if (direction & HANDLE_TOP)    result |= view_scroll_resize_row(node, -dy, true);
+                if (direction & HANDLE_BOTTOM) result |= view_scroll_resize_row(node, dy, false);
+                if (direction & HANDLE_LEFT)   result |= view_scroll_resize_column(view, node, -dx, true);
+                if (direction & HANDLE_RIGHT)  result |= view_scroll_resize_column(view, node, dx, false);
+            }
+            if (!result) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
 
             view_update(view);
             view_flush(view);
@@ -2843,6 +2853,29 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
     return WINDOW_OP_ERROR_SUCCESS;
 }
 
+//
+// NOTE: in the scroll layout a window goes into the column of the other one, below it. Within a column it takes the place
+// of the other one.
+//
+static enum window_op_error window_manager_warp_window_to_column(struct space_manager *sm, struct view *view, struct window *a, struct window *b)
+{
+    if (space_manager_find_view(sm, window_space(b->id)) != view) return WINDOW_OP_ERROR_INVALID_DST_VIEW;
+
+    struct window_node *a_node = view_find_window_node(view, a->id);
+    if (!a_node) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
+
+    struct window_node *b_node = view_find_window_node(view, b->id);
+    if (!b_node) return WINDOW_OP_ERROR_INVALID_DST_NODE;
+
+    if (a_node == b_node) return WINDOW_OP_ERROR_SAME_STACK;
+
+    bool before = view_scroll_nodes_share_column(a_node, b_node) && a_node->area.y > b_node->area.y;
+    view_scroll_join_column(view, a->id, b->id, before);
+    view_update(view);
+    view_flush(view);
+    return WINDOW_OP_ERROR_SUCCESS;
+}
+
 enum window_op_error window_manager_warp_window(struct space_manager *sm, struct window_manager *wm, struct window *a, struct window *b)
 {
     TIME_FUNCTION;
@@ -2851,6 +2884,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
 
     uint64_t a_sid = window_space(a->id);
     struct view *a_view = space_manager_find_view(sm, a_sid);
+    if (a_view->layout == VIEW_SCROLL) return window_manager_warp_window_to_column(sm, a_view, a, b);
     if (a_view->layout != VIEW_BSP) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
 
     uint64_t b_sid = window_space(b->id);
@@ -3035,7 +3069,7 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
         b_view->insertion_point = a->id;
     }
 
-    window_node_swap_window_list(a_node, b_node);
+    view_scroll_swap_places(a_node, b_node);
 
     if (a_view->sid != b_view->sid) {
         for (int i = 0; i < a_node->window_count; ++i) {
@@ -3462,6 +3496,19 @@ void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct 
     }
 }
 
+bool window_manager_toggle_window_column(struct window_manager *wm, struct window *window)
+{
+    TIME_FUNCTION;
+
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!view || view->layout != VIEW_SCROLL) return false;
+    if (!view_scroll_toggle_column(view, window->id)) return true;
+
+    view_update(view);
+    view_flush(view);
+    return true;
+}
+
 bool window_manager_toggle_window_zoom_peek(struct window_manager *wm, struct window *window)
 {
     TIME_FUNCTION;
@@ -3494,7 +3541,8 @@ void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, str
     if (node == view->root) return;
 
     if (view_is_linear_layout(view)) {
-        node->zoom = node->zoom ? NULL : view->root;
+        if (view->layout == VIEW_SCROLL) view_scroll_toggle_zoom_fullscreen(view, node);
+        else node->zoom = node->zoom ? NULL : view->root;
         view_update(view);
 
         // NOTE: the focused window of an accordion can be below the ones that follow it.

@@ -871,6 +871,8 @@ Swap position of the selected window and the given window.
 \fB\-\-warp\fP \fI<WINDOW_SEL>\fP
 .RS 4
 Re\-insert the selected window, splitting the given window.
+.br
+In the scroll layout, move the selected window into the column of the given window, below it.
 .RE
 .sp
 \fB\-\-stack\fP \fI<WINDOW_SEL>\fP
@@ -905,7 +907,7 @@ Resize the selected window by moving the given handle \fIdx\fP pixels horizontal
 .br
 If handle is \fIabs\fP the new size will be \fIdx\fP width and \fIdy\fP height and cannot be used on managed windows, except in the scroll layout.
 .br
-In the scroll layout this changes the width of the column and moves the other columns over; the height can not be changed.
+In the scroll layout this changes the width of the column and moves the other columns over. The height can only be changed in a column of several windows.
 .RE
 .sp
 \fB\-\-ratio\fP \fIrel|abs:<dr>\fP
@@ -915,13 +917,15 @@ If type is \fIrel\fP the split ratio of the selected window is changed by \fIdr\
 A positive/negative delta will increase/decrease the size of the left\-child.
 .RE
 .sp
-\fB\-\-toggle\fP \fIfloat|sticky|pip|shadow|split|zoom\-parent|zoom\-fullscreen|zoom\-peek|windowed\-fullscreen|native\-fullscreen|real\-fullscreen|expose|<LABEL>\fP
+\fB\-\-toggle\fP \fIfloat|sticky|pip|shadow|split|zoom\-parent|zoom\-fullscreen|zoom\-peek|column|windowed\-fullscreen|native\-fullscreen|real\-fullscreen|expose|<LABEL>\fP
 .RS 4
 Toggle the given property of the selected window.
 .br
 \fIzoom\-fullscreen\fP makes the window cover the whole layout. In the scroll layout its column becomes as wide as the layout and the other columns move aside, until it is toggled again, resized, or \fBspace \-\-balance\fP is used. In the accordion layout it covers the layout while it is the last focused window of it, and takes its own place when another one gains focus. \fIzoom\-parent\fP only applies to the bsp layout.
 .br
 \fIzoom\-peek\fP is like zoom\-fullscreen in the scroll layout, but leaves \fBscroll_peek_width\fP at both sides where the next columns show. It only applies to the scroll layout.
+.br
+\fIcolumn\fP moves the window into the column before it, below the windows there, or gives it a column of its own again. The first window joins the next column. It only applies to the scroll layout.
 .br
 \fIreal\-fullscreen\fP stretches the window across its whole display, menu bar and notch included, on the space it is on. yabai loads real\-fullscreen into the app first (see \-\-load\-rfs); apps whose signature uses library\-validation refuse it unless the boot\-args contain amfi_get_out_of_my_way=1. Once loaded, the green button and ctrl+cmd+f toggle it as well. A managed window in real\-fullscreen is no longer managed until it leaves.
 .br

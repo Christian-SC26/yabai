@@ -227,6 +227,7 @@ extern bool g_verbose;
 #define ARGUMENT_WINDOW_TOGGLE_PARENT   "zoom-parent"
 #define ARGUMENT_WINDOW_TOGGLE_FULLSC   "zoom-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_PEEK     "zoom-peek"
+#define ARGUMENT_WINDOW_TOGGLE_COLUMN   "column"
 #define ARGUMENT_WINDOW_TOGGLE_WINDOWED "windowed-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_NATIVE   "native-fullscreen"
 #define ARGUMENT_WINDOW_TOGGLE_REAL     "real-fullscreen"
@@ -2832,9 +2833,9 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             if (selector.did_parse && selector.window) {
                 enum window_op_error result = window_manager_warp_window(&g_space_manager, &g_window_manager, acting_window, selector.window);
                 if (result == WINDOW_OP_ERROR_INVALID_SRC_VIEW) {
-                    daemon_fail(rsp, "the acting window is not within a bsp space.\n");
+                    daemon_fail(rsp, "the acting window is not within a bsp or scroll space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_DST_VIEW) {
-                    daemon_fail(rsp, "the selected window is not within a bsp space.\n");
+                    daemon_fail(rsp, "the selected window is not within a bsp space, or not in the same scroll space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_SRC_NODE) {
                     daemon_fail(rsp, "the acting window is not managed.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_DST_NODE) {
@@ -2967,6 +2968,12 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                     daemon_fail(rsp, "could not locate the window to act on!\n");
                 } else if (!window_manager_toggle_window_zoom_peek(&g_window_manager, acting_window)) {
                     daemon_fail(rsp, "zoom-peek only applies to windows in the scroll layout.\n");
+                }
+            } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_COLUMN)) {
+                if (!acting_window) {
+                    daemon_fail(rsp, "could not locate the window to act on!\n");
+                } else if (!window_manager_toggle_window_column(&g_window_manager, acting_window)) {
+                    daemon_fail(rsp, "column only applies to windows in the scroll layout.\n");
                 }
             } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_WINDOWED)) {
                 if (acting_window) {

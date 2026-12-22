@@ -557,7 +557,8 @@ COMMAND
     Swap position of the selected window and the given window.
 
 *--warp* '<WINDOW_SEL>'::
-    Re-insert the selected window, splitting the given window.
+    Re-insert the selected window, splitting the given window. +
+    In the scroll layout, move the selected window into the column of the given window, below it.
 
 *--stack* '<WINDOW_SEL>'::
     Stack the given window on top of the selected window. +
@@ -577,16 +578,17 @@ COMMAND
 *--resize* 'top|left|bottom|right|top_left|top_right|bottom_right|bottom_left|abs:<dx>:<dy>'::
     Resize the selected window by moving the given handle 'dx' pixels horizontally and 'dy' pixels vertically. +
     If handle is 'abs' the new size will be 'dx' width and 'dy' height and cannot be used on managed windows, except in the scroll layout. +
-    In the scroll layout this changes the width of the column and moves the other columns over; the height can not be changed.
+    In the scroll layout this changes the width of the column and moves the other columns over. The height can only be changed in a column of several windows.
 
 *--ratio* 'rel|abs:<dr>'::
     If type is 'rel' the split ratio of the selected window is changed by 'dr', otherwise 'dr' will become the new split ratio. +
     A positive/negative delta will increase/decrease the size of the left-child.
 
-*--toggle* 'float|sticky|pip|shadow|split|zoom-parent|zoom-fullscreen|zoom-peek|windowed-fullscreen|native-fullscreen|real-fullscreen|expose|<LABEL>'::
+*--toggle* 'float|sticky|pip|shadow|split|zoom-parent|zoom-fullscreen|zoom-peek|column|windowed-fullscreen|native-fullscreen|real-fullscreen|expose|<LABEL>'::
     Toggle the given property of the selected window. +
     'zoom-fullscreen' makes the window cover the whole layout. In the scroll layout its column becomes as wide as the layout and the other columns move aside, until it is toggled again, resized, or *space --balance* is used. In the accordion layout it covers the layout while it is the last focused window of it, and takes its own place when another one gains focus. 'zoom-parent' only applies to the bsp layout. +
     'zoom-peek' is like zoom-fullscreen in the scroll layout, but leaves *scroll_peek_width* at both sides where the next columns show. It only applies to the scroll layout. +
+    'column' moves the window into the column before it, below the windows there, or gives it a column of its own again. The first window joins the next column. It only applies to the scroll layout. +
     'real-fullscreen' stretches the window across its whole display, menu bar and notch included, on the space it is on. yabai loads real-fullscreen into the app first (see --load-rfs); apps whose signature uses library-validation refuse it unless the boot-args contain amfi_get_out_of_my_way=1. Once loaded, the green button and ctrl+cmd+f toggle it as well. A managed window in real-fullscreen is no longer managed until it leaves. +
     The following properties require System Integrity Protection to be partially disabled: sticky, pip, shadow, LABEL (scratchpad identifier) .
 

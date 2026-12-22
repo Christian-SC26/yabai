@@ -104,6 +104,8 @@ struct window
     float column_width; // scroll: part of the width of the layout, 0 = scroll_column_width
     float column_width_before_zoom; // the column_width that zoom-peek goes back to
     bool is_zoom_peek;
+    uint32_t column_id;  // scroll: windows next to each other with the same id are one column, 0 = a column of its own
+    float column_height; // scroll: weight of the height within the column, 0 = equal
     CFStringRef role;
     CFStringRef subrole;
     CFStringRef title;

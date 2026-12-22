@@ -1148,6 +1148,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(zoomedAccordionWindowCoversLayoutWhileItHasFocus)               \
     ANGRY_ENTRY(zoomedScrollColumnFillsLayoutAndMovesOthersAside)               \
     ANGRY_ENTRY(peekZoomLeavesRoomForNextScrollColumnsAndRestoresWidth)         \
+    ANGRY_ENTRY(joinsWindowsIntoOneScrollColumnFromTopToBottom)                 \
+    ANGRY_ENTRY(togglesScrollWindowOutOfColumnAndBackIn)                        \
+    ANGRY_ENTRY(resizesRowsOfScrollColumnAgainstEachOther)                      \
+    ANGRY_ENTRY(swapsScrollWindowsButNotTheirColumns)                           \
+    ANGRY_ENTRY(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)          \
     ANGRY_ENTRY(keepsScrollOffsetWhenFocusLeavesLayout)                         \
     ANGRY_ENTRY(parksScrolledOutColumnBehindEdgeColumn)                         \
     ANGRY_ENTRY(showsPartOfNextScrollColumnAtEitherSide)                        \

@@ -596,6 +596,133 @@ ANGRY_TEST(peekZoomLeavesRoomForNextScrollColumnsAndRestoresWidth)
                      x == 30.0f, w == 940.0f, replaces_fullscreen, restores);
 }
 
+struct angry_scroll_windows
+{
+    struct angry_three_columns cols;
+    struct window window[3];
+    uint32_t saved_focus;
+    float saved_width;
+};
+
+static void angry_scroll_windows_begin(struct angry_scroll_windows *test)
+{
+    angry_three_columns_begin(&test->cols, VIEW_SCROLL);
+    test->saved_focus = g_window_manager.focused_window_id;
+    test->saved_width = g_window_manager.scroll_column_width;
+    g_window_manager.scroll_column_width = 0.5f;
+    g_window_manager.focused_window_id = 8101;
+
+    for (int i = 0; i < 3; ++i) {
+        test->window[i] = (struct window) { .id = 8101 + i };
+        table_add(&g_window_manager.window, &test->window[i].id, &test->window[i]);
+    }
+    window_node_update(&test->cols.view, &test->cols.root);
+}
+
+static void angry_scroll_windows_end(struct angry_scroll_windows *test)
+{
+    for (int i = 0; i < 3; ++i) table_remove(&g_window_manager.window, &test->window[i].id);
+    g_window_manager.focused_window_id = test->saved_focus;
+    g_window_manager.scroll_column_width = test->saved_width;
+}
+
+ANGRY_TEST(joinsWindowsIntoOneScrollColumnFromTopToBottom)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+
+    // NOTE: 8103 goes below 8101, so 8102 becomes the last column.
+    view_scroll_join_column(&test.cols.view, 8103, 8101, false);
+    window_node_update(&test.cols.view, &test.cols.root);
+    struct area upper = test.cols.first.area, lower = test.cols.second.area, other = test.cols.third.area;
+    bool in_order = test.cols.first.window_order[0] == 8101 && test.cols.second.window_order[0] == 8103 && test.cols.third.window_order[0] == 8102;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the joined window below the other one, with half of the height and the same width",
+                     in_order,
+                     upper.x == lower.x && upper.w == 495.0f && lower.w == 495.0f,
+                     upper.y == 0.0f && upper.h == 295.0f,
+                     lower.y == 305.0f && lower.h == 295.0f,
+                     other.x == upper.x + 505.0f && other.h == 600.0f);
+}
+
+ANGRY_TEST(togglesScrollWindowOutOfColumnAndBackIn)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+
+    view_scroll_toggle_column(&test.cols.view, 8102);
+    window_node_update(&test.cols.view, &test.cols.root);
+    bool joined = test.cols.first.area.x == test.cols.second.area.x && test.cols.second.area.y > 0.0f;
+
+    // NOTE: the upper window leaves to the right of the column, and the lower one is alone then.
+    view_scroll_toggle_column(&test.cols.view, 8101);
+    window_node_update(&test.cols.view, &test.cols.root);
+    bool left = test.cols.first.window_order[0] == 8102 && test.cols.second.window_order[0] == 8101 &&
+                test.cols.first.area.h == 600.0f && test.cols.second.area.h == 600.0f && test.cols.second.area.x > test.cols.first.area.x;
+    bool forgot = !test.window[0].column_id && !test.window[1].column_id;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected a window to join the column before it and to get its own back, leaving nothing behind", joined, left, forgot);
+}
+
+ANGRY_TEST(resizesRowsOfScrollColumnAgainstEachOther)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    view_scroll_join_column(&test.cols.view, 8102, 8101, false);
+    window_node_update(&test.cols.view, &test.cols.root);
+
+    bool resized = view_scroll_resize_row(&test.cols.first, 100, false);
+    window_node_update(&test.cols.view, &test.cols.root);
+    float upper_h = test.cols.first.area.h, lower_h = test.cols.second.area.h;
+    bool alone = view_scroll_resize_row(&test.cols.third, 100, false);
+
+    test.window[1].learned_min_size.height = 400;
+    window_node_update(&test.cols.view, &test.cols.root);
+    float min_h = test.cols.second.area.h, rest_h = test.cols.first.area.h;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the height to come from the other window, but not below its min height",
+                     resized, !alone, upper_h == 395.0f, lower_h == 195.0f, min_h == 400.0f, rest_h == 190.0f);
+}
+
+ANGRY_TEST(swapsScrollWindowsButNotTheirColumns)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    view_scroll_join_column(&test.cols.view, 8102, 8101, false);
+    test.window[2].column_width = 0.3f;
+
+    view_scroll_swap_places(&test.cols.second, &test.cols.third);
+    window_node_update(&test.cols.view, &test.cols.root);
+    bool swapped = test.cols.second.window_order[0] == 8103 && test.cols.third.window_order[0] == 8102;
+    bool shares  = test.cols.first.area.x == test.cols.second.area.x && test.cols.second.area.h == 295.0f && test.cols.third.area.h == 600.0f;
+    float shared_w = test.cols.first.area.w, other_w = test.cols.third.area.w;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the window from the other column in the place of the swapped one, and both columns as they were",
+                     swapped, shares, shared_w == 495.0f, other_w < 300.0f);
+}
+
+ANGRY_TEST(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    test.window[0].column_id = test.window[2].column_id = 77;
+
+    window_node_update(&test.cols.view, &test.cols.root);
+    bool forgot = !test.window[0].column_id && !test.window[2].column_id;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT(forgot, "expected windows that are no longer next to each other to be columns of their own");
+}
+
 ANGRY_TEST(keepsScrollOffsetWhenFocusLeavesLayout)
 {
     struct angry_three_columns cols;

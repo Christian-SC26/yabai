@@ -233,6 +233,7 @@ struct window_node
     float parked_x;
     bool is_zoomed;
     float min_width;
+    float min_height;
     uint32_t order_below;
     bool is_order_forward;
     struct window_node *parent;
@@ -405,6 +406,13 @@ uint32_t view_accordion_expand(struct view *view, int index, float velocity);
 bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
 void view_scroll_reset_columns(struct view *view);
 void view_scroll_toggle_zoom_peek(struct window_node *node);
+void view_scroll_toggle_zoom_fullscreen(struct view *view, struct window_node *node);
+bool view_scroll_resize_row(struct window_node *node, float delta, bool from_above);
+bool view_scroll_nodes_share_column(struct window_node *a, struct window_node *b);
+void view_scroll_join_column(struct view *view, uint32_t window_id, uint32_t other_id, bool before);
+void view_scroll_leave_column(struct view *view, uint32_t window_id, uint32_t other_id, bool before);
+bool view_scroll_toggle_column(struct view *view, uint32_t window_id);
+void view_scroll_swap_places(struct window_node *a_node, struct window_node *b_node);
 bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id);
 
 static inline struct area window_node_window_area(struct window_node *node)

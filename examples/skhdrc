@@ -138,6 +138,9 @@
 # scroll layout: zoom, but keep part of the next columns in view
 # alt - g : yabai -m window --toggle zoom-peek
 
+# scroll layout: put the window in the column before it, or in one of its own again
+# alt - c : yabai -m window --toggle column
+
 # toggle real fullscreen (whole display, menu bar and notch included, no new space)
 # shift + alt - f : yabai -m window --toggle real-fullscreen
 
