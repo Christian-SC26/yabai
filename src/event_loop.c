@@ -112,6 +112,16 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
     if (!view) return;
 
+    //
+    // NOTE: the scroll and accordion layouts depend on which window has focus. This runs for every way a
+    // window gains it: activating an application whose focused window stays the same sends no WINDOW_FOCUSED.
+    //
+
+    if (view_is_linear_layout(view)) {
+        view_update(view);
+        view_flush(view);
+    }
+
     struct window_node *node = view_find_window_node(view, window->id);
     if (!node || node->window_count <= 1) return;
 
@@ -1320,14 +1330,6 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
     rfs_did_focus_window(window);
     event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, g_space_manager.current_space_id);
-
-    if (window_space(window->id) == g_space_manager.current_space_id) {
-        struct view *view = space_manager_find_view(&g_space_manager, g_space_manager.current_space_id);
-        if (view_is_linear_layout(view)) {
-            view_update(view);
-            view_flush(view);
-        }
-    }
 }
 
 static bool tabbed_window_swap(struct view *view, struct window *a, struct window *b)

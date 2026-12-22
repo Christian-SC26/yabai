@@ -1139,6 +1139,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(leavesWindowOutOfLayoutWhenTilingOnFullStackSpace)              \
     ANGRY_ENTRY(tilesScrollColumnsWithConfiguredWidthAndGap)                    \
     ANGRY_ENTRY(scrollsFocusedColumnIntoView)                                   \
+    ANGRY_ENTRY(keepsScrollOffsetWhenFocusLeavesLayout)                         \
+    ANGRY_ENTRY(keepsAccordionWindowExpandedWhenFocusLeavesLayout)              \
+    ANGRY_ENTRY(readsEveryLayoutNameFromSession)                                \
+    ANGRY_ENTRY(relayoutsAccordionWhenWindowReceivesFocus)                      \
     ANGRY_ENTRY(clampsScrollOffsetPastFirstAndLastColumn)                       \
     ANGRY_ENTRY(reversesScrollColumnOrderWhenScrollReversed)                    \
     ANGRY_ENTRY(clampsReversedScrollOffsetAtBothEnds)                            \

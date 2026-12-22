@@ -240,6 +240,8 @@ struct view
     int window_gap;
     uint32_t auto_balance;
     float scroll_offset;
+    uint32_t accordion_window_id;
+    int accordion_index;
     enum split_algorithm split_algorithm;
     uint64_t flags;
 };

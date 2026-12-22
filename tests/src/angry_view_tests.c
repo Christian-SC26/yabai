@@ -355,6 +355,52 @@ ANGRY_TEST(clampsOversizedAccordionRibbonToFitAllWindows)
                      third.h == 200.0f);
 }
 
+ANGRY_TEST(keepsScrollOffsetWhenFocusLeavesLayout)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8103;
+    window_node_update(&cols.view, &cols.root);
+
+    g_window_manager.focused_window_id = 8199;
+    window_node_update(&cols.view, &cols.root);
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("expected focusing a window outside of the scroll layout to leave the columns in place",
+                     cols.view.scroll_offset == 520.0f,
+                     cols.third.area.x == 500.0f);
+}
+
+ANGRY_TEST(keepsAccordionWindowExpandedWhenFocusLeavesLayout)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_ACCORDION);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    int saved_ribbon     = g_window_manager.accordion_ribbon_width;
+    g_window_manager.accordion_ribbon_width = 24;
+    g_window_manager.focused_window_id = 8103;
+    window_node_update(&cols.view, &cols.root);
+
+    g_window_manager.focused_window_id = 8199;
+    window_node_update(&cols.view, &cols.root);
+    float outside_h = cols.third.area.h;
+
+    // The expanded window is replaced, as when it is closed while nothing else in the layout has focus.
+    cols.third.window_list[0] = cols.third.window_order[0] = 8104;
+    window_node_update(&cols.view, &cols.root);
+    float replaced_h = cols.third.area.h;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+
+    ANGRY_ASSERT_ALL("expected the expanded accordion window to stay expanded while focus is outside of the layout",
+                     outside_h == 552.0f,
+                     replaced_h == 552.0f);
+}
+
 ANGRY_TEST(clampsReversedScrollOffsetAtBothEnds)
 {
     struct angry_three_columns cols;

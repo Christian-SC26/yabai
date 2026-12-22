@@ -590,3 +590,31 @@ ANGRY_TEST(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)
                      visible_type == SLS_WINDOW_VISIBLE,
                      visible_wid == wid);
 }
+
+ANGRY_TEST(relayoutsAccordionWhenWindowReceivesFocus)
+{
+    struct application app = { .pid = 4493 };
+    struct window first  = { .id = 94096, .application = &app };
+    struct window second = { .id = 94097, .application = &app };
+    struct window_node root = {0};
+    struct window_node a = { .parent = &root, .window_count = 1, .window_list = { first.id },  .window_order = { first.id } };
+    struct window_node b = { .parent = &root, .window_count = 1, .window_list = { second.id }, .window_order = { second.id } };
+    root.left  = &a;
+    root.right = &b;
+    struct view view = { .sid = 0x7E575096ULL, .layout = VIEW_ACCORDION, .root = &root };
+    table_add(&g_window_manager.managed_window, &second.id, &view);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_last  = g_window_manager.last_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    g_window_manager.focused_window_id = first.id;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &second);
+
+    g_window_manager.focused_window_id  = saved_focus;
+    g_window_manager.last_window_id     = saved_last;
+    g_window_manager.focused_window_psn = saved_psn;
+    table_remove(&g_window_manager.managed_window, &second.id);
+    ANGRY_ASSERT_ALL("expected the window that gained focus to be the expanded one of the accordion",
+                     view.accordion_window_id == second.id,
+                     b.area.h > a.area.h);
+}

@@ -537,6 +537,15 @@ bool layout_store_dump_session(FILE *rsp, char *err_msg, size_t err_size)
     }
 }
 
+static enum view_type layout_store_view_type(NSString *name)
+{
+    for (int i = VIEW_BSP; i < (int) array_count(view_type_str); ++i) {
+        if ([name isEqualToString:[NSString stringWithUTF8String:view_type_str[i]]]) return i;
+    }
+
+    return VIEW_BSP;
+}
+
 bool layout_store_restore_session(const char *name_or_path, char *out_path, size_t out_path_size, char *err_msg, size_t err_size)
 {
     @autoreleasepool {
@@ -648,10 +657,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
             }
 
             NSString *layout_str = layout_store_string(s_dict[@"layout"]);
-            enum view_type new_layout = VIEW_BSP;
-            if ([layout_str isEqualToString:@"stack"]) new_layout = VIEW_STACK;
-            else if ([layout_str isEqualToString:@"float"]) new_layout = VIEW_FLOAT;
-            view->layout = new_layout;
+            view->layout = layout_store_view_type(layout_str);
 
             if (s_dict[@"top_padding"])    view->top_padding    = [layout_store_number(s_dict[@"top_padding"]) intValue];
             if (s_dict[@"bottom_padding"]) view->bottom_padding = [layout_store_number(s_dict[@"bottom_padding"]) intValue];
@@ -699,7 +705,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                 }
                 view_update(view);
                 view_flush(view);
-            } else if (view->layout == VIEW_STACK) {
+            } else if (view->layout == VIEW_STACK || view_is_linear_layout(view)) {
                 if (view->root) {
                     insert_feedback_destroy(view->root);
                     window_node_destroy(view->root);

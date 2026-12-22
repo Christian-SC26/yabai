@@ -123,6 +123,17 @@ ANGRY_TEST(dumpsSessionStateToJsonStreamHandlingErrors) {
                      strstr(buf, "\"type\" : \"session\""));
 }
 
+ANGRY_TEST(readsEveryLayoutNameFromSession) {
+    ANGRY_ASSERT_ALL("expected each saved layout name to be restored as itself, and an unknown one as bsp",
+                     layout_store_view_type(@"bsp")       == VIEW_BSP,
+                     layout_store_view_type(@"stack")     == VIEW_STACK,
+                     layout_store_view_type(@"float")     == VIEW_FLOAT,
+                     layout_store_view_type(@"scroll")    == VIEW_SCROLL,
+                     layout_store_view_type(@"accordion") == VIEW_ACCORDION,
+                     layout_store_view_type(@"nonsense")  == VIEW_BSP,
+                     layout_store_view_type(nil)          == VIEW_BSP);
+}
+
 ANGRY_TEST(restoresSessionStateFromFileHandlingMissingFile) {
     char out_p[256] = {0}, err[256] = {0};
     bool res = layout_store_restore_session("/tmp/nonexistent_yabai_session_store.json", out_p, sizeof(out_p), err, sizeof(err));

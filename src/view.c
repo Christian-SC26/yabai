@@ -1060,18 +1060,40 @@ static void view_scroll_apply(struct view *view, float col_w, int gap, int count
     }
 }
 
-static int view_linear_leaf_state(struct view *view, int *focused)
+static int view_linear_leaf_state(struct view *view, uint32_t window_id, int *index)
 {
     int count = 0;
-    if (focused) *focused = -1;
+    if (index) *index = -1;
 
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         if (!window_node_is_occupied(node)) continue;
-        if (focused && window_node_contains_window(node, g_window_manager.focused_window_id)) *focused = count;
+        if (index && window_node_contains_window(node, window_id)) *index = count;
         ++count;
     }
 
     return count;
+}
+
+//
+// NOTE: the window that is expanded stays expanded while focus is on a window outside of the layout.
+// Once it is gone, the window that took its place is expanded, until one of the layout gains focus.
+//
+static int view_accordion_index(struct view *view)
+{
+    int index;
+    uint32_t window_id = g_window_manager.focused_window_id;
+    int count = view_linear_leaf_state(view, window_id, &index);
+
+    if (index < 0) {
+        window_id = view->accordion_window_id;
+        view_linear_leaf_state(view, window_id, &index);
+    }
+
+    if (index < 0) return min(view->accordion_index, count - 1);
+
+    view->accordion_window_id = window_id;
+    view->accordion_index = index;
+    return index;
 }
 
 static void view_layout_scroll(struct view *view)
@@ -1084,16 +1106,18 @@ static void view_layout_scroll(struct view *view)
     float col_w = view_column_width(view);
     int gap = window_node_get_gap(view);
     int focused;
-    int count = view_linear_leaf_state(view, &focused);
+    int count = view_linear_leaf_state(view, g_window_manager.focused_window_id, &focused);
     if (!count) return;
-    if (focused < 0) focused = 0;
     if (view->scroll_offset < 0) view->scroll_offset = 0;
 
-    float fx = (g_window_manager.scroll_reversed ? count - 1 - focused : focused) * (col_w + gap);
-    if (fx < view->scroll_offset) {
-        view->scroll_offset = fx;
-    } else if (fx + col_w > view->scroll_offset + view->root->area.w) {
-        view->scroll_offset = fx + col_w - view->root->area.w;
+    // NOTE: focus can be on a window outside of the layout (a floating one, say); stay where we are then.
+    if (focused >= 0) {
+        float fx = (g_window_manager.scroll_reversed ? count - 1 - focused : focused) * (col_w + gap);
+        if (fx < view->scroll_offset) {
+            view->scroll_offset = fx;
+        } else if (fx + col_w > view->scroll_offset + view->root->area.w) {
+            view->scroll_offset = fx + col_w - view->root->area.w;
+        }
     }
 
     view_scroll_apply(view, col_w, gap, count);
@@ -1106,7 +1130,7 @@ void view_scroll_by(struct view *view, int columns)
 
     float col_w = view_column_width(view);
     int gap = window_node_get_gap(view);
-    int count = view_linear_leaf_state(view, NULL);
+    int count = view_linear_leaf_state(view, 0, NULL);
     if (!count) return;
 
     view->scroll_offset += columns * (col_w + gap);
@@ -1120,10 +1144,9 @@ static void view_layout_accordion(struct view *view)
     int ribbon = g_window_manager.accordion_ribbon_width;
     if (ribbon < 0) ribbon = 0;
 
-    int focused;
-    int count = view_linear_leaf_state(view, &focused);
+    int count = view_linear_leaf_state(view, 0, NULL);
     if (!count) return;
-    if (focused < 0) focused = 0;
+    int focused = view_accordion_index(view);
 
     if (count > 1) {
         int max_ribbon = (int)(view->root->area.h / count);
@@ -2013,6 +2036,8 @@ struct view *view_create(uint64_t sid)
         if (!view_check_flag(view, VIEW_SPLIT_TYPE))     view->split_type     = g_space_manager.split_type;
         if (!view_check_flag(view, VIEW_SPLIT_ALGO))     view->split_algorithm = g_space_manager.split_algorithm;
         view->scroll_offset = 0;
+        view->accordion_window_id = 0;
+        view->accordion_index = 0;
         view_update(view);
     } else {
         view->layout = VIEW_FLOAT;
@@ -2035,6 +2060,8 @@ void view_clear(struct view *view)
         stack_indicator_destroy(view->root);
         memset(view->root, 0, sizeof(struct window_node));
         view->scroll_offset = 0;
+        view->accordion_window_id = 0;
+        view->accordion_index = 0;
         view_update(view);
     }
 }
