@@ -1724,27 +1724,34 @@ void window_manager_transfer_key_window(ProcessSerialNumber *window_psn, uint32_
     window_manager_make_key_window(window_psn, window_id);
 }
 
+static bool window_manager_linear_window_is_past_edge(struct window_manager *wm, struct window *window, uint32_t *did, CGRect *frame)
+{
+    if (!window || !window->placed_size.width) return false;
+
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!view || !view_is_linear_layout(view) || !space_is_visible(view->sid)) return false;
+    if (SLSGetWindowBounds(g_connection, window->id, frame) != kCGErrorSuccess) return false;
+
+    *did = space_display_id(view->sid);
+    CGRect bounds = CGDisplayBounds(*did);
+    return CGRectGetMinX(*frame) < CGRectGetMinX(bounds) || CGRectGetMaxX(*frame) > CGRectGetMaxX(bounds);
+}
+
 //
 // NOTE: some applications (Gemini) move a window that reaches past the edge of the display back to that edge when it
-// gains focus, and it shows there until the layout is updated. A slide that goes nowhere keeps it where it is; the
+// is raised, and it shows there until the layout is updated. A slide that goes nowhere keeps it where it is; the
 // one that brings it into view takes over from there.
 //
 static void window_manager_hold_linear_window(struct window_manager *wm, uint32_t window_id)
 {
+    uint32_t did;
+    CGRect frame;
     struct window *window = window_manager_find_window(wm, window_id);
-    if (!window || !window->placed_size.width || window->is_parked) return;
+    if (!window_manager_linear_window_is_past_edge(wm, window, &did, &frame)) return;
+    if (window->is_parked || fabs(frame.origin.x - window->placed_x) >= 1.0) return;
     if (wm->layout_animation_duration <= 0.0f || window_manager_is_window_sliding(window_id)) return;
 
-    struct view *view = window_manager_find_managed_window(wm, window);
-    if (!view || !view_is_linear_layout(view) || !space_is_visible(view->sid)) return;
-
-    CGRect frame;
-    if (SLSGetWindowBounds(g_connection, window_id, &frame) != kCGErrorSuccess) return;
-    if (fabs(frame.origin.x - window->placed_x) >= 1.0) return;
-
-    uint32_t did  = space_display_id(view->sid);
     CGRect bounds = CGDisplayBounds(did);
-    if (CGRectGetMinX(frame) >= CGRectGetMinX(bounds) && CGRectGetMaxX(frame) <= CGRectGetMaxX(bounds)) return;
 
     // NOTE: moving it with its center on no display would give it to the main one (view_flush_linear).
     if (did != CGMainDisplayID() && (CGRectGetMidX(frame) <= CGRectGetMinX(bounds) || CGRectGetMidX(frame) >= CGRectGetMaxX(bounds))) return;
@@ -1854,6 +1861,22 @@ bool window_manager_focus_window_uncovered(struct window_manager *wm, struct win
 void window_manager_focus_window_with_raise(ProcessSerialNumber *window_psn, uint32_t window_id, AXUIElementRef window_ref)
 {
     TIME_FUNCTION;
+
+    //
+    // NOTE: even if it is held, a window that moves itself as it is raised covers the others for a frame. Applications
+    // do not notice when it is ordered through the scripting-addition. Activating the application as a whole would
+    // bring back its last used window instead, and within the one that has focus already it takes a raise to change
+    // the window.
+    //
+    uint32_t did;
+    CGRect frame;
+    struct window *window = window_manager_find_window(&g_window_manager, window_id);
+    if (!psn_equals(window_psn, &g_window_manager.focused_window_psn) &&
+        window_manager_linear_window_is_past_edge(&g_window_manager, window, &did, &frame) &&
+        scripting_addition_order_window(window_id, 1, 0)) {
+        window_manager_focus_window_without_raise(window_psn, window_id);
+        return;
+    }
 
     window_manager_hold_linear_window(&g_window_manager, window_id);
 
