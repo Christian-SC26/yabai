@@ -96,6 +96,7 @@ struct window
     bool is_parked;
     float parked_x;
     CGSize placed_size;
+    int placed_attempts;
     CFStringRef role;
     CFStringRef subrole;
     CFStringRef title;

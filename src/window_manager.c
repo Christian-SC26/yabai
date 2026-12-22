@@ -1757,7 +1757,7 @@ bool window_manager_focus_window_below_expanded(struct window_manager *wm, struc
         do {
             node = window_node_find_next_leaf(node);
         } while (node && !window_node_is_occupied(node));
-        next_id = node ? node->window_order[0] : 0;
+        next_id = node && !node->is_order_forward ? node->window_order[0] : 0;
         break;
     }
 

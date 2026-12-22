@@ -66,6 +66,7 @@ struct window_slide
     float from_x, from_y;
     float to_x, to_y;
     float end_x, end_y;
+    float w, h;
     uint64_t start;
 };
 
@@ -196,6 +197,7 @@ struct window_node
     bool is_placed;
     bool is_parked;
     uint32_t order_below;
+    bool is_order_forward;
     struct window_node *parent;
     struct window_node *left;
     struct window_node *right;

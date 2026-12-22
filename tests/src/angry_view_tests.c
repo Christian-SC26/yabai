@@ -451,6 +451,59 @@ ANGRY_TEST(showsPartOfNextScrollColumnAtEitherSide)
                      !cols.first.is_parked);
 }
 
+ANGRY_TEST(findsDisplaysNextToEdgesOfDisplay)
+{
+    CGRect display_list[] = {{{0, 0}, {1512, 982}}, {{-1278, 0}, {1278, 588}}, {{100, 982}, {1000, 600}}, {{1512, 2000}, {800, 600}}};
+    struct view_neighbors neighbors = view_find_neighbors(display_list[0], display_list, 4);
+
+    ANGRY_ASSERT_ALL("expected a display at the left and one below, and none at the right where it does not touch the edge",
+                     neighbors.left,
+                     neighbors.below,
+                     !neighbors.right);
+}
+
+ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheLeft)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8103;
+    window_node_update(&cols.view, &cols.root);
+    g_window_manager.focused_window_id = saved_focus;
+
+    struct window_node *leaves[] = { &cols.first, &cols.second, &cols.third };
+    for (int i = 0; i < 3; ++i) view_place_node(leaves[i], leaves[i]->area);
+    view_scroll_park(&cols.view, (struct view_neighbors) { .left = true });
+
+    ANGRY_ASSERT_ALL("expected the column past the left edge to stop there, below the outermost one in view",
+                     cols.first.placed.x == 0.0f,
+                     !cols.first.is_parked,
+                     cols.first.order_below == 8102,
+                     cols.second.order_below == 0 && cols.third.order_below == 0);
+}
+
+ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheRight)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8101;
+    window_node_update(&cols.view, &cols.root);
+    g_window_manager.focused_window_id = saved_focus;
+
+    struct window_node *leaves[] = { &cols.first, &cols.second, &cols.third };
+    for (int i = 0; i < 3; ++i) view_place_node(leaves[i], leaves[i]->area);
+    view_scroll_park(&cols.view, (struct view_neighbors) { .right = true });
+
+    ANGRY_ASSERT_ALL("expected the column past the right edge to stop there, below the outermost one in view",
+                     cols.third.placed.x == 505.0f,
+                     cols.third.order_below == 8102,
+                     cols.third.is_order_forward,
+                     cols.first.order_below == 0 && cols.second.order_below == 0);
+}
+
 ANGRY_TEST(keepsAccordionWindowSizeWhenFocusChanges)
 {
     struct angry_three_columns cols;
