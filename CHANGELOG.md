@@ -14,6 +14,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Scrolled windows leaving a second display**: in the `scroll` layout on a display other than the main one, a window sliding past the outer edge could be moved to a space of the main display
 - **Next column of the `scroll` layout beside a second display**: at an edge with another display next to it, a column that did not fit was hidden completely, which left an empty strip and no sign that there are more windows. It now stops at the edge and shows from below the column in view, which slides off it when it gains focus
 - **Order of scrolled windows**: when the application raised its window at the same moment, a column out of view could end up above the one it belongs behind and cover it
+- **Windows that move themselves in the `scroll` layout**: some applications (Gemini) pull a window that is partly out of view back to the edge of the display when it gains focus, so its column jumped there instead of sliding in. It now slides from where it was, like the others
 - **Animation of the `accordion` layout when going back**: after `window --focus next`, the first `prev` showed the previous window at once instead of sliding the expanded one away
 
 ## [7.13.0] - 2026-12-22

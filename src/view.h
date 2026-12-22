@@ -71,6 +71,19 @@ struct window_slide
     uint64_t start;
 };
 
+//
+// NOTE: some applications (Gemini) move a window that reaches past the edge of the display back to that edge when it
+// gains focus. Tells such a move, which ends exactly at the edge, from one made by the user.
+//
+static inline bool is_pulled_to_display_edge(CGRect bounds, float placed_x, CGRect frame)
+{
+    float min_x = CGRectGetMinX(bounds);
+    float max_x = CGRectGetMaxX(bounds) - frame.size.width;
+    if (placed_x < min_x - 1.0f) return fabs(frame.origin.x - min_x) < 1.0;
+    if (placed_x > max_x + 1.0f) return fabs(frame.origin.x - max_x) < 1.0;
+    return false;
+}
+
 struct window_proxy
 {
     uint32_t id;

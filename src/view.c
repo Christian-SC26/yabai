@@ -1717,7 +1717,7 @@ static void view_flush_linear(struct view *view)
     // another space. Every step of a slide is such a move, so on other displays these windows go in a single one.
     //
     bool is_other_display = view_did && view_did != CGMainDisplayID();
-    CGRect bounds = is_other_display ? CGDisplayBounds(view_did) : CGRectNull;
+    CGRect bounds = view_did ? CGDisplayBounds(view_did) : CGRectNull;
     view_order_linear_windows(view);
 
     //
@@ -1736,6 +1736,12 @@ static void view_flush_linear(struct view *view)
         struct area area = window_node_window_area(node);
         CGRect frame = window->frame;
         SLSGetWindowBounds(g_connection, window->id, &frame);
+
+        //
+        // NOTE: the application may have moved the window as it gained focus. It still slides from where it was seen.
+        //
+        bool is_pulled = view_did && window->placed_size.width && is_pulled_to_display_edge(bounds, window->placed_x, frame);
+        float seen_x   = window->placed_x;
 
         bool same_size = fabs(frame.size.width - area.w) < 1.0 && fabs(frame.size.height - area.h) < 1.0;
         if (window->placed_size.width != area.w || window->placed_size.height != area.h) {
@@ -1770,7 +1776,7 @@ static void view_flush_linear(struct view *view)
 
         struct window_slide slide = {
             .wid    = window->id,
-            .from_x = window->is_parked ? window->parked_x : frame.origin.x,
+            .from_x = window->is_parked ? window->parked_x : is_pulled ? seen_x : frame.origin.x,
             .from_y = frame.origin.y,
             .to_x   = node->is_parked ? node->area.x : area.x,
             .to_y   = area.y,
@@ -1792,6 +1798,7 @@ static void view_flush_linear(struct view *view)
 
         window->is_parked    = node->is_parked;
         window->parked_x     = node->area.x;
+        window->placed_x     = area.x;
         window->frame.origin = CGPointMake(area.x, area.y);
     }
 

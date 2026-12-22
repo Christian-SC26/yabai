@@ -282,6 +282,21 @@ ANGRY_TEST(scrollsFocusedColumnIntoView)
                      first_x == -505.0f);
 }
 
+ANGRY_TEST(tellsWindowPulledToDisplayEdgeFromMovedWindow)
+{
+    CGRect bounds = CGRectMake(1800, 0, 1000, 800);
+    CGRect left   = CGRectMake(1800, 64, 500, 700);
+    CGRect right  = CGRectMake(2300, 64, 500, 700);
+    CGRect middle = CGRectMake(1950, 64, 500, 700);
+
+    ANGRY_ASSERT_ALL("only a window that was past an edge of the display and is now exactly at it was pulled back",
+                     is_pulled_to_display_edge(bounds, 1400, left),
+                     is_pulled_to_display_edge(bounds, 2700, right),
+                     !is_pulled_to_display_edge(bounds, 1400, right),
+                     !is_pulled_to_display_edge(bounds, 1400, middle),
+                     !is_pulled_to_display_edge(bounds, 1824, left));
+}
+
 ANGRY_TEST(clampsScrollOffsetPastFirstAndLastColumn)
 {
     struct angry_three_columns cols;

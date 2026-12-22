@@ -1724,9 +1724,50 @@ void window_manager_transfer_key_window(ProcessSerialNumber *window_psn, uint32_
     window_manager_make_key_window(window_psn, window_id);
 }
 
+//
+// NOTE: some applications (Gemini) move a window that reaches past the edge of the display back to that edge when it
+// gains focus, and it shows there until the layout is updated. A slide that goes nowhere keeps it where it is; the
+// one that brings it into view takes over from there.
+//
+static void window_manager_hold_linear_window(struct window_manager *wm, uint32_t window_id)
+{
+    struct window *window = window_manager_find_window(wm, window_id);
+    if (!window || !window->placed_size.width || window->is_parked) return;
+    if (wm->layout_animation_duration <= 0.0f || window_manager_is_window_sliding(window_id)) return;
+
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!view || !view_is_linear_layout(view) || !space_is_visible(view->sid)) return;
+
+    CGRect frame;
+    if (SLSGetWindowBounds(g_connection, window_id, &frame) != kCGErrorSuccess) return;
+    if (fabs(frame.origin.x - window->placed_x) >= 1.0) return;
+
+    uint32_t did  = space_display_id(view->sid);
+    CGRect bounds = CGDisplayBounds(did);
+    if (CGRectGetMinX(frame) >= CGRectGetMinX(bounds) && CGRectGetMaxX(frame) <= CGRectGetMaxX(bounds)) return;
+
+    // NOTE: moving it with its center on no display would give it to the main one (view_flush_linear).
+    if (did != CGMainDisplayID() && (CGRectGetMidX(frame) <= CGRectGetMinX(bounds) || CGRectGetMidX(frame) >= CGRectGetMaxX(bounds))) return;
+
+    struct window_slide slide = {
+        .wid    = window_id,
+        .from_x = frame.origin.x,
+        .from_y = frame.origin.y,
+        .to_x   = frame.origin.x,
+        .to_y   = frame.origin.y,
+        .end_x  = frame.origin.x,
+        .end_y  = frame.origin.y,
+        .w      = frame.size.width,
+        .h      = frame.size.height
+    };
+    window_manager_slide_windows(&slide, 1);
+}
+
 void window_manager_focus_window_without_raise(ProcessSerialNumber *window_psn, uint32_t window_id)
 {
     TIME_FUNCTION;
+
+    window_manager_hold_linear_window(&g_window_manager, window_id);
 
     if (psn_equals(window_psn, &g_window_manager.focused_window_psn)) {
         memset(g_event_bytes, 0, 0xf8);
@@ -1813,6 +1854,8 @@ bool window_manager_focus_window_uncovered(struct window_manager *wm, struct win
 void window_manager_focus_window_with_raise(ProcessSerialNumber *window_psn, uint32_t window_id, AXUIElementRef window_ref)
 {
     TIME_FUNCTION;
+
+    window_manager_hold_linear_window(&g_window_manager, window_id);
 
     pid_t pid = 0;
     GetProcessPID(window_psn, &pid);

@@ -1138,6 +1138,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(tilesWindowBesideFullStackInsteadOfStackingOntoIt)              \
     ANGRY_ENTRY(leavesWindowOutOfLayoutWhenTilingOnFullStackSpace)              \
     ANGRY_ENTRY(tilesScrollColumnsWithConfiguredWidthAndGap)                    \
+    ANGRY_ENTRY(tellsWindowPulledToDisplayEdgeFromMovedWindow)                  \
     ANGRY_ENTRY(scrollsFocusedColumnIntoView)                                   \
     ANGRY_ENTRY(zoomedLinearWindowCoversLayoutWhileItHasFocus)                  \
     ANGRY_ENTRY(keepsScrollOffsetWhenFocusLeavesLayout)                         \
