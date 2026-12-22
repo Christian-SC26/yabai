@@ -216,8 +216,9 @@ void mouse_drop_action_stack(struct window_manager *wm, struct view *src_view, s
         window_manager_adjust_layer(src_window, LAYER_BELOW);
         scripting_addition_order_window(src_window->id, 1, dst_node->window_order[1]);
 
-        if (dst_node->zoom) {
-            window_manager_animate_window((struct window_capture) { .window = src_window, .x = dst_node->zoom->area.x, .y = dst_node->zoom->area.y, .w = dst_node->zoom->area.w, .h = dst_node->zoom->area.h });
+        struct window_node *zoom = window_node_shown_zoom(dst_node);
+        if (zoom) {
+            window_manager_animate_window((struct window_capture) { .window = src_window, .x = zoom->area.x, .y = zoom->area.y, .w = zoom->area.w, .h = zoom->area.h });
         } else {
             window_manager_animate_window((struct window_capture) { .window = src_window, .x = dst_node->area.x, .y = dst_node->area.y, .w = dst_node->area.w, .h = dst_node->area.h });
         }

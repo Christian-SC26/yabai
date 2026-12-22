@@ -1746,13 +1746,14 @@ bool window_manager_focus_window_below_expanded(struct window_manager *wm, struc
 {
     struct view *view = window_manager_find_managed_window(wm, window);
     if (!view || view->layout != VIEW_ACCORDION || !space_is_visible(view->sid)) return false;
-    if (!wm->focused_window_id || wm->focused_window_id != view->accordion_window_id) return false;
+    if (!wm->focused_window_id || wm->focused_window_id != view->linear_window_id) return false;
 
     uint32_t next_id = 0;
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         if (!window_node_is_occupied(node)) continue;
         if (window_node_contains_window(node, wm->focused_window_id)) return false;
         if (!window_node_contains_window(node, window->id)) continue;
+        if (node->zoom) return false;
 
         do {
             node = window_node_find_next_leaf(node);
@@ -2695,7 +2696,8 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
     window_manager_adjust_layer(b, LAYER_BELOW);
     scripting_addition_order_window(b->id, 1, a_node->window_order[1]);
 
-    struct area area = a_node->zoom ? a_node->zoom->area : a_node->area;
+    struct window_node *zoom = window_node_shown_zoom(a_node);
+    struct area area = zoom ? zoom->area : a_node->area;
     window_manager_animate_window((struct window_capture) { .window = b, .x = area.x, .y = area.y, .w = area.w, .h = area.h });
     return WINDOW_OP_ERROR_SUCCESS;
 }
@@ -3324,12 +3326,23 @@ void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, str
     TIME_FUNCTION;
 
     struct view *view = window_manager_find_managed_window(wm, window);
-    if (!view || view->layout != VIEW_BSP) return;
+    if (!view || (view->layout != VIEW_BSP && !view_is_linear_layout(view))) return;
 
     struct window_node *node = view_find_window_node(view, window->id);
     assert(node);
 
     if (node == view->root) return;
+
+    if (view_is_linear_layout(view)) {
+        node->zoom = node->zoom ? NULL : view->root;
+        view_update(view);
+
+        // NOTE: the focused window of an accordion can be below the ones that follow it.
+        if (node->is_zoomed && space_is_visible(view->sid)) AXUIElementPerformAction(window->ref, kAXRaiseAction);
+
+        view_flush(view);
+        return;
+    }
 
     if (node->zoom == view->root) {
         node->zoom = NULL;

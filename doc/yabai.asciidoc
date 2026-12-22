@@ -562,6 +562,7 @@ COMMAND
 
 *--toggle* 'float|sticky|pip|shadow|split|zoom-parent|zoom-fullscreen|windowed-fullscreen|native-fullscreen|real-fullscreen|expose|<LABEL>'::
     Toggle the given property of the selected window. +
+    'zoom-fullscreen' makes the window cover the whole layout. In the scroll and accordion layouts it does so while it is the last focused window of the layout, and takes its own place when another one gains focus. 'zoom-parent' only applies to the bsp layout. +
     'real-fullscreen' stretches the window across its whole display, menu bar and notch included, on the space it is on. yabai loads real-fullscreen into the app first (see --load-rfs); apps whose signature uses library-validation refuse it unless the boot-args contain amfi_get_out_of_my_way=1. Once loaded, the green button and ctrl+cmd+f toggle it as well. A managed window in real-fullscreen is no longer managed until it leaves. +
     The following properties require System Integrity Protection to be partially disabled: sticky, pip, shadow, LABEL (scratchpad identifier) .
 

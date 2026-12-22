@@ -672,10 +672,11 @@ static struct view *window_node_find_view(struct window_node *node)
 static bool window_node_is_covered_by_zoom(struct view *view, struct window_node *node)
 {
     for (struct window_node *leaf = window_node_find_first_leaf(view->root); leaf; leaf = window_node_find_next_leaf(leaf)) {
-        if (leaf == node || !leaf->zoom) continue;
+        struct window_node *zoom = window_node_shown_zoom(leaf);
+        if (leaf == node || !zoom) continue;
 
         for (struct window_node *parent = node->parent; parent; parent = parent->parent) {
-            if (leaf->zoom == parent) return true;
+            if (zoom == parent) return true;
         }
     }
 
@@ -690,7 +691,8 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     if (!view_check_flag(view, VIEW_ENABLE_PADDING)) return false;
     if (node->window_count < 2) return false;
 
-    struct window_node *target = node->zoom ? node->zoom : node;
+    struct window_node *zoom = window_node_shown_zoom(node);
+    struct window_node *target = zoom ? zoom : node;
     struct area area = target->area;
     if (area.h <= 0) return false;
     if (window_node_is_covered_by_zoom(view, node)) return false;
@@ -978,7 +980,7 @@ static void window_node_split(struct view *view, struct window_node *node, struc
                              ? NULL
                              : !node->zoom
                              ? NULL
-                             : node->zoom == node->parent
+                             : node->zoom == node->parent && !view_is_linear_layout(view)
                              ? node
                              : view->root;
 
@@ -1123,6 +1125,7 @@ static inline void view_place_node(struct window_node *node, struct area placed)
     node->placed      = placed;
     node->is_placed   = true;
     node->is_parked   = false;
+    node->is_zoomed   = false;
     node->order_below = 0;
     node->is_order_forward = false;
 }
@@ -1219,6 +1222,59 @@ static void view_order_linear_windows(struct view *view)
     }
 }
 
+static int view_linear_leaf_state(struct view *view, uint32_t window_id, int *index)
+{
+    int count = 0;
+    if (index) *index = -1;
+
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+        if (index && window_node_contains_window(node, window_id)) *index = count;
+        ++count;
+    }
+
+    return count;
+}
+
+//
+// NOTE: the window that is expanded or zoomed stays that way while focus is on a window outside of the layout.
+// Once it is gone, the window that took its place is used, until one of the layout gains focus.
+//
+static int view_linear_index(struct view *view)
+{
+    int index;
+    uint32_t window_id = g_window_manager.focused_window_id;
+    int count = view_linear_leaf_state(view, window_id, &index);
+
+    if (index < 0) {
+        window_id = view->linear_window_id;
+        view_linear_leaf_state(view, window_id, &index);
+    }
+
+    if (index < 0) return min(view->linear_index, count - 1);
+
+    view->linear_window_id = window_id;
+    view->linear_index = index;
+    return index;
+}
+
+//
+// NOTE: a zoomed window covers the layout, which stays as it is behind it, and goes back to its own place when
+// another window of the layout gains focus. Otherwise it would hide the windows that focus moves to and from.
+//
+static void view_zoom_linear_window(struct view *view, int index)
+{
+    int i = 0;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node) || i++ != index) continue;
+        if (!node->zoom) return;
+
+        view_place_node(node, node->zoom->area);
+        node->is_zoomed = true;
+        return;
+    }
+}
+
 static void view_scroll_apply(struct view *view, struct scroll_band band, int count, struct view_neighbors neighbors)
 {
     //
@@ -1252,42 +1308,7 @@ static void view_scroll_apply(struct view *view, struct scroll_band band, int co
     }
 
     view_scroll_park(view, neighbors);
-}
-
-static int view_linear_leaf_state(struct view *view, uint32_t window_id, int *index)
-{
-    int count = 0;
-    if (index) *index = -1;
-
-    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-        if (!window_node_is_occupied(node)) continue;
-        if (index && window_node_contains_window(node, window_id)) *index = count;
-        ++count;
-    }
-
-    return count;
-}
-
-//
-// NOTE: the window that is expanded stays expanded while focus is on a window outside of the layout.
-// Once it is gone, the window that took its place is expanded, until one of the layout gains focus.
-//
-static int view_accordion_index(struct view *view)
-{
-    int index;
-    uint32_t window_id = g_window_manager.focused_window_id;
-    int count = view_linear_leaf_state(view, window_id, &index);
-
-    if (index < 0) {
-        window_id = view->accordion_window_id;
-        view_linear_leaf_state(view, window_id, &index);
-    }
-
-    if (index < 0) return min(view->accordion_index, count - 1);
-
-    view->accordion_window_id = window_id;
-    view->accordion_index = index;
-    return index;
+    view_zoom_linear_window(view, view_linear_index(view));
 }
 
 static void view_layout_scroll(struct view *view)
@@ -1343,7 +1364,7 @@ static void view_layout_accordion(struct view *view)
 
     int count = view_linear_leaf_state(view, 0, NULL);
     if (!count) return;
-    int focused = view_accordion_index(view);
+    int focused = view_linear_index(view);
     int gap = count > 1 ? window_node_get_gap(view) : 0;
     bool below = view_neighbors(view).below;
 
@@ -1389,6 +1410,8 @@ static void view_layout_accordion(struct view *view)
         if (node->insert_dir) insert_feedback_show(node);
         ++i;
     }
+
+    view_zoom_linear_window(view, focused);
 }
 
 static void window_node_update_tree(struct view *view, struct window_node *node)
@@ -2345,8 +2368,8 @@ struct view *view_create(uint64_t sid)
         if (!view_check_flag(view, VIEW_SPLIT_TYPE))     view->split_type     = g_space_manager.split_type;
         if (!view_check_flag(view, VIEW_SPLIT_ALGO))     view->split_algorithm = g_space_manager.split_algorithm;
         view->scroll_offset = 0;
-        view->accordion_window_id = 0;
-        view->accordion_index = 0;
+        view->linear_window_id = 0;
+        view->linear_index = 0;
         view_update(view);
     } else {
         view->layout = VIEW_FLOAT;
@@ -2369,8 +2392,8 @@ void view_clear(struct view *view)
         stack_indicator_destroy(view->root);
         memset(view->root, 0, sizeof(struct window_node));
         view->scroll_offset = 0;
-        view->accordion_window_id = 0;
-        view->accordion_index = 0;
+        view->linear_window_id = 0;
+        view->linear_index = 0;
         view_update(view);
     }
 }
