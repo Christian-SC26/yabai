@@ -80,6 +80,8 @@ extern uint64_t SLSSpaceCreate(int cid, int flags, CFDictionaryRef options);
 extern CGError SLSTransactionShowSpace(CFTypeRef transaction, uint64_t sid);
 extern CGError SLSTransactionHideSpace(CFTypeRef transaction, uint64_t sid);
 extern CGError SLSTransactionSetSpaceTransform(CFTypeRef transaction, uint64_t sid, int options, CGAffineTransform transform);
+extern CGError SLSTransactionSetSpaceShape(CFTypeRef transaction, uint64_t sid, CFTypeRef region);
+extern CFTypeRef CGRegionCreateWithRect(CGRect rect);
 extern CGError SLSGetWindowLevel(int cid, uint32_t wid, int *level);
 extern CGError SLSTransactionSetSpaceAlpha(CFTypeRef transaction, uint64_t sid, float alpha);
 extern CGError SLSTransactionMoveWindowWithGroup(CFTypeRef transaction, uint32_t wid, CGPoint point);
@@ -714,6 +716,10 @@ static void do_space_create(char *message, char *end)
 // slide: the spaces lie next to each other on a strip, and the display scrolls over it. The transform maps from the
 // display to the space, so its translation is negated; the Dock always passes 4 for the options.
 //
+// Windows can reach past the edge of the display, such as the columns of the scroll layout, and would lie on top of the
+// space beside theirs. So a space is only shown on its own part of the strip. That shape is in display coordinates and
+// does not move along with the transform.
+//
 // fade: the spaces lie on top of each other, in the order of the array, and the lowest one is opaque. The spaces up to
 // the focused one fade in, and those above it fade out. Spaces with the same wallpaper have one window for it, which is on
 // one of them, and the others show a copy that follows the alpha of that space. So that space goes to the bottom, or the
@@ -731,6 +737,7 @@ struct space_animation
     int type;
     uintptr_t generation;
     uint32_t did;
+    CGRect bounds;
     int count;
     uint64_t sid[SPACE_ANIMATION_MAX];
     double offset[SPACE_ANIMATION_MAX];
@@ -757,6 +764,17 @@ static void space_animation_transform(CFTypeRef transaction, uint64_t sid, doubl
     SLSTransactionSetSpaceTransform(transaction, sid, 4, CGAffineTransformMakeTranslation(-x, 0));
 }
 
+static void space_animation_clip(CFTypeRef transaction, uint64_t sid, double x)
+{
+    CGRect display = space_animation.bounds;
+    CGRect shape = CGRectIntersection(display, CGRectOffset(display, x, 0));
+    if (CGRectIsNull(shape)) shape = CGRectMake(display.origin.x, display.origin.y, 0, 0);
+
+    CFTypeRef region = CGRegionCreateWithRect(shape);
+    SLSTransactionSetSpaceShape(transaction, sid, region);
+    CFRelease(region);
+}
+
 static void space_animation_fade(CFTypeRef transaction, uint64_t sid, int level, double alpha)
 {
     SLSTransactionSetSpaceAbsoluteLevel(transaction, sid, level);
@@ -769,6 +787,7 @@ static void space_animation_reset(CFTypeRef transaction, uint64_t sid)
         space_animation_fade(transaction, sid, 0, 1.0);
     } else {
         space_animation_transform(transaction, sid, 0);
+        SLSTransactionSetSpaceShape(transaction, sid, NULL);
     }
 }
 
@@ -784,6 +803,7 @@ static void space_animation_place(CFTypeRef transaction)
     double x = round(space_animation.x);
     for (int i = 0; i < space_animation.count; ++i) {
         space_animation_transform(transaction, space_animation.sid[i], space_animation.offset[i] - x);
+        space_animation_clip(transaction, space_animation.sid[i], space_animation.offset[i] - x);
     }
 }
 
@@ -1004,7 +1024,7 @@ static void space_animation_to(CFStringRef display_uuid, uint64_t src_sid, uint6
     uint32_t did = uuid ? CGDisplayGetDisplayIDFromUUID(uuid) : 0;
     if (uuid) CFRelease(uuid);
     if (!did) did = CGMainDisplayID();
-    double width = CGDisplayBounds(did).size.width;
+    CGRect bounds = CGDisplayBounds(did);
 
     pthread_mutex_lock(&space_animation_lock);
     CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
@@ -1023,7 +1043,7 @@ static void space_animation_to(CFStringRef display_uuid, uint64_t src_sid, uint6
 
     int dst = space_animation_find(dst_sid);
     if (dst == -1) {
-        double offset = space_animation.offset[src] + width * space_animation_direction(src_sid, dst_sid);
+        double offset = space_animation.offset[src] + bounds.size.width * space_animation_direction(src_sid, dst_sid);
         for (int i = space_animation.count - 1; type == SPACE_ANIMATION_SLIDE && i >= 0; --i) {
             if (space_animation.offset[i] == offset) space_animation_remove(transaction, i);
         }
@@ -1037,6 +1057,7 @@ static void space_animation_to(CFStringRef display_uuid, uint64_t src_sid, uint6
 
     space_animation.is_running     = true;
     space_animation.did            = did;
+    space_animation.bounds         = bounds;
     space_animation.dst_sid        = dst_sid;
     space_animation.from           = space_animation.x;
     space_animation.to             = space_animation.offset[dst];
