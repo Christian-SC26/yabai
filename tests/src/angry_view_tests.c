@@ -228,6 +228,7 @@ static void angry_three_columns_begin(struct angry_three_columns *cols, enum vie
     cols->third.window_list[0]  = cols->third.window_order[0]  = 8103;
 
     cols->view = (struct view) { .layout = layout, .root = &cols->root, .window_gap = 10, .flags = VIEW_ENABLE_GAP };
+    g_window_manager.scroll_peek_width = 0;
 }
 
 ANGRY_TEST(tilesScrollColumnsWithConfiguredWidthAndGap)
@@ -251,11 +252,11 @@ ANGRY_TEST(tilesScrollColumnsWithConfiguredWidthAndGap)
     g_window_manager.scroll_column_width = saved_width;
     g_window_manager.scroll_reversed = saved_reversed;
 
-    ANGRY_ASSERT_ALL("scroll layout did not place the columns of half a root width with one gap between them",
+    ANGRY_ASSERT_ALL("scroll layout did not place the two columns and the gap between them on exactly the root width",
                      first_x == 0.0f,
-                     second_x == 510.0f,
-                     third_x == 1020.0f,
-                     width == 500.0f,
+                     second_x == 505.0f,
+                     third_x == 1010.0f,
+                     width == 495.0f,
                      height == 600.0f);
 }
 
@@ -276,9 +277,9 @@ ANGRY_TEST(scrollsFocusedColumnIntoView)
     g_window_manager.focused_window_id = saved_focus;
 
     ANGRY_ASSERT_ALL("scroll layout did not scroll the last focused column to the right edge",
-                     offset == 520.0f,
-                     third_x == 500.0f,
-                     first_x == -520.0f);
+                     offset == 505.0f,
+                     third_x == 505.0f,
+                     first_x == -505.0f);
 }
 
 ANGRY_TEST(clampsScrollOffsetPastFirstAndLastColumn)
@@ -301,8 +302,8 @@ ANGRY_TEST(clampsScrollOffsetPastFirstAndLastColumn)
     g_window_manager.focused_window_id = saved_focus;
 
     ANGRY_ASSERT_ALL("scrolling past either end of the columns must stop at the end",
-                     right_offset == 520.0f,
-                     third_x == 500.0f,
+                     right_offset == 505.0f,
+                     third_x == 505.0f,
                      left_offset == 0.0f,
                      first_x == 0.0f);
 }
@@ -326,8 +327,8 @@ ANGRY_TEST(reversesScrollColumnOrderWhenScrollReversed)
     g_window_manager.scroll_reversed = saved_reversed;
 
     ANGRY_ASSERT_ALL("reversed scroll columns must place the first window rightmost",
-                     first_x == 500.0f,
-                     third_x == -520.0f);
+                     first_x == 505.0f,
+                     third_x == -505.0f);
 }
 
 ANGRY_TEST(clampsOversizedAccordionRibbonToFitAllWindows)
@@ -348,11 +349,11 @@ ANGRY_TEST(clampsOversizedAccordionRibbonToFitAllWindows)
     g_window_manager.accordion_ribbon_width = saved_ribbon;
 
     ANGRY_ASSERT_ALL("accordion layout must cap oversized ribbons so every window fits",
-                     first.h == 200.0f,
-                     focused.y == 200.0f,
-                     focused.h == 200.0f,
-                     third.y == 400.0f,
-                     third.h == 200.0f);
+                     first.h == 196.0f,
+                     focused.y == 196.0f,
+                     focused.h == 198.0f,
+                     third.y == 404.0f,
+                     third.h == 196.0f);
 }
 
 ANGRY_TEST(keepsScrollOffsetWhenFocusLeavesLayout)
@@ -369,8 +370,8 @@ ANGRY_TEST(keepsScrollOffsetWhenFocusLeavesLayout)
     g_window_manager.focused_window_id = saved_focus;
 
     ANGRY_ASSERT_ALL("expected focusing a window outside of the scroll layout to leave the columns in place",
-                     cols.view.scroll_offset == 520.0f,
-                     cols.third.area.x == 500.0f);
+                     cols.view.scroll_offset == 505.0f,
+                     cols.third.area.x == 505.0f);
 }
 
 ANGRY_TEST(keepsAccordionWindowExpandedWhenFocusLeavesLayout)
@@ -397,8 +398,8 @@ ANGRY_TEST(keepsAccordionWindowExpandedWhenFocusLeavesLayout)
     g_window_manager.accordion_ribbon_width = saved_ribbon;
 
     ANGRY_ASSERT_ALL("expected the expanded accordion window to stay expanded while focus is outside of the layout",
-                     outside_h == 552.0f,
-                     replaced_h == 552.0f);
+                     outside_h == 542.0f,
+                     replaced_h == 542.0f);
 }
 
 ANGRY_TEST(parksScrolledOutColumnBehindEdgeColumn)
@@ -413,9 +414,41 @@ ANGRY_TEST(parksScrolledOutColumnBehindEdgeColumn)
 
     ANGRY_ASSERT_ALL("expected a column that is out of view to be placed behind the outermost one in view",
                      cols.first.is_parked && !cols.second.is_parked && !cols.third.is_parked,
-                     cols.first.area.x == -520.0f,
+                     cols.first.area.x == -505.0f,
                      cols.first.placed.x == cols.second.placed.x,
                      cols.first.order_below == 8102);
+}
+
+ANGRY_TEST(showsPartOfNextScrollColumnAtEitherSide)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    int saved_peek       = g_window_manager.scroll_peek_width;
+    g_window_manager.scroll_peek_width = 24;
+    g_window_manager.focused_window_id = 8101;
+    window_node_update(&cols.view, &cols.root);
+    float start_x = cols.first.area.x, start_next_x = cols.third.area.x;
+
+    g_window_manager.focused_window_id = 8102;
+    window_node_update(&cols.view, &cols.root);
+    float same_x = cols.first.area.x;
+
+    g_window_manager.focused_window_id = 8103;
+    window_node_update(&cols.view, &cols.root);
+    float end = cols.third.area.x + cols.third.area.w, end_previous = cols.first.area.x + cols.first.area.w;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_peek_width = saved_peek;
+
+    ANGRY_ASSERT_ALL("expected part of the next column at the side that has one, and none of the room lost at the ends",
+                     start_x == 0.0f,
+                     start_next_x == 942.0f,
+                     same_x == start_x,
+                     end == 1000.0f,
+                     end_previous == 58.0f,
+                     !cols.first.is_parked);
 }
 
 ANGRY_TEST(keepsAccordionWindowSizeWhenFocusChanges)
@@ -436,10 +469,10 @@ ANGRY_TEST(keepsAccordionWindowSizeWhenFocusChanges)
     g_window_manager.focused_window_id = saved_focus;
     g_window_manager.accordion_ribbon_width = saved_ribbon;
 
-    ANGRY_ASSERT_ALL("expected accordion windows to only move when focus changes, each on top of the previous",
-                     before == 552.0f && after == 552.0f,
+    ANGRY_ASSERT_ALL("expected accordion windows to only move when focus changes, with the expanded one left on top",
+                     before == 542.0f && after == 542.0f,
                      cols.first.order_below == 8102,
-                     cols.second.order_below == 8103,
+                     cols.second.order_below == 0,
                      cols.third.order_below == 0);
 }
 
@@ -469,9 +502,9 @@ ANGRY_TEST(clampsReversedScrollOffsetAtBothEnds)
 
     ANGRY_ASSERT_ALL("reversed scroll columns must clamp at both ends",
                      initial_offset == 0.0f,
-                     right_offset == 520.0f,
-                     right_first_x == 500.0f,
-                     right_third_x == -520.0f,
+                     right_offset == 505.0f,
+                     right_first_x == 505.0f,
+                     right_third_x == -505.0f,
                      left_offset == 0.0f);
 }
 
@@ -506,7 +539,7 @@ ANGRY_TEST(reflowsScrollColumnsAfterRemovingWindow)
 
     view_update(&view);
     float root_w = root->area.w;
-    float col_w = root_w * 0.5f;
+    float col_w = (int)((root_w + 10) * 0.5f) - 10;
     float third_x_before = third->area.x;
 
     view_remove_window_node(&view, &second_window);
@@ -549,7 +582,7 @@ ANGRY_TEST(stacksAccordionRibbonsAroundFocusedColumn)
                      first.y == 0.0f,
                      first.h == 100.0f,
                      focused.y == 100.0f,
-                     focused.h == 400.0f,
+                     focused.h == 390.0f,
                      focused.w == 1000.0f,
                      third.y == 500.0f,
                      third.h == 100.0f);

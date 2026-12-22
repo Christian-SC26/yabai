@@ -52,10 +52,21 @@ struct window_capture
 {
     struct window *window;
     float x, y, w, h;
-    bool slide_in;
-    bool slide_out;
-    float slide_in_x;
-    float slide_out_x;
+};
+
+//
+// NOTE: scroll and accordion. x, y is where the window is, and goes from (from_x, from_y) to (to_x, to_y).
+// It is then placed at (end_x, end_y), which only differs for a column that is parked once it is out of view.
+//
+
+struct window_slide
+{
+    uint32_t wid;
+    float x, y;
+    float from_x, from_y;
+    float to_x, to_y;
+    float end_x, end_y;
+    uint64_t start;
 };
 
 struct window_proxy
@@ -74,8 +85,6 @@ struct window_animation
     struct window *window;
     uint32_t wid;
     float x, y, w, h;
-    bool slide_in;
-    float slide_in_x;
     int cid;
     struct window_proxy proxy;
     volatile bool skip;
@@ -339,6 +348,12 @@ void view_flush(struct view *view);
 void view_flush_direct(struct view *view);
 void view_update(struct view *view);
 void view_scroll_by(struct view *view, int columns);
+
+static inline struct area window_node_window_area(struct window_node *node)
+{
+    return node->is_placed ? node->placed : node->area;
+}
+
 struct view *view_create(uint64_t sid);
 void view_destroy(struct view *view);
 void view_clear(struct view *view);

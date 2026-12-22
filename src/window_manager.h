@@ -114,6 +114,8 @@ struct window_manager
     bool scroll_reversed;
     int accordion_ribbon_width;
     bool focus_loop;
+    int scroll_peek_width;
+    float layout_animation_duration;
     float window_animation_duration;
     int window_animation_easing;
     struct rgba_color insert_feedback_color;
@@ -142,6 +144,9 @@ void window_manager_move_window(struct window *window, float x, float y);
 void window_manager_resize_window(struct window *window, float width, float height);
 enum window_op_error window_manager_adjust_window_ratio(struct window_manager *wm, struct window *window, int action, float ratio);
 void window_manager_animate_window(struct window_capture capture);
+bool window_manager_slide_windows(struct window_slide *window_list, int window_count);
+bool window_manager_is_window_sliding(uint32_t wid);
+void window_manager_cancel_window_slide(uint32_t wid);
 void window_manager_animate_window_list(struct window_capture *window_list, int window_count);
 void window_manager_set_window_frame(struct window *window, float x, float y, float width, float height);
 int window_manager_find_rank_of_window_in_list(uint32_t wid, uint32_t *window_list, int window_count);

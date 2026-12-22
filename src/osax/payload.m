@@ -71,6 +71,7 @@ extern CFArrayRef SLSCopyManagedDisplaySpaces(int cid);
 extern CGError SLSMoveManagedSpaceToDisplayIndex(int cid, uint64_t sid, CFStringRef display_ref, int index);
 extern CFTypeRef SLSTransactionCreate(int cid);
 extern CGError SLSTransactionCommit(CFTypeRef transaction, int synchronous);
+extern CGError SLSTransactionMoveWindowWithGroup(CFTypeRef transaction, uint32_t wid, CGPoint point);
 extern CGError SLSTransactionOrderWindowGroup(CFTypeRef transaction, uint32_t wid, int order, uint32_t rel_wid);
 extern CGError SLSTransactionSetWindowSystemAlpha(CFTypeRef transaction, uint32_t wid, float alpha);
 extern CGError SLSSetWindowSubLevel(int cid, uint32_t wid, int level);
@@ -796,6 +797,26 @@ static void do_window_move(char *message, char *end)
     [window_list release];
 }
 
+static void do_window_list_move(char *message, char *end)
+{
+    int count = 0;
+    if (!has_bytes(sizeof(count))) return;
+    unpack(count);
+
+    CFTypeRef transaction = SLSTransactionCreate(SLSMainConnectionID());
+    for (int i = 0; i < count; ++i) {
+        uint32_t wid;
+        int x, y;
+        if (!has_bytes(sizeof(wid) + sizeof(x) + sizeof(y))) break;
+        unpack(wid);
+        unpack(x);
+        unpack(y);
+        if (wid) SLSTransactionMoveWindowWithGroup(transaction, wid, CGPointMake(x, y));
+    }
+    SLSTransactionCommit(transaction, 0);
+    CFRelease(transaction);
+}
+
 static void do_window_opacity(char *message, char *end)
 {
     if (!has_bytes(sizeof(uint32_t) + sizeof(float))) return;
@@ -1177,6 +1198,9 @@ static void handle_message(int sockfd, char *message, int length)
     } break;
     case SA_OPCODE_WINDOW_SWAP_PROXY_OUT: {
         do_window_swap_proxy_out(message, end);
+    } break;
+    case SA_OPCODE_WINDOW_LIST_MOVE: {
+        do_window_list_move(message, end);
     } break;
     case SA_OPCODE_WINDOW_ORDER: {
         do_window_order(message, end);

@@ -1141,6 +1141,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(scrollsFocusedColumnIntoView)                                   \
     ANGRY_ENTRY(keepsScrollOffsetWhenFocusLeavesLayout)                         \
     ANGRY_ENTRY(parksScrolledOutColumnBehindEdgeColumn)                         \
+    ANGRY_ENTRY(showsPartOfNextScrollColumnAtEitherSide)                        \
     ANGRY_ENTRY(keepsAccordionWindowSizeWhenFocusChanges)                       \
     ANGRY_ENTRY(keepsAccordionWindowExpandedWhenFocusLeavesLayout)              \
     ANGRY_ENTRY(readsEveryLayoutNameFromSession)                                \

@@ -495,6 +495,7 @@ out:
 //
 #define SA_PAYLOAD_SPACE(fixed) (SA_SOCKET_BUFF_LEN - (int)(sizeof(int16_t) + 1) - (int)(fixed))
 #define SA_SWAP_PROXY_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(int)) / (int)(2 * sizeof(uint32_t))
+#define SA_LIST_MOVE_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(int)) / (int)(sizeof(uint32_t) + 2 * sizeof(int))
 #define SA_ORDER_IN_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(int)) / (int)sizeof(uint32_t)
 #define SA_LIST_TO_SPACE_MAX_COUNT SA_PAYLOAD_SPACE(sizeof(uint64_t) + sizeof(int)) / (int)sizeof(uint32_t)
 
@@ -585,6 +586,29 @@ bool scripting_addition_move_window(uint32_t wid, int x, int y)
     pack(x);
     pack(y);
     return sa_payload_send(SA_OPCODE_WINDOW_MOVE);
+}
+
+bool scripting_addition_move_window_list(struct window_slide *window_list, int window_count)
+{
+    bool result = true;
+    int start = 0;
+
+    do {
+        int count = min(window_count - start, SA_LIST_MOVE_MAX_COUNT);
+        sa_payload_init();
+        pack(count);
+        for (int i = start; i < start + count; ++i) {
+            int x = (int) roundf(window_list[i].x);
+            int y = (int) roundf(window_list[i].y);
+            pack(window_list[i].wid);
+            pack(x);
+            pack(y);
+        }
+        result &= (sa_payload_send(SA_OPCODE_WINDOW_LIST_MOVE));
+        start += count;
+    } while (start < window_count);
+
+    return result;
 }
 
 bool scripting_addition_set_opacity(uint32_t wid, float opacity, float duration)
@@ -757,5 +781,6 @@ bool scripting_addition_move_window_to_space(uint64_t sid, uint32_t wid)
 #undef sa_payload_send
 #undef SA_PAYLOAD_SPACE
 #undef SA_SWAP_PROXY_MAX_COUNT
+#undef SA_LIST_MOVE_MAX_COUNT
 #undef SA_ORDER_IN_MAX_COUNT
 #undef SA_LIST_TO_SPACE_MAX_COUNT

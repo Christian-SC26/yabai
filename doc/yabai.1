@@ -473,7 +473,7 @@ Default: \fIon\fP.
 .RS 4
 Set the layout of the selected space.
 .br
-\fIscroll\fP: Lay out windows as horizontal columns whose width is \fBscroll_column_width\fP, scrolling to keep the focused column visible. Columns outside of the visible part are placed past the edges of the display, so on multiple displays they can end up on the one next to it.
+\fIscroll\fP: Lay out windows as horizontal columns whose width is \fBscroll_column_width\fP, scrolling to keep the focused column visible. Columns outside of the visible part are kept behind the outermost visible one.
 .br
 \fIaccordion\fP: Give the focused window the full height and collapse the other windows into \fBaccordion_ribbon_width\fP ribbons.
 .RE
@@ -509,6 +509,20 @@ Specify how a tree chooses its split axis.
 Width of each column in the scroll layout as a ratio of the space width, clamped between 0.1 and 0.9.
 .br
 Default: 0.5.
+.RE
+.sp
+\fBscroll_peek_width\fP [\fI<integer number>\fP]
+.RS 4
+Width of the part of the next column that is shown at either side in the scroll layout, when not all columns fit.
+.br
+Default: 24.
+.RE
+.sp
+\fBlayout_animation_duration\fP [\fI<floating point number>\fP]
+.RS 4
+Duration of the movement of windows in the scroll and accordion layouts, in seconds. 0.0 turns it off.
+.br
+System Integrity Protection must be partially disabled. Default: 0.2.
 .RE
 .sp
 \fBscroll_reversed\fP [\fIon|off\fP]

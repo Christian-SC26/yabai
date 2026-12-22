@@ -1410,6 +1410,9 @@ static EVENT_HANDLER(WINDOW_MOVED)
         return;
     }
 
+    // NOTE: scroll and accordion move windows step by step; where they end up is already known.
+    if (window_manager_is_window_sliding(window->id)) return;
+
     CGPoint new_origin = window_ax_origin(window);
     if (CGPointEqualToPoint(new_origin, window->frame.origin)) {
         debug("%s:DEBOUNCED %s %d\n", __FUNCTION__, window->application->name, window->id);
@@ -1430,8 +1433,8 @@ static EVENT_HANDLER(WINDOW_MOVED)
             struct view *view = window_manager_find_managed_window(&g_window_manager, window);
             if (view) {
                 struct window_node *node = view_find_window_node(view, window->id);
-                if (node && (AX_DIFF(node->area.x, new_origin.x) ||
-                             AX_DIFF(node->area.y, new_origin.y))
+                if (node && (AX_DIFF(window_node_window_area(node).x, new_origin.x) ||
+                             AX_DIFF(window_node_window_area(node).y, new_origin.y))
                          &&
                    (!node->zoom || AX_DIFF(node->zoom->area.x, new_origin.x) ||
                                    AX_DIFF(node->zoom->area.y, new_origin.y))) {
@@ -1574,10 +1577,10 @@ static EVENT_HANDLER(WINDOW_RESIZED)
                 struct view *view = window_manager_find_managed_window(&g_window_manager, window);
                 if (view) {
                     struct window_node *node = view_find_window_node(view, window->id);
-                    if (node && (AX_DIFF(node->area.x, new_frame.origin.x)   ||
-                                 AX_DIFF(node->area.y, new_frame.origin.y)   ||
-                                 AX_DIFF(node->area.w, new_frame.size.width) ||
-                                 AX_DIFF(node->area.h, new_frame.size.height))
+                    if (node && (AX_DIFF(window_node_window_area(node).x, new_frame.origin.x)   ||
+                                 AX_DIFF(window_node_window_area(node).y, new_frame.origin.y)   ||
+                                 AX_DIFF(window_node_window_area(node).w, new_frame.size.width) ||
+                                 AX_DIFF(window_node_window_area(node).h, new_frame.size.height))
                              &&
                        (!node->zoom || AX_DIFF(node->zoom->area.x, new_frame.origin.x)   ||
                                        AX_DIFF(node->zoom->area.y, new_frame.origin.y)   ||
