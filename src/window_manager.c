@@ -435,10 +435,22 @@ enum window_op_error window_manager_resize_window_relative(struct window_manager
 
     struct view *view = window_manager_find_managed_window(wm, window);
     if (view) {
-        if (direction == HANDLE_ABS) return WINDOW_OP_ERROR_INVALID_OPERATION;
+        if (direction == HANDLE_ABS && view->layout != VIEW_SCROLL) return WINDOW_OP_ERROR_INVALID_OPERATION;
 
         struct window_node *node = view_find_window_node(view, window->id);
         if (!node) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
+
+        if (view_is_linear_layout(view)) {
+            bool left = direction != HANDLE_ABS && (direction & HANDLE_LEFT);
+            if (direction != HANDLE_ABS && !(direction & (HANDLE_LEFT | HANDLE_RIGHT))) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+
+            float delta = direction == HANDLE_ABS ? dx - node->area.w : left ? -dx : dx;
+            if (!view_scroll_resize_column(view, node, delta, left)) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+
+            view_update(view);
+            view_flush(view);
+            return WINDOW_OP_ERROR_SUCCESS;
+        }
 
         struct window_node *x_fence = NULL;
         struct window_node *y_fence = NULL;

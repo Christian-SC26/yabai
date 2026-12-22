@@ -2585,7 +2585,8 @@ static EVENT_HANDLER(WINDOW_SIZE_LEARNED)
     if (!window) return;
 
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
-    if (!view || view->layout != VIEW_BSP) return;
+    if (!view || (view->layout != VIEW_BSP && !view_is_linear_layout(view))) return;
+    if (g_mouse_state.window == window && view_is_linear_layout(view)) return;
 
     view_update(view);
     if (space_is_visible(view->sid)) {

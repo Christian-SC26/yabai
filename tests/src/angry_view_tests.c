@@ -482,6 +482,67 @@ ANGRY_TEST(showsPartOfNextScrollColumnAtEitherSide)
                      !cols.first.is_parked);
 }
 
+ANGRY_TEST(givesScrollColumnTheWidthItsWindowNeeds)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    struct window second = { .id = 8102, .learned_min_size = { 700, 0 } };
+    table_add(&g_window_manager.window, &second.id, &second);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    int saved_peek       = g_window_manager.scroll_peek_width;
+    g_window_manager.scroll_peek_width = 24;
+    g_window_manager.focused_window_id = 8102;
+    window_node_update(&cols.view, &cols.root);
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_peek_width = saved_peek;
+    table_remove(&g_window_manager.window, &second.id);
+
+    float second_end = cols.second.area.x + cols.second.area.w;
+    ANGRY_ASSERT_ALL("expected the column to be as wide as its window needs, in view, with part of the next one beside it",
+                     cols.second.area.w == 700.0f,
+                     cols.first.area.w < 500.0f && cols.first.area.w == cols.third.area.w,
+                     cols.second.area.x >= 0.0f && second_end <= 1000.0f,
+                     cols.third.area.x == second_end + 10.0f,
+                     cols.third.area.x < 1000.0f);
+}
+
+ANGRY_TEST(resizesOneScrollColumnAndMovesTheOthers)
+{
+    struct angry_three_columns cols;
+    angry_three_columns_begin(&cols, VIEW_SCROLL);
+
+    struct window first = { .id = 8101 };
+    table_add(&g_window_manager.window, &first.id, &first);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 8101;
+    window_node_update(&cols.view, &cols.root);
+
+    bool resized = view_scroll_resize_column(&cols.view, &cols.first, 100, false);
+    window_node_update(&cols.view, &cols.root);
+    float wider = cols.first.area.w, second_x = cols.second.area.x, second_w = cols.second.area.w;
+
+    view_scroll_resize_column(&cols.view, &cols.first, 10000, false);
+    window_node_update(&cols.view, &cols.root);
+    float widest = cols.first.area.w;
+
+    view_scroll_reset_columns(&cols.view);
+    window_node_update(&cols.view, &cols.root);
+
+    g_window_manager.focused_window_id = saved_focus;
+    table_remove(&g_window_manager.window, &first.id);
+
+    ANGRY_ASSERT_ALL("expected only the width of the resized column to change, up to that of the layout",
+                     resized,
+                     wider == 595.0f,
+                     second_x == 605.0f && second_w == 495.0f,
+                     widest == 1000.0f,
+                     cols.first.area.w == 495.0f);
+}
+
 ANGRY_TEST(findsDisplaysNextToEdgesOfDisplay)
 {
     CGRect display_list[] = {{{0, 0}, {1512, 982}}, {{-1278, 0}, {1278, 588}}, {{100, 982}, {1000, 600}}, {{1512, 2000}, {800, 600}}};
@@ -530,12 +591,12 @@ ANGRY_TEST(alignsScrollColumnWithEdgeNextToDisplay)
 
         struct view_neighbors left = { .left = true };
         cols.view.scroll_offset = 10000;
-        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, 3, left), 3, left);
+        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, left), left);
         edge[i][0] = min(cols.first.placed.x, min(cols.second.placed.x, cols.third.placed.x));
 
         struct view_neighbors right = { .right = true };
         cols.view.scroll_offset = 10000;
-        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, 3, right), 3, right);
+        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, right), right);
         edge[i][1] = cols.third.placed.x + cols.third.placed.w;
     }
 

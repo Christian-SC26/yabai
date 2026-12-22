@@ -464,9 +464,13 @@ bool space_manager_equalize_space(struct space_manager *sm, uint64_t sid, uint32
 bool space_manager_balance_space(struct space_manager *sm, uint64_t sid, uint32_t axis_flag)
 {
     struct view *view = space_manager_find_view(sm, sid);
-    if (view->layout != VIEW_BSP) return false;
+    if (view->layout != VIEW_BSP && view->layout != VIEW_SCROLL) return false;
 
-    window_node_balance(view->root, axis_flag);
+    if (view->layout == VIEW_SCROLL) {
+        view_scroll_reset_columns(view);
+    } else {
+        window_node_balance(view->root, axis_flag);
+    }
     view_update(view);
     view_flush(view);
 

@@ -97,6 +97,7 @@ struct window
     float parked_x;
     CGSize placed_size;
     int placed_attempts;
+    float column_width; // scroll: part of the width of the layout, 0 = scroll_column_width
     CFStringRef role;
     CFStringRef subrole;
     CFStringRef title;

@@ -198,6 +198,7 @@ struct window_node
     bool is_placed;
     bool is_parked;
     bool is_zoomed;
+    float min_width;
     uint32_t order_below;
     bool is_order_forward;
     struct window_node *parent;
@@ -352,6 +353,8 @@ void view_flush(struct view *view);
 void view_flush_direct(struct view *view);
 void view_update(struct view *view);
 void view_scroll_by(struct view *view, int columns);
+bool view_scroll_resize_column(struct view *view, struct window_node *node, float delta, bool keep_right_edge);
+void view_scroll_reset_columns(struct view *view);
 
 static inline struct area window_node_window_area(struct window_node *node)
 {

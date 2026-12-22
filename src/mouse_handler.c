@@ -322,6 +322,13 @@ void mouse_drop_try_adjust_bsp_grid(struct window_manager *wm, struct view *view
 {
     bool success = true;
 
+    if (view->layout == VIEW_SCROLL) {
+        // NOTE: a column only has a width; the height of the window is put back.
+        success = info->changed_w &&
+                  window_manager_resize_window_relative(wm, window, info->changed_x ? HANDLE_LEFT : HANDLE_RIGHT, info->changed_x ? -info->dw : info->dw, 0, true) == WINDOW_OP_ERROR_SUCCESS;
+        goto end;
+    }
+
     if (view->layout != VIEW_BSP) {
         success = false;
         goto end;

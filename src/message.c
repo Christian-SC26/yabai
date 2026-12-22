@@ -2854,6 +2854,8 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                     daemon_fail(rsp, "cannot locate a bsp node fence.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_OPERATION) {
                     daemon_fail(rsp, "cannot use absolute resizing on a managed window.\n");
+                } else if (result == WINDOW_OP_ERROR_INVALID_SRC_VIEW) {
+                    daemon_fail(rsp, "the layout does not allow this window to be resized in that direction.\n");
                 }
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
