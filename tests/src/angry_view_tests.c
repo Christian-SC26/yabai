@@ -576,7 +576,7 @@ ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheLeft)
                      cols.second.order_below == 0 && cols.third.order_below == 0);
 }
 
-ANGRY_TEST(alignsScrollColumnWithEdgeNextToDisplay)
+ANGRY_TEST(showsNextScrollColumnBelowTheOneInViewNextToDisplay)
 {
     struct angry_three_columns cols;
     angry_three_columns_begin(&cols, VIEW_SCROLL);
@@ -584,29 +584,26 @@ ANGRY_TEST(alignsScrollColumnWithEdgeNextToDisplay)
     int saved_peek    = g_window_manager.scroll_peek_width;
     float saved_width = g_window_manager.scroll_column_width;
     g_window_manager.scroll_peek_width = 24;
+    g_window_manager.scroll_column_width = 0.66f;
 
-    float edge[2][2];
-    float widths[] = { 0.5f, 0.66f };
-    for (int i = 0; i < 2; ++i) {
-        g_window_manager.scroll_column_width = widths[i];
+    cols.view.scroll_offset = 0;
+    view_scroll_apply(&cols.view, view_scroll_band(&cols.view), (struct view_neighbors) { .right = true });
+    bool right = cols.first.placed.x == 0.0f &&
+                 cols.second.placed.x + cols.second.placed.w == 1000.0f &&
+                 cols.second.order_below == 8101 && cols.third.order_below == 8102;
+    float strip = 1000.0f - (cols.first.placed.x + cols.first.placed.w);
 
-        struct view_neighbors left = { .left = true };
-        cols.view.scroll_offset = 10000;
-        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, left), left);
-        edge[i][0] = min(cols.first.placed.x, min(cols.second.placed.x, cols.third.placed.x));
-
-        struct view_neighbors right = { .right = true };
-        cols.view.scroll_offset = 10000;
-        view_scroll_apply(&cols.view, view_scroll_band(&cols.view, right), right);
-        edge[i][1] = cols.third.placed.x + cols.third.placed.w;
-    }
+    cols.view.scroll_offset = 10000;
+    view_scroll_apply(&cols.view, view_scroll_band(&cols.view), (struct view_neighbors) { .left = true });
+    bool left = cols.third.placed.x + cols.third.placed.w == 1000.0f &&
+                cols.second.placed.x == 0.0f && cols.first.placed.x == 0.0f &&
+                cols.second.order_below == 8103 && cols.first.order_below == 8102;
 
     g_window_manager.scroll_peek_width = saved_peek;
     g_window_manager.scroll_column_width = saved_width;
 
-    ANGRY_ASSERT_ALL("expected a column to line up with the edge that has a display next to it, for any column width",
-                     edge[0][0] == 0.0f && edge[1][0] == 0.0f,
-                     fabsf(edge[0][1] - 1000.0f) < 1.0f && fabsf(edge[1][1] - 1000.0f) < 1.0f);
+    ANGRY_ASSERT_ALL("expected the next column to stop at the edge with a display next to it and show from below the one in view",
+                     right, left, strip > 300.0f);
 }
 
 ANGRY_TEST(keepsScrollColumnsOffDisplayAtTheRight)

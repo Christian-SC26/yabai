@@ -1147,7 +1147,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(resizesOneScrollColumnAndMovesTheOthers)                        \
     ANGRY_ENTRY(findsDisplaysNextToEdgesOfDisplay)                              \
     ANGRY_ENTRY(keepsScrollColumnsOffDisplayAtTheLeft)                          \
-    ANGRY_ENTRY(alignsScrollColumnWithEdgeNextToDisplay)                        \
+    ANGRY_ENTRY(showsNextScrollColumnBelowTheOneInViewNextToDisplay)            \
     ANGRY_ENTRY(keepsScrollColumnsOffDisplayAtTheRight)                         \
     ANGRY_ENTRY(keepsAccordionWindowSizeWhenFocusChanges)                       \
     ANGRY_ENTRY(keepsAccordionWindowExpandedWhenFocusLeavesLayout)              \
