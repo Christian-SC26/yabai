@@ -1279,27 +1279,24 @@ static void view_order_linear_window(struct view *view, struct window_node *node
 }
 
 //
-// NOTE: a parked column can be wider than the one it belongs behind and reach under the next ones too, so it goes
-// below whichever of the columns in view is the lowest.
+// NOTE: the columns in view, from the highest to the lowest. The focused one is raised, and so the highest, unless
+// it is being uncovered by the others (view_scroll_order_uncovered).
 //
-static uint32_t view_scroll_lowest_window(struct view *view)
+static int view_scroll_columns_in_view(struct view *view, uint32_t *window_list, int max_count)
 {
-    bool is_needed = false;
-    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
-        if (window_node_is_occupied(node) && node->order_below) is_needed = true;
-    }
-    if (!is_needed || !view->sid) return 0;
-
     int count = 0;
-    uint32_t *window_list = space_window_list(view->sid, &count, false);
-    if (!window_list) return 0;
+    struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
+    if (focused && focused->placed.x != focused->area.x && !focused->is_zoomed) focused = NULL;
+    bool is_uncovered = focused && view->uncovered_window_id == g_window_manager.focused_window_id;
 
-    for (int i = count - 1; i >= 0; --i) {
-        struct window_node *node = view_find_window_node(view, window_list[i]);
-        if (node && !node->is_zoomed && node->placed.x == node->area.x) return window_list[i];
+    if (focused && !is_uncovered) window_list[count++] = focused->window_order[0];
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node) || node == focused || node->placed.x != node->area.x) continue;
+        if (count < max_count - 1) window_list[count++] = node->window_order[0];
     }
+    if (is_uncovered) window_list[count++] = focused->window_order[0];
 
-    return 0;
+    return count;
 }
 
 static void view_order_linear_windows_once(struct view *view, uint32_t lowest_id)
@@ -1314,10 +1311,11 @@ static void view_order_linear_windows_once(struct view *view, uint32_t lowest_id
 }
 
 //
-// NOTE: an application raises its window whenever it gets to it. When that happens between looking up the lowest
-// column in view and ordering the others below it, they end up above the one that is the lowest by then.
+// NOTE: a parked column can be wider than the one it belongs behind and reach under the next ones too, so all of them
+// go below every column in view. The order of the windows is not looked up for this: the WindowServer can still
+// report the one from before the focused window was raised. Give the columns in view an order of their own instead.
 //
-#define SCROLL_ORDER_MAX_ATTEMPTS 3
+#define SCROLL_MAX_COLUMNS_IN_VIEW 32
 
 static void view_order_linear_windows(struct view *view)
 {
@@ -1326,14 +1324,11 @@ static void view_order_linear_windows(struct view *view)
         return;
     }
 
-    uint32_t lowest_id = view_scroll_lowest_window(view);
-    for (int i = 0; i < SCROLL_ORDER_MAX_ATTEMPTS; ++i) {
-        view_order_linear_windows_once(view, lowest_id);
+    uint32_t window_list[SCROLL_MAX_COLUMNS_IN_VIEW];
+    int count = view_scroll_columns_in_view(view, window_list, array_count(window_list));
+    for (int i = 1; i < count; ++i) scripting_addition_order_window(window_list[i], -1, window_list[i - 1]);
 
-        uint32_t current_id = view_scroll_lowest_window(view);
-        if (current_id == lowest_id) break;
-        lowest_id = current_id;
-    }
+    view_order_linear_windows_once(view, count ? window_list[count - 1] : 0);
 }
 
 //
@@ -1342,13 +1337,18 @@ static void view_order_linear_windows(struct view *view)
 //
 bool view_scroll_order_uncovered(struct view *view, struct window_node *node, uint32_t window_id)
 {
+    view->uncovered_window_id = 0;
     if (node->is_parked || node->zoom || node->placed.x == node->area.x) return false;
 
     struct window_node *focused = view_find_window_node(view, g_window_manager.focused_window_id);
     if (!focused || focused == node || focused->is_zoomed) return false;
 
-    uint32_t lowest_id = view_scroll_lowest_window(view);
-    return lowest_id && scripting_addition_order_window(window_id, -1, lowest_id);
+    uint32_t window_list[SCROLL_MAX_COLUMNS_IN_VIEW];
+    int count = view_scroll_columns_in_view(view, window_list, array_count(window_list));
+    if (!count || !scripting_addition_order_window(window_id, -1, window_list[count - 1])) return false;
+
+    view->uncovered_window_id = window_id;
+    return true;
 }
 
 static int view_linear_leaf_state(struct view *view, uint32_t window_id, int *index)
@@ -1719,6 +1719,15 @@ static void view_flush_linear(struct view *view)
     bool is_other_display = view_did && view_did != CGMainDisplayID();
     CGRect bounds = is_other_display ? CGDisplayBounds(view_did) : CGRectNull;
     view_order_linear_windows(view);
+
+    //
+    // NOTE: activating an application can raise its other windows as well, after this. Put them back in order.
+    //
+    uint32_t focused_id = g_window_manager.focused_window_id;
+    if (view->ordered_window_id != focused_id) {
+        view->ordered_window_id = focused_id;
+        if (view_find_window_node(view, focused_id)) view_schedule_placed_check(focused_id);
+    }
 
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
         struct window *window = window_node_is_occupied(node) ? window_manager_find_window(&g_window_manager, node->window_order[0]) : NULL;
@@ -2570,6 +2579,8 @@ struct view *view_create(uint64_t sid)
         view->scroll_offset = 0;
         view->linear_window_id = 0;
         view->linear_index = 0;
+        view->uncovered_window_id = 0;
+        view->ordered_window_id = 0;
         view_update(view);
     } else {
         view->layout = VIEW_FLOAT;
@@ -2594,6 +2605,8 @@ void view_clear(struct view *view)
         view->scroll_offset = 0;
         view->linear_window_id = 0;
         view->linear_index = 0;
+        view->uncovered_window_id = 0;
+        view->ordered_window_id = 0;
         view_update(view);
     }
 }

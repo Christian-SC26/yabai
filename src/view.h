@@ -273,6 +273,8 @@ struct view
     float scroll_offset;
     uint32_t linear_window_id;
     int linear_index;
+    uint32_t uncovered_window_id;
+    uint32_t ordered_window_id;
     enum split_algorithm split_algorithm;
     uint64_t flags;
 };
