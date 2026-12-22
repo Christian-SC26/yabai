@@ -2673,7 +2673,9 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             }
 
             if (acting_window) {
-                window_manager_focus_window_with_raise(&acting_window->application->psn, acting_window->id, acting_window->ref);
+                if (!window_manager_focus_window_below_expanded(&g_window_manager, acting_window)) {
+                    window_manager_focus_window_with_raise(&acting_window->application->psn, acting_window->id, acting_window->ref);
+                }
             } else {
                 daemon_fail(rsp, "could not locate the window to act on!\n");
             }

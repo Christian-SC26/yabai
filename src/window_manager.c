@@ -1737,6 +1737,36 @@ void window_manager_focus_window_without_raise(ProcessSerialNumber *window_psn, 
     window_manager_make_key_window(window_psn, window_id);
 }
 
+//
+// NOTE: going back in an accordion, the expanded window slides down and uncovers the one that gains focus. Raising
+// that one would hide the movement, so it is placed right below the window that follows it instead. Returns false
+// if this does not apply, or if windows can not be ordered, and the window should be raised as usual.
+//
+bool window_manager_focus_window_below_expanded(struct window_manager *wm, struct window *window)
+{
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!view || view->layout != VIEW_ACCORDION || !space_is_visible(view->sid)) return false;
+    if (!wm->focused_window_id || wm->focused_window_id != view->accordion_window_id) return false;
+
+    uint32_t next_id = 0;
+    for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {
+        if (!window_node_is_occupied(node)) continue;
+        if (window_node_contains_window(node, wm->focused_window_id)) return false;
+        if (!window_node_contains_window(node, window->id)) continue;
+
+        do {
+            node = window_node_find_next_leaf(node);
+        } while (node && !window_node_is_occupied(node));
+        next_id = node ? node->window_order[0] : 0;
+        break;
+    }
+
+    if (!next_id || !scripting_addition_order_window(window->id, -1, next_id)) return false;
+
+    window_manager_focus_window_without_raise(&window->application->psn, window->id);
+    return true;
+}
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 void window_manager_focus_window_with_raise(ProcessSerialNumber *window_psn, uint32_t window_id, AXUIElementRef window_ref)
