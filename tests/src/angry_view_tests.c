@@ -487,7 +487,8 @@ ANGRY_TEST(givesScrollColumnTheWidthItsWindowNeeds)
     struct angry_three_columns cols;
     angry_three_columns_begin(&cols, VIEW_SCROLL);
 
-    struct window second = { .id = 8102, .learned_min_size = { 700, 0 } };
+    // NOTE: with the row at its start, this one ends past the room for a glimpse of the next column.
+    struct window second = { .id = 8102, .learned_min_size = { 520, 0 } };
     table_add(&g_window_manager.window, &second.id, &second);
 
     uint32_t saved_focus = g_window_manager.focused_window_id;
@@ -502,7 +503,7 @@ ANGRY_TEST(givesScrollColumnTheWidthItsWindowNeeds)
 
     float second_end = cols.second.area.x + cols.second.area.w;
     ANGRY_ASSERT_ALL("expected the column to be as wide as its window needs, in view, with part of the next one beside it",
-                     cols.second.area.w == 700.0f,
+                     cols.second.area.w == 520.0f,
                      cols.first.area.w < 500.0f && cols.first.area.w == cols.third.area.w,
                      cols.second.area.x >= 0.0f && second_end <= 1000.0f,
                      cols.third.area.x == second_end + 10.0f,

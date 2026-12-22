@@ -1450,15 +1450,13 @@ static void view_layout_scroll(struct view *view)
     if (focused) {
         float start  = focused->area.x;
         float excess = focused->area.w - band.w;
-        bool at_left  = start < view->scroll_offset - band.inset_left;
-        bool at_right = start + excess > view->scroll_offset + band.inset_right;
 
-        if (excess > 0 && (at_left || at_right)) {
+        if (excess > 0) {
             // NOTE: wider than the band, so it takes some of the room of the glimpses as well.
             view->scroll_offset = neighbors.left ? start : neighbors.right ? start + excess : start + 0.5f * excess;
-        } else if (at_left) {
+        } else if (start < view->scroll_offset) {
             view->scroll_offset = start;
-        } else if (at_right) {
+        } else if (start + excess > view->scroll_offset) {
             view->scroll_offset = start + excess;
         }
     }
