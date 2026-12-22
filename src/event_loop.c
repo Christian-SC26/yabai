@@ -88,11 +88,14 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
 
     window_manager_set_window_opacity(wm, window, wm->active_window_opacity);
 
-    if (wm->focused_window_id != window->id) {
-        if (ms->ffm_window_id != window->id) {
-            window_manager_center_mouse(wm, window);
-        }
+    struct view *view = window_manager_find_managed_window(wm, window);
+    bool is_linear = view && view_is_linear_layout(view);
+    bool center_mouse = wm->focused_window_id != window->id && ms->ffm_window_id != window->id;
 
+    // NOTE: the scroll and accordion layouts move the window now that it has focus, so the mouse waits for that.
+    if (center_mouse && !is_linear) window_manager_center_mouse(wm, window);
+
+    if (wm->focused_window_id != window->id) {
         wm->last_window_id = wm->focused_window_id;
     }
 
@@ -109,7 +112,6 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
         if (focused_node) stack_indicator_update(focused_view, focused_node);
     }
 
-    struct view *view = window_manager_find_managed_window(&g_window_manager, window);
     if (!view) return;
 
     //
@@ -118,10 +120,11 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     // It can also run again for a window that has focus already, after the row was scrolled away from it.
     //
 
-    if (view_is_linear_layout(view)) {
+    if (is_linear) {
         if (focused_window != window) view_scroll_follow_focus(view);
         view_update(view);
         view_flush(view);
+        if (center_mouse) window_manager_center_mouse(wm, window);
     }
 
     struct window_node *node = view_find_window_node(view, window->id);
@@ -2563,6 +2566,12 @@ static EVENT_HANDLER(MOUSE_MOVED)
     uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     float dt = ((float) read_os_timer() - last_gesture_time) * (1000.0f / (float)read_os_freq());
     if (dt < 1250.0f) goto out;
+
+    //
+    // NOTE: the window that gained focus is still on its way to the mouse (mouse_follows_focus), and the one that is there
+    // now would take focus back.
+    //
+    if (window_manager_is_window_sliding(g_window_manager.focused_window_id)) goto out;
 
     CGPoint point = CGEventGetLocation(context);
 

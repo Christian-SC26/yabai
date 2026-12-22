@@ -137,6 +137,7 @@ void window_manager_apply_manage_rule_effects_to_window(struct space_manager *sm
 void window_manager_apply_rule_effects_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, struct rule_effects *effects);
 void window_manager_apply_manage_rules_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, char *window_title, char *window_role, char *window_subrole, bool one_shot_rules, int rule_count);
 void window_manager_apply_rules_to_window(struct space_manager *sm, struct window_manager *wm, struct window *window, char *window_title, char *window_role, char *window_subrole, bool one_shot_rules, int rule_count);
+CGRect window_manager_layout_frame(struct window_manager *wm, struct window *window);
 void window_manager_center_mouse(struct window_manager *wm, struct window *window);
 bool window_manager_is_window_eligible(struct window *window);
 bool window_manager_should_manage_window(struct window *window);

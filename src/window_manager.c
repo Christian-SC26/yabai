@@ -276,6 +276,21 @@ void window_manager_set_window_opacity_enabled(struct window_manager *wm, bool e
     })
 }
 
+//
+// NOTE: where the window is, or where it is going to be: the scroll and accordion layouts slide it there.
+//
+CGRect window_manager_layout_frame(struct window_manager *wm, struct window *window)
+{
+    struct view *view = window_manager_find_managed_window(wm, window);
+    if (!view || !view_is_linear_layout(view)) return window->frame;
+
+    struct window_node *node = view_find_window_node(view, window->id);
+    if (!node) return window->frame;
+
+    struct area area = window_node_window_area(node);
+    return CGRectMake(area.x, area.y, area.w, area.h);
+}
+
 void window_manager_center_mouse(struct window_manager *wm, struct window *window)
 {
     if (window_check_rule_flag(window, WINDOW_RULE_MFF)) {
@@ -290,14 +305,15 @@ void window_manager_center_mouse(struct window_manager *wm, struct window *windo
 
     CGPoint cursor;
     SLSGetCurrentCursorLocation(g_connection, &cursor);
-    if (CGRectContainsPoint(window->frame, cursor)) return;
+    CGRect frame = window_manager_layout_frame(wm, window);
+    if (CGRectContainsPoint(frame, cursor)) return;
 
     uint32_t did = window_display_id(window->id);
     if (!did) return;
 
     CGPoint center = {
-        window->frame.origin.x + window->frame.size.width / 2,
-        window->frame.origin.y + window->frame.size.height / 2
+        CGRectGetMidX(frame),
+        CGRectGetMidY(frame)
     };
 
     CGRect bounds = CGDisplayBounds(did);
@@ -3540,6 +3556,7 @@ bool window_manager_toggle_window_zoom_peek(struct window_manager *wm, struct wi
     view_scroll_follow_focus(view);
     view_update(view);
     view_flush(view);
+    if (window->id == wm->focused_window_id && space_is_visible(view->sid)) window_manager_center_mouse(wm, window);
     return true;
 }
 
@@ -3565,6 +3582,7 @@ void window_manager_toggle_window_zoom_fullscreen(struct window_manager *wm, str
         if (node->is_zoomed && space_is_visible(view->sid)) AXUIElementPerformAction(window->ref, kAXRaiseAction);
 
         view_flush(view);
+        if (window->id == wm->focused_window_id && space_is_visible(view->sid)) window_manager_center_mouse(wm, window);
         return;
     }
 

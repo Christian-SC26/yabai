@@ -750,6 +750,23 @@ ANGRY_TEST(keepsScrollOffsetOnUpdateUntilFocusIsFollowedAgain)
     ANGRY_ASSERT_ALL("expected an update to leave the row where it was scrolled to, and to bring the focused window back only when asked", scrolled > 0.0f, updated == scrolled, followed == 0.0f);
 }
 
+ANGRY_TEST(tellsWhereScrolledWindowIsGoingToBe)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    table_add(&g_window_manager.managed_window, &test.window[2].id, &test.cols.view);
+    test.window[2].frame = CGRectMake(1010, 0, 495, 600);
+
+    g_window_manager.focused_window_id = 8103;
+    window_node_update(&test.cols.view, &test.cols.root);
+    CGRect frame = window_manager_layout_frame(&g_window_manager, &test.window[2]);
+
+    table_remove(&g_window_manager.managed_window, &test.window[2].id);
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT(CGRectEqualToRect(frame, CGRectMake(505, 0, 495, 600)), "expected the place in the layout, not the frame from before it was scrolled into view");
+}
+
 ANGRY_TEST(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)
 {
     struct angry_scroll_windows test;
