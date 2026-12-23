@@ -89,8 +89,17 @@ static bool rfs_belongs_to_active_window(NSWindow *window)
 static bool rfs_is_eligible(NSWindow *window)
 {
     NSWindowStyleMask mask = window.styleMask;
-    return (mask & NSWindowStyleMaskTitled) && (mask & NSWindowStyleMaskResizable) && (mask & NSWindowStyleMaskClosable) &&
+    return !(mask & NSWindowStyleMaskFullScreen) && (mask & NSWindowStyleMaskTitled) && (mask & NSWindowStyleMaskResizable) && (mask & NSWindowStyleMaskClosable) &&
            ![window isKindOfClass:[NSPanel class]] && window.level == NSNormalWindowLevel;
+}
+
+//
+// NOTE: a window can be in native fullscreen although it is registered, such as one that macOS restores. It has to be able
+// to leave it.
+//
+static bool rfs_can_toggle(NSWindow *window)
+{
+    return rfs_is_installed(window) && !(window.styleMask & NSWindowStyleMaskFullScreen);
 }
 
 //
@@ -122,9 +131,14 @@ static void rfs_sync_presentation_options(void)
         }
     }
 
+    // NOTE: the options of an application that sets its own, or is in native fullscreen, are left as they are.
+    static bool is_ours;
+    if (desired == NSApplicationPresentationDefault && !is_ours) return;
+
     if (app.presentationOptions != desired) {
         @try { app.presentationOptions = desired; } @catch (NSException *exception) {}
     }
+    is_ours = desired != NSApplicationPresentationDefault;
 }
 
 static NSScreen *rfs_screen(NSWindow *window)
@@ -357,7 +371,7 @@ static void rfs_install_hooks(Class cls)
     if ((method = rfs_hook_target(cls, toggle_sel, 0))) {
         void (*original)(id, SEL, id) = (void *) method_getImplementation(method);
         method_setImplementation(method, imp_implementationWithBlock(^(NSWindow *window, id sender) {
-            if (rfs_is_installed(window)) {
+            if (rfs_can_toggle(window)) {
                 rfs_toggle(window);
             } else {
                 original(window, toggle_sel, sender);
@@ -492,7 +506,7 @@ static void rfs_install_observers(void)
         if (event.keyCode != 3 || (event.modifierFlags & relevant) != (NSEventModifierFlagControl | NSEventModifierFlagCommand)) return event;
 
         NSWindow *window = event.window ? event.window : (NSApp.keyWindow ? NSApp.keyWindow : NSApp.mainWindow);
-        if (!rfs_is_installed(window)) return event;
+        if (!rfs_can_toggle(window)) return event;
 
         rfs_toggle(window);
         return nil;
@@ -544,7 +558,9 @@ static void rfs_handle_command(NSString *command)
         if (!g_auto_install) return;
         unsigned int wid = (unsigned int) parts[1].longLongValue;
         for (NSWindow *window in NSApp.windows) {
-            if ((unsigned int) window.windowNumber == wid) { rfs_toggle(window); break; }
+            if ((unsigned int) window.windowNumber != wid) continue;
+            if (!(window.styleMask & NSWindowStyleMaskFullScreen)) rfs_toggle(window);
+            break;
         }
     } else if ([parts[0] isEqualToString:@"disable"] && parts.count == 1) {
         g_auto_install = false;
