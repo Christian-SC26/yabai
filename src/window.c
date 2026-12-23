@@ -37,8 +37,9 @@ CFStringRef window_display_uuid(uint32_t wid)
 {
     CFStringRef uuid = SLSCopyManagedDisplayForWindow(g_connection, wid);
     if (!uuid) {
+        // NOTE: a window that is gone is on no display, and must not be taken for one that is on some space.
         CGRect frame;
-        SLSGetWindowBounds(g_connection, wid, &frame);
+        if (SLSGetWindowBounds(g_connection, wid, &frame) != kCGErrorSuccess) return NULL;
         uuid = SLSCopyBestManagedDisplayForRect(g_connection, frame);
     }
     return uuid;
@@ -131,8 +132,9 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
 
     if (flags == 0x0) flags |= ~flags;
 
-    int connection;
-    pid_t pid;
+    // NOTE: the window can be gone since it was listed.
+    int connection = 0;
+    pid_t pid = 0;
     uint64_t sid;
     int level;
     int sub_level;
@@ -178,6 +180,7 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         static char process_name[PROC_PIDPATHINFO_MAXSIZE];
+        process_name[0] = '\0';
         proc_name(pid, process_name, sizeof(process_name));
 
         char *app = process_name;
@@ -207,7 +210,7 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
     if (flags & WINDOW_PROPERTY_FRAME) {
         if (did_output) fprintf(rsp, ",\n");
 
-        CGRect frame;
+        CGRect frame = {0};
         SLSGetWindowBounds(g_connection, wid, &frame);
 
         fprintf(rsp, "\t\"frame\":{\n\t\t\"x\":%.4f,\n\t\t\"y\":%.4f,\n\t\t\"w\":%.4f,\n\t\t\"h\":%.4f\n\t}", frame.origin.x, frame.origin.y, frame.size.width, frame.size.height);

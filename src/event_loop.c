@@ -2905,6 +2905,90 @@ static EVENT_HANDLER(FOCUS_SYNC)
     }
 }
 
+//
+// NOTE: macOS can still change the focus shortly after Mission Control was closed, so this runs once more then.
+//
+static EVENT_HANDLER(MISSION_CONTROL_RESTORE_FOCUS)
+{
+    if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE) return;
+
+    uint32_t prev_wid = __atomic_load_n(&g_mission_control_prev_wid, __ATOMIC_RELAXED);
+    uint64_t prev_sid = __atomic_load_n(&g_mission_control_prev_sid, __ATOMIC_RELAXED);
+    bool mouse_clicked = __atomic_load_n(&g_mission_control_mouse_clicked, __ATOMIC_RELAXED);
+
+    if (mission_control_user_focused_space_since_exit()) return;
+
+    uint64_t current_sid = space_manager_active_space();
+    uint64_t now = read_os_timer();
+    uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
+    uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
+    bool exited_via_gesture = dt_gesture_ms < 800 || __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+    bool is_cancellation = !mouse_clicked;
+
+    //
+    // NOTE: A click in Mission Control selects a window, also one on the current space. Only restore the
+    // previous window when Mission Control was cancelled (escape, gesture or hotkey without a click).
+    //
+
+    if (prev_sid && is_cancellation) {
+        if (current_sid != prev_sid) {
+            debug("%s: returning from previewed space %lld to original space %lld (gesture=%d, clicked=%d)\n",
+                  __FUNCTION__, current_sid, prev_sid, exited_via_gesture, mouse_clicked);
+            space_manager_focus_space(prev_sid);
+            current_sid = prev_sid;
+        }
+
+        struct view *view = space_manager_find_view(&g_space_manager, current_sid);
+        if (view_is_invalid(view)) {
+            view_update(view);
+        }
+
+        struct window *restore_window = NULL;
+        if (prev_wid) {
+            struct window *prev_window = window_manager_find_window(&g_window_manager, prev_wid);
+            if (prev_window && !window_check_flag(prev_window, WINDOW_MINIMIZE)) {
+                uint64_t win_sid = window_space(prev_window->id);
+                if (win_sid == current_sid || window_is_sticky(prev_window->id)) {
+                    restore_window = prev_window;
+                }
+            }
+        }
+
+        if (!restore_window) {
+            restore_window = window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, current_sid, 1, 0);
+        }
+
+        if (restore_window) {
+            debug("%s: restoring focus to previous window %s %d on space %lld\n", __FUNCTION__, restore_window->application->name, restore_window->id, current_sid);
+            // NOTE: read before the raise, which can already change what the application reports.
+            uint32_t old_key_ids[2] = {
+                application_focused_window(restore_window->application),
+                psn_equals(&g_window_manager.focused_window_psn, &restore_window->application->psn) ? g_window_manager.focused_window_id : 0
+            };
+
+            SLSSpaceSetFrontPSN(g_connection, current_sid, restore_window->application->psn);
+            window_manager_focus_window_with_raise(&restore_window->application->psn, restore_window->id, restore_window->ref);
+
+            //
+            // NOTE: Only escape hands the key window back by itself. After a gesture the application is
+            // in front, but without a key window, so the keyboard reaches nothing until the next click.
+            //
+
+            window_manager_transfer_key_window(&restore_window->application->psn, restore_window->id, old_key_ids);
+
+            g_process_manager.last_front_pid = g_process_manager.front_pid;
+            g_process_manager.front_pid = restore_window->application->pid;
+            g_window_manager.last_window_id = g_window_manager.focused_window_id;
+            g_window_manager.focused_window_id = restore_window->id;
+            g_window_manager.focused_window_psn = restore_window->application->psn;
+            window_manager_relayer_on_focus(&g_window_manager, restore_window);
+            event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
+        } else {
+            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
+        }
+    }
+}
+
 static EVENT_HANDLER(MISSION_CONTROL_EXIT)
 {
     debug("%s:\n", __FUNCTION__);
@@ -2965,87 +3049,10 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
         }
     }
 
-    uint32_t prev_wid = __atomic_load_n(&g_mission_control_prev_wid, __ATOMIC_RELAXED);
-    uint64_t prev_sid = __atomic_load_n(&g_mission_control_prev_sid, __ATOMIC_RELAXED);
-
-    void (^restore_focus)(void) = ^{
-        if (mission_control_user_focused_space_since_exit()) return;
-
-        uint64_t current_sid = space_manager_active_space();
-        uint64_t now = read_os_timer();
-        uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
-        uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
-        bool exited_via_gesture = dt_gesture_ms < 800 || __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
-        bool is_cancellation = !mouse_clicked;
-
-        //
-        // NOTE: A click in Mission Control selects a window, also one on the current space. Only restore the
-        // previous window when Mission Control was cancelled (escape, gesture or hotkey without a click).
-        //
-
-        if (prev_sid && is_cancellation) {
-            if (current_sid != prev_sid) {
-                debug("%s: returning from previewed space %lld to original space %lld (gesture=%d, clicked=%d)\n",
-                      __FUNCTION__, current_sid, prev_sid, exited_via_gesture, mouse_clicked);
-                space_manager_focus_space(prev_sid);
-                current_sid = prev_sid;
-            }
-
-            struct view *view = space_manager_find_view(&g_space_manager, current_sid);
-            if (view_is_invalid(view)) {
-                view_update(view);
-            }
-
-            struct window *restore_window = NULL;
-            if (prev_wid) {
-                struct window *prev_window = window_manager_find_window(&g_window_manager, prev_wid);
-                if (prev_window && !window_check_flag(prev_window, WINDOW_MINIMIZE)) {
-                    uint64_t win_sid = window_space(prev_window->id);
-                    if (win_sid == current_sid || window_is_sticky(prev_window->id)) {
-                        restore_window = prev_window;
-                    }
-                }
-            }
-
-            if (!restore_window) {
-                restore_window = window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, current_sid, 1, 0);
-            }
-
-            if (restore_window) {
-                debug("%s: restoring focus to previous window %s %d on space %lld\n", __FUNCTION__, restore_window->application->name, restore_window->id, current_sid);
-                // NOTE: read before the raise, which can already change what the application reports.
-                uint32_t old_key_ids[2] = {
-                    application_focused_window(restore_window->application),
-                    psn_equals(&g_window_manager.focused_window_psn, &restore_window->application->psn) ? g_window_manager.focused_window_id : 0
-                };
-
-                SLSSpaceSetFrontPSN(g_connection, current_sid, restore_window->application->psn);
-                window_manager_focus_window_with_raise(&restore_window->application->psn, restore_window->id, restore_window->ref);
-
-                //
-                // NOTE: Only escape hands the key window back by itself. After a gesture the application is
-                // in front, but without a key window, so the keyboard reaches nothing until the next click.
-                //
-
-                window_manager_transfer_key_window(&restore_window->application->psn, restore_window->id, old_key_ids);
-
-                g_process_manager.last_front_pid = g_process_manager.front_pid;
-                g_process_manager.front_pid = restore_window->application->pid;
-                g_window_manager.last_window_id = g_window_manager.focused_window_id;
-                g_window_manager.focused_window_id = restore_window->id;
-                g_window_manager.focused_window_psn = restore_window->application->psn;
-                window_manager_relayer_on_focus(&g_window_manager, restore_window);
-                event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
-            } else {
-                _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
-            }
-        }
-    };
-
-    restore_focus();
+    EVENT_HANDLER_MISSION_CONTROL_RESTORE_FOCUS(NULL, 0);
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.15f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        restore_focus();
+        event_loop_post(&g_event_loop, MISSION_CONTROL_RESTORE_FOCUS, NULL, 0);
     });
 
     //
@@ -3069,6 +3076,10 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
     });
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.6f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        // NOTE: opened again in the meantime, which still goes by this state.
+        if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE) return;
+        if (__atomic_load_n(&g_mission_control_exit_time, __ATOMIC_ACQUIRE) != exit_now) return;
+
         __atomic_store_n(&g_mission_control_prev_wid, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_mission_control_prev_sid, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_mission_control_prev_pid, 0, __ATOMIC_RELEASE);

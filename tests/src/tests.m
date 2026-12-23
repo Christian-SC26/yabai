@@ -1754,6 +1754,7 @@ int main(int argc, char **argv)
     int failed = 0;
     int slow = 0;
     int total = array_count(tests);
+    g_event_loop.thread = pthread_self(); // the tests take the place of the event loop
     char *seed_env = getenv("YT_SEED");
     g_tests_seed = seed_env ? (uint32_t)strtoul(seed_env, NULL, 10) : (arc4random() | 1);
     if (g_tests_seed) tests_shuffle(tests, total, g_tests_seed);

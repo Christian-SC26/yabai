@@ -365,11 +365,6 @@ int main(int argc, char **argv)
         error("yabai: could not start display manager! abort..\n");
     }
 
-    //
-    // NOTE: A failure here is not fatal. mouse_handler_begin warns once and keeps retrying in the background.
-    //
-    mouse_handler_begin(&g_mouse_state, MOUSE_EVENT_MASK);
-
     if (workspace_is_macos_monterey() ||
         workspace_is_macos_ventura() ||
         workspace_is_macos_sonoma() ||
@@ -411,6 +406,13 @@ int main(int argc, char **argv)
     rfs_observe();
     check_for_newer_build();
     watch_accessibility_access();
+
+    //
+    // NOTE: A failure here is not fatal. mouse_handler_begin warns once and keeps retrying in the background.
+    // Its thread posts events right away, and the event loop would handle them while the windows and spaces are still
+    // being set up here. All other events come from the run loop of this thread.
+    //
+    mouse_handler_begin(&g_mouse_state, MOUSE_EVENT_MASK);
 
     if (!message_loop_begin(g_socket_file)) {
         error("yabai: could not start message loop! abort..\n");

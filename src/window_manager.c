@@ -2891,11 +2891,13 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
         window_manager_purify_window(wm, b);
     } else if (window_check_flag(b, WINDOW_FLOAT)) {
         if (!window_manager_is_window_eligible(b)) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
+        // NOTE: a window that does not float is tiled when it is no longer sticky, so do that first.
+        if (window_check_flag(b, WINDOW_STICKY)) window_manager_make_window_sticky(sm, wm, b, false);
         window_clear_flag(b, WINDOW_FLOAT);
         window_clear_flag(b, WINDOW_FLOAT_CAPTURE);
-        if (window_check_flag(b, WINDOW_STICKY)) window_manager_make_window_sticky(sm, wm, b, false);
     }
 
+    if (window_space(b->id) != a_view->sid) space_manager_move_window_to_space(a_view->sid, b);
     a_node = view_find_window_node(a_view, a->id);
 
     view_stack_window_node(a_node, b);
@@ -3157,11 +3159,10 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
         if (b_view->layout != VIEW_BSP) return WINDOW_OP_ERROR_INVALID_DST_VIEW;
     }
 
-    if (window_node_contains_window(a_node, a_view->insertion_point)) {
-        a_view->insertion_point = b->id;
-    } else if (window_node_contains_window(b_node, b_view->insertion_point)) {
-        b_view->insertion_point = a->id;
-    }
+    bool a_is_insertion_point = window_node_contains_window(a_node, a_view->insertion_point);
+    bool b_is_insertion_point = window_node_contains_window(b_node, b_view->insertion_point);
+    if (a_is_insertion_point) a_view->insertion_point = b->id;
+    if (b_is_insertion_point) b_view->insertion_point = a->id;
 
     view_scroll_swap_places(a_node, b_node);
 
@@ -3387,7 +3388,9 @@ void window_manager_make_window_floating(struct space_manager *sm, struct window
 
         if (!window_check_flag(window, WINDOW_STICKY)) {
             if ((window_manager_should_manage_window(window)) && (!window_manager_find_managed_window(wm, window))) {
-                struct view *view = space_manager_tile_window_on_space(sm, window, space_manager_active_space());
+                uint64_t sid = window_space(window->id);
+                if (!sid || !space_is_user(sid)) sid = space_manager_active_space();
+                struct view *view = space_manager_tile_window_on_space(sm, window, sid);
                 window_manager_add_managed_window(wm, window, view);
             }
         }

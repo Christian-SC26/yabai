@@ -366,11 +366,10 @@ void mouse_drop_action_stack(struct window_manager *wm, struct view *src_view, s
 
 void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, struct window_node *src_node, struct window *src_window, struct view *dst_view, struct window_node *dst_node, struct window *dst_window)
 {
-    if (window_node_contains_window(src_node, src_view->insertion_point)) {
-        src_view->insertion_point = dst_window->id;
-    } else if (window_node_contains_window(dst_node, dst_view->insertion_point)) {
-        dst_view->insertion_point = src_window->id;
-    }
+    bool src_is_insertion_point = window_node_contains_window(src_node, src_view->insertion_point);
+    bool dst_is_insertion_point = window_node_contains_window(dst_node, dst_view->insertion_point);
+    if (src_is_insertion_point) src_view->insertion_point = dst_window->id;
+    if (dst_is_insertion_point) dst_view->insertion_point = src_window->id;
 
     view_scroll_swap_places(src_node, dst_node);
 
