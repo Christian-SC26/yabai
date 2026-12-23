@@ -1810,8 +1810,7 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_BSP)) {
                     if (space_is_user(sel_sid)) {
                         view_set_flag(view, VIEW_LAYOUT);
-                        view->layout = VIEW_BSP;
-                        view_clear(view);
+                        space_manager_clear_view(view, VIEW_BSP);
                         window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sel_sid);
                     } else {
                         daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
@@ -1819,8 +1818,7 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_STACK)) {
                     if (space_is_user(sel_sid)) {
                         view_set_flag(view, VIEW_LAYOUT);
-                        view->layout = VIEW_STACK;
-                        view_clear(view);
+                        space_manager_clear_view(view, VIEW_STACK);
                         window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sel_sid);
                     } else {
                         daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
@@ -1828,16 +1826,14 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_FLOAT)) {
                     if (space_is_user(sel_sid)) {
                         view_set_flag(view, VIEW_LAYOUT);
-                        view->layout = VIEW_FLOAT;
-                        view_clear(view);
+                        space_manager_clear_view(view, VIEW_FLOAT);
                     } else {
                         daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
                     }
                 } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_SCROLL)) {
                     if (space_is_user(sel_sid)) {
                         view_set_flag(view, VIEW_LAYOUT);
-                        view->layout = VIEW_SCROLL;
-                        view_clear(view);
+                        space_manager_clear_view(view, VIEW_SCROLL);
                         window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sel_sid);
                     } else {
                         daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
@@ -1845,8 +1841,7 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 } else if (token_equals(value, ARGUMENT_CONFIG_LAYOUT_ACCORDION)) {
                     if (space_is_user(sel_sid)) {
                         view_set_flag(view, VIEW_LAYOUT);
-                        view->layout = VIEW_ACCORDION;
-                        view_clear(view);
+                        space_manager_clear_view(view, VIEW_ACCORDION);
                         window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sel_sid);
                     } else {
                         daemon_fail(rsp, "cannot set layout for a macOS fullscreen space!\n");
@@ -2961,7 +2956,7 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             if ((sscanf(value.text, ARGUMENT_WINDOW_RATIO, type, &r) == 2) && parse_value_type(type)) {
                 enum window_op_error result = window_manager_adjust_window_ratio(&g_window_manager, acting_window, parse_value_type(type), r);
                 if (result == WINDOW_OP_ERROR_INVALID_SRC_VIEW) {
-                    daemon_fail(rsp, "cannot adjust ratio of a non-managed window.\n");
+                    daemon_fail(rsp, "cannot adjust ratio of a window that is not in a bsp space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_SRC_NODE) {
                     daemon_fail(rsp, "cannot adjust ratio of a root node.\n");
                 }

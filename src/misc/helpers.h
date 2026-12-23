@@ -482,10 +482,14 @@ static void exec_config_file(char *config_file, int config_file_size)
         return;
     }
 
+    // NOTE: a name without a slash is a file in the current directory, and not a command to look up in PATH.
+    char path[MAXLEN];
+    snprintf(path, sizeof(path), "%s%s", strchr(config_file, '/') ? "" : "./", config_file);
+
     int pid = fork();
     if (pid == 0) {
         char **exec = file_can_execute(config_file)
-                    ? (char*[]){ "/usr/bin/env", "sh", "-c", config_file, NULL}
+                    ? (char*[]){ "/usr/bin/env", "sh", "-c", "\"$0\"", path, NULL}
                     : (char*[]){ "/usr/bin/env", "sh", config_file, NULL};
         exit(execvp(exec[0], exec));
     } else if (pid == -1) {

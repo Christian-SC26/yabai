@@ -200,11 +200,31 @@ void space_manager_set_label_for_space(struct space_manager *sm, uint64_t sid, c
     }));
 }
 
+//
+// NOTE: windows that are no longer tiled go back to their normal layer, and get back a shadow that was taken from them.
+//
+void space_manager_clear_view(struct view *view, enum view_type layout)
+{
+    int window_count = 0;
+    uint32_t *window_list = view_find_window_list(view, &window_count);
+
+    view->layout = layout;
+    view_clear(view);
+    if (layout != VIEW_FLOAT) return;
+
+    for (int i = 0; i < window_count; ++i) {
+        struct window *window = window_manager_find_window(&g_window_manager, window_list[i]);
+        if (!window) continue;
+
+        window_manager_adjust_layer(window, LAYER_NORMAL);
+        window_manager_purify_window(&g_window_manager, window);
+    }
+}
+
 void space_manager_set_layout_for_space(struct space_manager *sm, uint64_t sid, enum view_type layout)
 {
     struct view *view = space_manager_find_view(sm, sid);
-    view->layout = layout;
-    view_clear(view);
+    space_manager_clear_view(view, layout);
 
     if (view->layout != VIEW_FLOAT) {
         window_manager_validate_and_check_for_windows_on_space(sm, &g_window_manager, sid);
@@ -263,8 +283,7 @@ void space_manager_set_layout_for_all_spaces(struct space_manager *sm, enum view
     table_for (struct view *view, sm->view, {
         if (!view_check_flag(view, VIEW_LAYOUT)) {
             if (space_is_user(view->sid)) {
-                view->layout = layout;
-                view_clear(view);
+                space_manager_clear_view(view, layout);
 
                 if (view->layout != VIEW_FLOAT) {
                     window_manager_validate_and_check_for_windows_on_space(sm, &g_window_manager, view->sid);
@@ -508,12 +527,10 @@ struct view *space_manager_tile_window_on_space_with_insertion_point(struct spac
         return view;
     }
 
-    if (space_is_visible(view->sid)) {
-        if (view_is_linear_layout(view)) {
-            window_node_flush(view->root);
-        } else {
-            window_node_flush(node);
-        }
+    if (view_is_linear_layout(view)) {
+        view_flush(view);
+    } else if (space_is_visible(view->sid)) {
+        window_node_flush(node);
     } else {
         view_set_flag(view, VIEW_IS_DIRTY);
     }
@@ -916,6 +933,8 @@ static inline bool space_manager_is_space_last_user_space(uint64_t sid)
 
 static enum space_op_error space_manager_swap_space_with_space_on_display(uint32_t a_did, uint64_t a_sid, uint32_t b_did, uint64_t b_sid)
 {
+    if (!space_is_user(a_sid) || !space_is_user(b_sid)) return SPACE_OP_ERROR_INVALID_TYPE;
+
     if (display_manager_display_is_animating(a_did)) return SPACE_OP_ERROR_DISPLAY_IS_ANIMATING;
     if (display_manager_display_is_animating(b_did)) return SPACE_OP_ERROR_DISPLAY_IS_ANIMATING;
 
@@ -1269,7 +1288,7 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
             display_manager_focus_display(new_did, sid);
         }
     } else {
-        space_manager_focus_space_using_gesture(new_did, sid);
+        if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_SCRIPTING_ADDITION;
     }
 
     return SPACE_OP_ERROR_SUCCESS;
@@ -1307,9 +1326,9 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
     mission_control_note_user_space_focus();
 
     if (cur_did != did) {
-        space_manager_swap_space_with_space_on_display(cur_did, cur_sid, did, sid);
-        display_manager_focus_display(cur_did, cur_sid);
-        return SPACE_OP_ERROR_SUCCESS;
+        enum space_op_error result = space_manager_swap_space_with_space_on_display(cur_did, cur_sid, did, sid);
+        if (result == SPACE_OP_ERROR_SUCCESS) display_manager_focus_display(cur_did, cur_sid);
+        return result;
     }
 
     __atomic_store_n(&__last_space_change_time, read_os_timer(), __ATOMIC_RELEASE);
@@ -1322,8 +1341,7 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
         return SPACE_OP_ERROR_SUCCESS;
     }
 
-    space_manager_focus_space_using_gesture(did, sid);
-    return SPACE_OP_ERROR_SUCCESS;
+    return space_manager_focus_space_using_gesture(did, sid) ? SPACE_OP_ERROR_SUCCESS : SPACE_OP_ERROR_SCRIPTING_ADDITION;
 }
 
 enum space_op_error space_manager_destroy_space(uint64_t sid)

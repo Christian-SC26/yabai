@@ -648,6 +648,12 @@ static bool window_node_touches_right(struct window_node *node)
     return true;
 }
 
+static struct window_node *window_node_find_root(struct window_node *node)
+{
+    while (node->parent) node = node->parent;
+    return node;
+}
+
 static struct view *window_node_find_view(struct window_node *node)
 {
     if (!window_node_is_leaf(node)) node = window_node_find_first_leaf(node);
@@ -2214,6 +2220,13 @@ void view_scroll_swap_places(struct window_node *a_node, struct window_node *b_n
     float a_height = window_node_column_height(a_node);
     float b_height = window_node_column_height(b_node);
 
+    // NOTE: with the width of the column the zoom stays as well, but a node of another layout never keeps it.
+    struct view *a_view = a_id || b_id ? window_node_find_view(window_node_find_root(a_node)) : NULL;
+    struct view *b_view = a_view ? window_node_find_view(window_node_find_root(b_node)) : NULL;
+    bool keeps_zoom = a_view && b_view && a_view->layout == VIEW_SCROLL && b_view->layout == VIEW_SCROLL;
+    struct window_node *a_zoom = a_node->zoom;
+    struct window_node *b_zoom = b_node->zoom;
+
     if (a_id || b_id) {
         struct window *a = window_manager_find_window(&g_window_manager, a_node->window_order[0]);
         struct window *b = window_manager_find_window(&g_window_manager, b_node->window_order[0]);
@@ -2225,6 +2238,10 @@ void view_scroll_swap_places(struct window_node *a_node, struct window_node *b_n
     }
 
     window_node_swap_window_list(a_node, b_node);
+    if (keeps_zoom) {
+        a_node->zoom = a_zoom;
+        b_node->zoom = b_zoom;
+    }
     window_node_set_column_place(a_node, a_id, a_height);
     window_node_set_column_place(b_node, b_id, b_height);
 }

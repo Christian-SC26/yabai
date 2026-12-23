@@ -513,8 +513,7 @@ enum space_op_error display_manager_focus_space(uint32_t did, uint64_t sid)
         return SPACE_OP_ERROR_SUCCESS;
     }
 
-    space_manager_focus_space_using_gesture(did, sid);
-    return SPACE_OP_ERROR_SUCCESS;
+    return space_manager_focus_space_using_gesture(did, sid) ? SPACE_OP_ERROR_SUCCESS : SPACE_OP_ERROR_SCRIPTING_ADDITION;
 }
 
 bool display_manager_begin(struct display_manager *dm)

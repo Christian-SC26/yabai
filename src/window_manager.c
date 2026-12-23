@@ -391,7 +391,7 @@ enum window_op_error window_manager_adjust_window_ratio(struct window_manager *w
     TIME_FUNCTION;
 
     struct view *view = window_manager_find_managed_window(wm, window);
-    if (!view) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+    if (!view || view_is_linear_layout(view)) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
 
     struct window_node *node = view_find_window_node(view, window->id);
     if (!node || !node->parent) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
