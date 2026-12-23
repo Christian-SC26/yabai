@@ -230,6 +230,7 @@ void window_manager_release_tab_members(struct window_manager *wm);
 int window_manager_report_untracked_windows(struct window_manager *wm, struct application *application, const char *reason);
 int window_manager_report_leaked_windows(const char *reason);
 bool window_manager_add_existing_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application, int refresh_index);
+void window_manager_remove_used_one_shot_rules(struct window_manager *wm);
 bool window_manager_add_untracked_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application);
 enum window_op_error window_manager_apply_grid(struct space_manager *sm, struct window_manager *wm, struct window *window, unsigned r, unsigned c, unsigned x, unsigned y, unsigned w, unsigned h);
 bool window_manager_purify_window(struct window_manager *wm, struct window *window);

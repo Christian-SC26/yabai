@@ -149,8 +149,8 @@ static int rfs_check_one(FILE *out, FILE *err, const char *target, bool amfi_byp
         url = matched_app.bundleURL;
     } else {
         NSString *raw = [NSString stringWithUTF8String:target];
-        if ([raw containsString:@"/"] || [raw hasSuffix:@".app"]) {
-            NSString *expanded = [raw stringByExpandingTildeInPath];
+        NSString *expanded = [raw stringByExpandingTildeInPath];
+        if ([raw containsString:@"/"] || ([raw hasSuffix:@".app"] && [[NSFileManager defaultManager] fileExistsAtPath:expanded])) {
             if (![[NSFileManager defaultManager] fileExistsAtPath:expanded]) {
                 fprintf(err, "yabai: app not found at '%s'\n", target);
                 return 1;
@@ -554,7 +554,10 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
     bool changed = false;
     if (effects->rfs_menubar)  { application->rfs_options.menubar  = effects->rfs_menubar;  changed = true; }
     if (effects->rfs_dock)     { application->rfs_options.dock     = effects->rfs_dock;     changed = true; }
-    if (effects->real_fullscreen) application->rfs_rule = effects->real_fullscreen;
+    if (effects->real_fullscreen) {
+        application->rfs_rule = effects->real_fullscreen;
+        application->rfs_rule_oneshot = effects->real_fullscreen_oneshot;
+    }
 
     if (application->rfs_rule == RULE_PROP_OFF) {
         application->rfs_pending_wid = 0;
@@ -578,7 +581,8 @@ void rfs_apply_rule_effects(struct application *application, struct rule_effects
 void rfs_recompute_rule_off(void)
 {
     table_for (struct application *application, g_window_manager.application, {
-        if (application->rfs_rule != RULE_PROP_OFF) continue;
+        // NOTE: a one-shot rule is gone after its use, so the others say nothing about it.
+        if (application->rfs_rule != RULE_PROP_OFF || application->rfs_rule_oneshot) continue;
 
         bool still_off = false;
         table_for (struct window *window, g_window_manager.window, {

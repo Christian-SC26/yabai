@@ -174,7 +174,9 @@ bool rule_reapply_by_label(char *label)
 void rule_apply(struct rule *rule)
 {
     struct rule_effects effects = rule->effects;
-    effects.rfs_titlebar_oneshot = rule_check_flag(rule, RULE_ONE_SHOT);
+
+    // NOTE: a rule given to `rule --apply` is not kept either, and only one that was added has a generation.
+    effects.rfs_titlebar_oneshot = effects.real_fullscreen_oneshot = !rule->generation || rule_check_flag(rule, RULE_ONE_SHOT);
 
     table_for (struct window *window, g_window_manager.window, {
         if (window->is_root) {

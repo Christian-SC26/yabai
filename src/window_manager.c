@@ -226,6 +226,7 @@ void window_manager_apply_rules_to_window(struct space_manager *sm, struct windo
                 match = true;
                 rule_combine_effects(&wm->rules[i].effects, &effects);
                 if (wm->rules[i].effects.rfs_titlebar) effects.rfs_titlebar_oneshot = rule_check_flag(&wm->rules[i], RULE_ONE_SHOT);
+                if (wm->rules[i].effects.real_fullscreen) effects.real_fullscreen_oneshot = rule_check_flag(&wm->rules[i], RULE_ONE_SHOT);
 
                 if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT)) rule_set_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE);
             }
@@ -2219,6 +2220,20 @@ static void window_manager_configure_window(struct space_manager *sm, struct win
     }
 }
 
+void window_manager_remove_used_one_shot_rules(struct window_manager *wm)
+{
+    int rule_len = buf_len(wm->rules);
+    for (int i = 0; i < rule_len; ++i) {
+        if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE)) {
+            rule_destroy(&wm->rules[i]);
+            if (buf_del_ordered(wm->rules, i)) {
+                --i;
+                --rule_len;
+            }
+        }
+    }
+}
+
 bool window_manager_add_untracked_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application)
 {
     CFArrayRef window_list = application_window_list(application);
@@ -2237,28 +2252,20 @@ bool window_manager_add_untracked_application_windows(struct space_manager *sm, 
         if (role) CFRelease(role);
         if (subrole) CFRelease(subrole);
 
-        if (is_window && window_manager_create_and_add_window(sm, wm, application, CFRetain(window_ref), window_id, false)) {
-            added = true;
-        }
+        if (!is_window) continue;
+
+        // NOTE: nothing else announces this window, so it is as new to rules and signals as one from WINDOW_CREATED.
+        struct window *window = window_manager_create_and_add_window(sm, wm, application, CFRetain(window_ref), window_id, true);
+        if (!window) continue;
+
+        window_manager_remove_used_one_shot_rules(wm);
+        if (window_manager_is_window_eligible(window)) event_signal_push(SIGNAL_WINDOW_CREATED, window);
+        added = true;
     }
 
     CFRelease(window_list);
     if (added) update_window_notifications();
     return added;
-}
-
-static void window_manager_remove_used_one_shot_rules(struct window_manager *wm)
-{
-    int rule_len = buf_len(wm->rules);
-    for (int i = 0; i < rule_len; ++i) {
-        if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE)) {
-            rule_destroy(&wm->rules[i]);
-            if (buf_del_ordered(wm->rules, i)) {
-                --i;
-                --rule_len;
-            }
-        }
-    }
 }
 
 struct window **window_manager_add_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application, int *count)
