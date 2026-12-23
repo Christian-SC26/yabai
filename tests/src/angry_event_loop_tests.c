@@ -355,6 +355,43 @@ ANGRY_TEST(keepsUserSpaceSwitchAndHandsFocusOnSpaceChangedRightAfterMissionContr
                      g_mock_front_process_wid == 0);
 }
 
+static uint32_t angry_front_switch_in_mission_control(uint32_t prev_wid, bool clicked)
+{
+    struct application prev_app = { .pid = 99961, .name = "prev" };
+    struct application next_app = { .pid = 99962, .name = "next" };
+    struct window prev_win = { .id = prev_wid, .application = &prev_app };
+    struct process next_process = { .pid = next_app.pid, .name = "next" };
+    table_add(&g_window_manager.application, &prev_app.pid, &prev_app);
+    table_add(&g_window_manager.application, &next_app.pid, &next_app);
+    table_add(&g_window_manager.window, &prev_win.id, &prev_win);
+
+    g_mock_dock_window_layer18 = true;
+    g_mock_ax_read = true;
+    g_mission_control_mode = MISSION_CONTROL_MODE_SHOW;
+    __atomic_store_n(&g_mission_control_prev_pid, prev_app.pid, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_mission_control_prev_wid, prev_win.id, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_mission_control_mouse_clicked, clicked, __ATOMIC_RELEASE);
+
+    EVENT_HANDLER_APPLICATION_FRONT_SWITCHED(&next_process, 0);
+
+    table_remove(&g_window_manager.window, &prev_win.id);
+    table_remove(&g_window_manager.application, &next_app.pid);
+    table_remove(&g_window_manager.application, &prev_app.pid);
+    return g_mock_front_process_wid;
+}
+
+ANGRY_TEST(revertsActivationInMissionControlWithoutClick)
+{
+    uint32_t front_wid = angry_front_switch_in_mission_control(99963, false);
+    ANGRY_ASSERT(front_wid == 99963, "expected an activation without a click to put the previous window back in front");
+}
+
+ANGRY_TEST(keepsActivationInMissionControlAfterClick)
+{
+    angry_front_switch_in_mission_control(99963, true);
+    ANGRY_ASSERT(g_mock_front_process_count == 0, "expected the activation of a clicked window to be kept");
+}
+
 ANGRY_TEST(ignoresDuplicateMissionControlExitAfterUserSpaceSwitch)
 {
     g_mock_dispatch_after = true;
