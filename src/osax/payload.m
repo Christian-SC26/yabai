@@ -1674,9 +1674,13 @@ static void *handle_connection(void *unused)
         int sockfd = accept(daemon_sockfd, NULL, 0);
         if (sockfd == -1) continue;
 
-        // NOTE: a client that is gone already must not end the Dock with a SIGPIPE when it is answered.
+        // NOTE: a client that is gone must not end the Dock with a SIGPIPE when it is answered. The option can not be set
+        // on the socket of one that is gone already.
         int is_on = 1;
-        setsockopt(sockfd, SOL_SOCKET, SO_NOSIGPIPE, &is_on, sizeof(is_on));
+        if (setsockopt(sockfd, SOL_SOCKET, SO_NOSIGPIPE, &is_on, sizeof(is_on)) == -1) {
+            close(sockfd);
+            continue;
+        }
 
         char message[SA_SOCKET_BUFF_LEN];
         int length = read_message(sockfd, message);
