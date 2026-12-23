@@ -1365,6 +1365,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
     ANGRY_ENTRY(dropsViewOfDestroyedSpace)                                      \
+    ANGRY_ENTRY(removesWindowDestroyedJustBeforeItsApplication)                 \
     ANGRY_ENTRY(keepsResizeGestureMovedAfterDragReturnsNearOrigin)              \
     ANGRY_ENTRY(ignoresFencelessLiveResizeStepAfterSplitHasMoved)               \
     ANGRY_ENTRY(entersShowAllWindowsModeOnMissionControlShowAllWindows)         \

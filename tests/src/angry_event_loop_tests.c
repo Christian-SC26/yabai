@@ -64,6 +64,33 @@ ANGRY_TEST(dropsViewOfDestroyedSpace)
     ANGRY_ASSERT(table_find(&g_space_manager.view, &sid) == NULL, "expected the view of a destroyed space to be dropped");
 }
 
+ANGRY_TEST(removesWindowDestroyedJustBeforeItsApplication)
+{
+    pid_t pid = 9971;
+    struct process *process = calloc(1, sizeof(struct process));
+    process->pid = pid;
+    process->name = strdup("quits");
+    struct application *app = calloc(1, sizeof(struct application));
+    app->pid = pid;
+    app->name = process->name;
+    app->ref = AXUIElementCreateApplication(getpid());
+    table_add(&g_window_manager.application, &pid, app);
+
+    // NOTE: the accessibility notification took the id already, and its event is behind the one of the application.
+    struct window *win = calloc(1, sizeof(struct window));
+    win->id = 9972;
+    win->application = app;
+    win->notification = AX_WINDOW_ALL;
+    window_manager_add_window(&g_window_manager, win);
+
+    EVENT_HANDLER_APPLICATION_TERMINATED(process, 0);
+    bool removed = window_manager_find_window(&g_window_manager, 9972) == NULL;
+    bool detached = win->application == NULL && !win->notification;
+    EVENT_HANDLER_WINDOW_DESTROYED(win, 0);
+
+    ANGRY_ASSERT(removed && detached, "expected a window with a pending destroyed event to be taken from its application first");
+}
+
 ANGRY_TEST(keepsResizeGestureMovedAfterDragReturnsNearOrigin)
 {
     struct application app = {0};

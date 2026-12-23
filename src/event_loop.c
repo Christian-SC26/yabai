@@ -145,6 +145,8 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
+static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED);
+
 static EVENT_HANDLER(APPLICATION_LAUNCHED)
 {
     struct process *process = context;
@@ -243,10 +245,13 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     if (recovering) process->recovering = false;
     process->ax_retry_count = 0;
 
-    if (window_manager_find_lost_front_switched_event(&g_window_manager, process->pid)) {
-        event_loop_post(&g_event_loop, APPLICATION_FRONT_SWITCHED, process, 0);
-        window_manager_remove_lost_front_switched_event(&g_window_manager, process->pid);
-    }
+    //
+    // NOTE: handle a front switch that came too early at the end of this event instead of posting it again, as the event
+    // that frees the process may be in the queue already.
+    //
+
+    bool lost_front_switched = window_manager_find_lost_front_switched_event(&g_window_manager, process->pid);
+    if (lost_front_switched) window_manager_remove_lost_front_switched_event(&g_window_manager, process->pid);
 
     debug("%s: %s (%d)\n", __FUNCTION__, process->name, process->pid);
     window_manager_add_application(&g_window_manager, application);
@@ -267,6 +272,7 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
         }
 
         update_window_notifications();
+        if (lost_front_switched) EVENT_HANDLER_APPLICATION_FRONT_SWITCHED(process, 0);
         return;
     }
 
@@ -352,6 +358,7 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     }
 
     update_window_notifications();
+    if (lost_front_switched) EVENT_HANDLER_APPLICATION_FRONT_SWITCHED(process, 0);
 }
 
 static EVENT_HANDLER(APPLICATION_TERMINATED)
@@ -387,10 +394,13 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
     for (int i = 0; i < window_count; ++i) {
         struct window *window = window_list[i];
 
-        if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
-            window->application = NULL;
-            continue;
-        }
+        //
+        // NOTE: a window that was destroyed before its application has a WINDOW_DESTROYED event in the queue behind this
+        // one. Everything that needs the application has to happen here, so that event only frees the window.
+        //
+
+        bool is_destroy_pending = !__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL);
+        rfs_did_destroy_window(window);
 
         struct view *view = window_manager_find_managed_window(&g_window_manager, window);
         if (view) {
@@ -422,7 +432,12 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
         window_manager_remove_scratchpad_for_window(&g_window_manager, window, false);
         window_manager_remove_window(&g_window_manager, window->id);
         window_unobserve(window);
-        window_destroy(window);
+
+        if (is_destroy_pending) {
+            window->application = NULL;
+        } else {
+            window_destroy(window);
+        }
     }
 
     application_unobserve(application);
@@ -1148,9 +1163,15 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
         return;
     }
 
+    if (!window->application) {
+        debug("%s: %d was removed with its application\n", __FUNCTION__, window->id);
+        window_destroy(window);
+        return;
+    }
+
     rfs_did_destroy_window(window);
 
-    debug("%s: %s %d\n", __FUNCTION__, window->application ? window->application->name : "<unknown>", window->id);
+    debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
 
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
 
@@ -1191,7 +1212,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
 
     update_window_notifications();
 
-    if (application) window_manager_report_untracked_windows(&g_window_manager, application, "window destroyed");
+    window_manager_report_untracked_windows(&g_window_manager, application, "window destroyed");
 }
 
 #define WINDOW_FOCUS_FROM_TAB 1
@@ -1913,7 +1934,8 @@ static EVENT_HANDLER(SLS_WINDOW_DESTROYED)
     struct window *window = window_manager_find_window(&g_window_manager, wid);
     if (!window) return;
 
-    if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, &window->id)) {
+    // NOTE: take the window, so that the accessibility notification can not post an event for it that arrives after the free.
+    if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
         debug("%s: %d has been marked invalid by the system, ignoring event..\n", __FUNCTION__, wid);
         return;
     }
@@ -2625,8 +2647,6 @@ static EVENT_HANDLER(MOUSE_MOVED)
                     if (!role) continue;
 
                     bool valid = CFEqual(role, kAXSheetRole) || CFEqual(role, kAXDrawerRole);
-                    CFRelease(role);
-
                     if (valid) {
                         window = child;
                         break;
