@@ -160,6 +160,7 @@ static MOUSE_HANDLER(mouse_handler)
         if (mod == mouse_state->modifier) {
             if (mouse_state->consume_mouse_click) CFRelease(mouse_state->consumed_event);
             mouse_state->consume_mouse_click = true;
+            mouse_state->drag_detected = false;
             mouse_state->consumed_event = (CGEventRef) CFRetain(event);
             return NULL;
         }
@@ -171,6 +172,7 @@ static MOUSE_HANDLER(mouse_handler)
         if (mod == mouse_state->modifier) {
             if (mouse_state->consume_mouse_click) CFRelease(mouse_state->consumed_event);
             mouse_state->consume_mouse_click = true;
+            mouse_state->drag_detected = false;
             mouse_state->consumed_event = (CGEventRef) CFRetain(event);
             return NULL;
         }
@@ -347,6 +349,12 @@ void mouse_drop_action_stack(struct window_manager *wm, struct view *src_view, s
         window_manager_adjust_layer(src_window, LAYER_BELOW);
         scripting_addition_order_window(src_window->id, 1, dst_node->window_order[1]);
 
+        if (view_is_linear_layout(dst_view)) {
+            view_update(dst_view);
+            view_flush(dst_view);
+            return;
+        }
+
         struct window_node *zoom = window_node_shown_zoom(dst_node);
         if (zoom) {
             window_manager_animate_window((struct window_capture) { .window = src_window, .x = zoom->area.x, .y = zoom->area.y, .w = zoom->area.w, .h = zoom->area.h });
@@ -408,6 +416,7 @@ static void mouse_drop_action_column(struct window_manager *wm, struct view *src
         window_manager_purify_window(wm, src_window);
         view_add_window_node_with_insertion_point(dst_view, src_window, dst_window->id);
         window_manager_add_managed_window(wm, src_window, dst_view);
+        window_manager_adjust_layer(src_window, LAYER_BELOW);
     }
 
     bool before = child == CHILD_FIRST;
@@ -450,6 +459,16 @@ void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, st
 
     struct window_node *src_node_add = view_add_window_node_with_insertion_point(dst_view, src_window, dst_window->id);
     window_manager_add_managed_window(wm, src_window, dst_view);
+
+    if (view_is_linear_layout(src_view) || view_is_linear_layout(dst_view)) {
+        view_update(src_view);
+        view_flush(src_view);
+        if (dst_view != src_view) {
+            view_update(dst_view);
+            view_flush(dst_view);
+        }
+        return;
+    }
 
     struct window_capture *window_list = NULL;
 

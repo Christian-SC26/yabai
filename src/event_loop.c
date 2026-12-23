@@ -2220,7 +2220,7 @@ out:
 
 static EVENT_HANDLER(MOUSE_UP)
 {
-    if (mission_control_is_active()) goto out;
+    if (mission_control_is_active()) goto err;
     if (!g_mouse_state.window)       goto res;
 
     if (!__sync_bool_compare_and_swap(&g_mouse_state.window->id_ptr, &g_mouse_state.window->id, &g_mouse_state.window->id)) {
@@ -2316,7 +2316,6 @@ res:
 
     g_mouse_state.live_resized = false;
     g_mouse_state.current_action = MOUSE_MODE_NONE;
-out:
     CFRelease(context);
 }
 
@@ -2354,7 +2353,7 @@ static EVENT_HANDLER(MOUSE_DRAGGED)
         bool is_bsp_live = g_mouse_state.bsp_live_resize && view && view->layout == VIEW_BSP;
 
         uint64_t event_time = read_os_timer();
-        float dt = ((float) event_time - g_mouse_state.last_moved_time) * (1000.0f / (float)read_os_freq());
+        float dt = (float)(event_time - g_mouse_state.last_moved_time) * (1000.0f / (float)read_os_freq());
         float min_dt = is_bsp_live ? 33.0f : 16.0f;
         if (dt < min_dt) goto out;
 
@@ -2386,8 +2385,10 @@ static EVENT_HANDLER(MOUSE_DRAGGED)
             window_manager_resize_window_relative_internal(g_mouse_state.window, g_mouse_state.window->frame, g_mouse_state.direction, dx, dy, false);
         }
 
+        // NOTE: the window moves by whole points, so keep the rest of the way for the next step.
         g_mouse_state.last_moved_time = event_time;
-        g_mouse_state.down_location = point;
+        g_mouse_state.down_location.x += dx;
+        g_mouse_state.down_location.y += dy;
         g_mouse_state.resize_applied = true;
         goto out;
     }

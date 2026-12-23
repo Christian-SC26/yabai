@@ -196,6 +196,9 @@ static PROCESS_EVENT_HANDLER(process_handler)
         struct process *process = process_create(psn, pid);
         if (!process) return noErr;
 
+        // NOTE: Finder gets another psn when it is relaunched.
+        if (string_equals(process->name, "Finder")) pm->finder_psn = psn;
+
         table_add(&pm->process, &process->psn, process);
         event_loop_post(&g_event_loop, APPLICATION_LAUNCHED, process, 0);
     } break;
