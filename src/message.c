@@ -2830,13 +2830,19 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                 }
             }
         } else if (token_equals(command, COMMAND_WINDOW_SWAP_COLUMN)) {
-            struct selector selector = parse_window_selector(rsp, &message, acting_window, false);
+            char *value_message = message;
+            struct token value = get_token(&value_message);
+            bool is_next = token_equals(value, ARGUMENT_COMMON_SEL_NEXT);
+            bool is_side = is_next || token_equals(value, ARGUMENT_COMMON_SEL_PREV);
+
+            struct window *from_window = is_side ? window_manager_column_edge_window(&g_space_manager, &g_window_manager, acting_window, is_next) : acting_window;
+            struct selector selector = parse_window_selector(rsp, &message, from_window, false);
             if (selector.did_parse && selector.window) {
                 enum window_op_error result = window_manager_swap_window_column(&g_space_manager, acting_window, selector.window);
                 if (result == WINDOW_OP_ERROR_INVALID_SRC_VIEW) {
-                    daemon_fail(rsp, "the acting window is not within a scroll space.\n");
+                    daemon_fail(rsp, "the acting window is not within a scroll or accordion space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_DST_VIEW) {
-                    daemon_fail(rsp, "the selected window is not in the same scroll space.\n");
+                    daemon_fail(rsp, "the selected window is not in the same space.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_SRC_NODE) {
                     daemon_fail(rsp, "the acting window is not managed.\n");
                 } else if (result == WINDOW_OP_ERROR_INVALID_DST_NODE) {

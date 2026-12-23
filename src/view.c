@@ -2220,8 +2220,16 @@ void view_scroll_swap_places(struct window_node *a_node, struct window_node *b_n
     window_node_set_column_place(b_node, b_id, b_height);
 }
 
+uint32_t view_scroll_column_edge_window(struct view *view, uint32_t window_id, bool last)
+{
+    struct window_node *node = view_find_window_node(view, window_id);
+    if (!node) return 0;
+
+    return (last ? window_node_column_last(node) : window_node_column_first(node))->window_order[0];
+}
+
 //
-// NOTE: swaps two columns with all their windows. Width, heights and zoom belong to the windows, so they go along. The
+// NOTE: swaps two columns with all their windows. In the accordion layout every leaf is a column. Width, heights and zoom belong to the windows, so they go along. The
 // columns in between stay as they are. Returns false if both windows are in the same column.
 //
 bool view_scroll_swap_columns(struct view *view, uint32_t window_id, uint32_t other_id)

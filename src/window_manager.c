@@ -3048,12 +3048,24 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
     return WINDOW_OP_ERROR_SUCCESS;
 }
 
+//
+// NOTE: the window at the top or the bottom of the column, from where the previous and the next one are in another column.
+//
+struct window *window_manager_column_edge_window(struct space_manager *sm, struct window_manager *wm, struct window *window, bool last)
+{
+    struct view *view = space_manager_find_view(sm, window_space(window->id));
+    if (view->layout != VIEW_SCROLL) return window;
+
+    struct window *edge = window_manager_find_window(wm, view_scroll_column_edge_window(view, window->id, last));
+    return edge ? edge : window;
+}
+
 enum window_op_error window_manager_swap_window_column(struct space_manager *sm, struct window *a, struct window *b)
 {
     TIME_FUNCTION;
 
     struct view *view = space_manager_find_view(sm, window_space(a->id));
-    if (view->layout != VIEW_SCROLL) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+    if (!view_is_linear_layout(view)) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
     if (!view_find_window_node(view, a->id)) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
 
     if (space_manager_find_view(sm, window_space(b->id)) != view) return WINDOW_OP_ERROR_INVALID_DST_VIEW;

@@ -2320,7 +2320,7 @@ ANGRY_TEST(keepsWindowManagedAfterCrossSpaceWarp)
                      a_not_in_a);
 }
 
-ANGRY_TEST(swapsColumnsOnlyInScrollLayout)
+ANGRY_TEST(swapsColumnsOnlyInScrollAndAccordionLayouts)
 {
     struct angry_tiled_pair pair;
     angry_tiled_pair_begin(&pair);
@@ -2334,11 +2334,16 @@ ANGRY_TEST(swapsColumnsOnlyInScrollLayout)
     enum window_op_error itself = window_manager_swap_window_column(&g_space_manager, &pair.small, &pair.small);
     enum window_op_error scroll = window_manager_swap_window_column(&g_space_manager, &pair.small, &pair.large);
     bool swapped = pair.left.window_list[0] == pair.large.id && pair.right.window_list[0] == pair.small.id;
+    pair.view->layout = VIEW_ACCORDION;
+    enum window_op_error accordion = window_manager_swap_window_column(&g_space_manager, &pair.small, &pair.large);
+    bool swapped_back = pair.left.window_list[0] == pair.small.id && pair.right.window_list[0] == pair.large.id;
 
     pair.view->layout = saved_layout;
     angry_tiled_pair_end(&pair);
 
-    ANGRY_ASSERT_ALL("expected columns to be swapped in the scroll layout, and an error for another layout and the same column",
+    ANGRY_ASSERT_ALL("expected columns to be swapped in the scroll and accordion layouts, and an error for another layout and the same column",
+                     accordion == WINDOW_OP_ERROR_SUCCESS,
+                     swapped_back,
                      bsp == WINDOW_OP_ERROR_INVALID_SRC_VIEW,
                      itself == WINDOW_OP_ERROR_SAME_STACK,
                      scroll == WINDOW_OP_ERROR_SUCCESS,

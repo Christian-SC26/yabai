@@ -141,9 +141,9 @@
 # scroll layout: put the window in the column before it, or in one of its own again
 # alt - c : yabai -m window --toggle column
 
-# scroll layout: move the whole column, with all its windows
-# ctrl + shift - h : yabai -m window --swap-column west
-# ctrl + shift - l : yabai -m window --swap-column east
+# scroll layout: move the whole column, with all its windows (accordion layout: the window)
+# ctrl + shift - h : yabai -m window --swap-column prev
+# ctrl + shift - l : yabai -m window --swap-column next
 
 # toggle real fullscreen (whole display, menu bar and notch included, no new space)
 # shift + alt - f : yabai -m window --toggle real-fullscreen

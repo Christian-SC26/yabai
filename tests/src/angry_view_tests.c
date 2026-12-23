@@ -733,6 +733,19 @@ ANGRY_TEST(swapsScrollColumnsWithAllTheirWindows)
                      upper.h == 395.0f && lower.h == 195.0f);
 }
 
+ANGRY_TEST(findsWindowAtEitherEndOfScrollColumn)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    view_scroll_join_column(&test.cols.view, 8102, 8101, false);
+    uint32_t last  = view_scroll_column_edge_window(&test.cols.view, 8101, true);
+    uint32_t first = view_scroll_column_edge_window(&test.cols.view, 8102, false);
+    uint32_t alone = view_scroll_column_edge_window(&test.cols.view, 8103, true);
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the lowest and the highest window of the column, and a window that is alone itself", last == 8102, first == 8101, alone == 8103);
+}
+
 ANGRY_TEST(keepsScrollColumnsBetweenSwappedOnes)
 {
     struct window_node leaf[6] = {0}, branch[5] = {0};
