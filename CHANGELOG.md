@@ -5,8 +5,10 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [7.14.0] - 2026-12-23
 ### Added
-- **`space_animation_duration` and `space_animation`**: animates the switch when yabai focuses a space, for as many seconds as given (0.0, the default, turns it off). `space_animation slide`, the default, moves the spaces sideways like the swipe of macOS, and `fade` lets the focused space fade in over the previous one. The spaces themselves are animated, so windows keep their shadows and Screen Recording access is not needed. Focus changes at the start of the animation, and focusing another space during it goes on from there. This needs the scripting addition, whose version changes to 2.1.49
+- **`space_animation_duration` and `space_animation`**: animates the switch when yabai focuses a space, for as many seconds as given (0.0, the default, turns it off). `space_animation slide`, the default, moves the spaces sideways like the swipe of macOS, and `fade` lets the focused space fade in over the previous one. The spaces themselves are animated, so windows keep their shadows and Screen Recording access is not needed. Focus changes at the start of the animation, and focusing another space during it goes on from there. This needs the scripting addition, whose version changes to 2.1.51
 - **Column width in the `scroll` layout**: resizing a window with the mouse or `window --resize` changes the width of its column, and the other columns move over instead of being squeezed. `--resize abs:<width>:0` sets a width, `space --balance` puts all columns back to `scroll_column_width` ([#39](https://github.com/Christian-SC26/yabai/issues/39))
 - **`mouse_scroll_modifier`**: hold this key and scroll with the mouse wheel or the trackpad to move through the columns of the `scroll` layout, on the display below the cursor and without changing focus. On a trackpad the columns follow the fingers, roll on after a flick and come to rest at the nearest column, if the scripting addition is loaded; a wheel goes by one column per notch. With `mouse_scroll_snap off` the row stays wherever it stops instead. In the `accordion` layout the next window slides over the expanded one along with the fingers, and gains focus when they are lifted. The modifier is `none` by default, and scrolling does not pass through yabai then ([#42](https://github.com/Christian-SC26/yabai/issues/42))
 - **`window --toggle zoom-peek`**: like `zoom-fullscreen` in the `scroll` layout, but part of the next columns stays visible at the sides, as much as `scroll_peek_width`
@@ -33,7 +35,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Windows that move themselves in the `scroll` layout**: some applications (Gemini) pull a window that is partly out of view back to the edge of the display when it gains focus, so its column jumped there instead of sliding in, and flashed over the next one. It now slides from where it was, like the others
 - **Animation of the `accordion` layout when going back**: after `window --focus next`, the first `prev` showed the previous window at once instead of sliding the expanded one away
 - **Commands blocked by an application that hangs**: after a restart of yabai, an application that does not respond held up every command and event for 7 seconds at a time, up to 10 times in a row. An attempt to connect to it now takes 1 second at most, and the attempts are further apart
-- **Windows showing on the space beside theirs during the slide**: with `space_animation slide`, windows that reach past the edge of the display, such as the next columns of the `scroll` layout, slid across the focused space and disappeared at the end. Each space is now cut off where the next one begins. The version of the scripting addition changes to 2.1.51
+- **Windows showing on the space beside theirs during the slide**: with `space_animation slide`, windows that reach past the edge of the display, such as the next columns of the `scroll` layout, slid across the focused space and disappeared at the end. Each space is now cut off where the next one begins.
 - **Stacks in the `scroll` and `accordion` layouts**: only the window on top of a stack moved when the layout changed. The ones below it stayed where they were until they gained focus, and could show at the edge of another window
 - **Clicking a window in Mission Control on macOS 27**: yabai sometimes put the previous application back in front right after the click, so the clicked window did not get focus. The workaround for macOS 27.2 activating an application by itself ([#7](https://github.com/Christian-SC26/yabai/issues/7)) now leaves an activation alone after a click in Mission Control
 
@@ -1179,7 +1181,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.13.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.14.0...HEAD
+[7.14.0]: https://github.com/Christian-SC26/yabai/compare/v7.13.0...v7.14.0
 [7.13.0]: https://github.com/Christian-SC26/yabai/compare/v7.12.0...v7.13.0
 [7.12.0]: https://github.com/Christian-SC26/yabai/compare/v7.11.1...v7.12.0
 [7.11.1]: https://github.com/Christian-SC26/yabai/compare/v7.11.0...v7.11.1
