@@ -2220,6 +2220,42 @@ void view_scroll_swap_places(struct window_node *a_node, struct window_node *b_n
     window_node_set_column_place(b_node, b_id, b_height);
 }
 
+//
+// NOTE: swaps two columns with all their windows. Width, heights and zoom belong to the windows, so they go along. The
+// columns in between stay as they are. Returns false if both windows are in the same column.
+//
+bool view_scroll_swap_columns(struct view *view, uint32_t window_id, uint32_t other_id)
+{
+    struct window_node *node  = view_find_window_node(view, window_id);
+    struct window_node *other = view_find_window_node(view, other_id);
+    if (!node || !other || node == other || view_scroll_nodes_share_column(node, other)) return false;
+
+    int index, other_index;
+    view_linear_leaf_state(view, window_id, &index);
+    view_linear_leaf_state(view, other_id, &other_index);
+    struct window_node *left  = window_node_column_first(index < other_index ? node : other);
+    struct window_node *right = window_node_column_first(index < other_index ? other : node);
+
+    // NOTE: the leaves stay where they are and their windows move, so remember the windows.
+    uint32_t *left_list = NULL, *right_list = NULL;
+    for_each_in_column(member, left)  ts_buf_push(left_list, member->window_order[0]);
+    for_each_in_column(member, right) ts_buf_push(right_list, member->window_order[0]);
+
+    struct window_node *before_right = window_node_find_prev_leaf(right);
+    uint32_t after_id = before_right == window_node_column_last(left) ? 0 : before_right->window_order[0];
+
+    for (int i = 0; i < ts_buf_len(right_list); ++i) {
+        view_linear_move_node(view, right_list[i], left_list[0], true);
+    }
+
+    for (int i = 0; after_id && i < ts_buf_len(left_list); ++i) {
+        view_linear_move_node(view, left_list[i], after_id, false);
+        after_id = left_list[i];
+    }
+
+    return true;
+}
+
 void view_scroll_reset_columns(struct view *view)
 {
     for (struct window_node *node = window_node_find_first_leaf(view->root); node; node = window_node_find_next_leaf(node)) {

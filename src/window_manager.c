@@ -3048,6 +3048,25 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
     return WINDOW_OP_ERROR_SUCCESS;
 }
 
+enum window_op_error window_manager_swap_window_column(struct space_manager *sm, struct window *a, struct window *b)
+{
+    TIME_FUNCTION;
+
+    struct view *view = space_manager_find_view(sm, window_space(a->id));
+    if (view->layout != VIEW_SCROLL) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+    if (!view_find_window_node(view, a->id)) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
+
+    if (space_manager_find_view(sm, window_space(b->id)) != view) return WINDOW_OP_ERROR_INVALID_DST_VIEW;
+    if (!view_find_window_node(view, b->id)) return WINDOW_OP_ERROR_INVALID_DST_NODE;
+
+    if (!view_scroll_swap_columns(view, a->id, b->id)) return WINDOW_OP_ERROR_SAME_STACK;
+
+    view_scroll_follow_focus(view);
+    view_update(view);
+    view_flush(view);
+    return WINDOW_OP_ERROR_SUCCESS;
+}
+
 enum window_op_error window_manager_swap_window(struct space_manager *sm, struct window_manager *wm, struct window *a, struct window *b)
 {
     TIME_FUNCTION;

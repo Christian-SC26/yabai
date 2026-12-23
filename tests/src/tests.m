@@ -1152,6 +1152,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(togglesScrollWindowOutOfColumnAndBackIn)                        \
     ANGRY_ENTRY(resizesRowsOfScrollColumnAgainstEachOther)                      \
     ANGRY_ENTRY(swapsScrollWindowsButNotTheirColumns)                           \
+    ANGRY_ENTRY(swapsScrollColumnsWithAllTheirWindows)                          \
+    ANGRY_ENTRY(keepsScrollColumnsBetweenSwappedOnes)                           \
     ANGRY_ENTRY(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)          \
     ANGRY_ENTRY(tellsWhereScrolledWindowIsGoingToBe)                            \
     ANGRY_ENTRY(keepsScrollOffsetOnUpdateUntilFocusIsFollowedAgain)             \
@@ -1591,6 +1593,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(refreshesEveryStackIndicatorInViewAfterMouseWarp)               \
     ANGRY_ENTRY(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)     \
     ANGRY_ENTRY(keepsWindowManagedAfterCrossSpaceWarp)                          \
+    ANGRY_ENTRY(swapsColumnsOnlyInScrollLayout)                                 \
     ANGRY_ENTRY(relayoutsAccordionViewAfterSameSpaceSwap)                       \
     ANGRY_ENTRY(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
 

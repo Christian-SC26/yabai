@@ -2,12 +2,12 @@
 .\"     Title: yabai
 .\"    Author: [see the "AUTHOR(S)" section]
 .\" Generator: Asciidoctor 2.0.26
-.\"      Date: 2026-12-22
+.\"      Date: 2026-12-23
 .\"    Manual: Yabai Manual
 .\"    Source: Yabai
 .\"  Language: English
 .\"
-.TH "YABAI" "1" "2026-12-22" "Yabai" "Yabai Manual"
+.TH "YABAI" "1" "2026-12-23" "Yabai" "Yabai Manual"
 .ie \n(.g .ds Aq \(aq
 .el       .ds Aq '
 .ss \n[.ss] 0
@@ -866,6 +866,15 @@ Send the selected window to the given space.
 \fB\-\-swap\fP \fI<WINDOW_SEL>\fP
 .RS 4
 Swap position of the selected window and the given window.
+.br
+In the scroll layout the columns stay where they are, only the two windows change places.
+.RE
+.sp
+\fB\-\-swap\-column\fP \fI<WINDOW_SEL>\fP
+.RS 4
+Swap the column of the selected window with the column of the given window, with all the windows in them.
+.br
+Use \fIwest\fP or \fIeast\fP to move a column by one place. It only applies to the scroll layout.
 .RE
 .sp
 \fB\-\-warp\fP \fI<WINDOW_SEL>\fP

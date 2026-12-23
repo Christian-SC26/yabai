@@ -188,6 +188,7 @@ extern bool g_verbose;
 #define COMMAND_WINDOW_DISPLAY    "--display"
 #define COMMAND_WINDOW_SPACE      "--space"
 #define COMMAND_WINDOW_SWAP       "--swap"
+#define COMMAND_WINDOW_SWAP_COLUMN "--swap-column"
 #define COMMAND_WINDOW_WARP       "--warp"
 #define COMMAND_WINDOW_STACK      "--stack"
 #define COMMAND_WINDOW_INSERT     "--insert"
@@ -2826,6 +2827,22 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                     daemon_fail(rsp, "cannot swap a window with a window in the same stack.\n");
                 } else if (result == WINDOW_OP_ERROR_SAME_WINDOW) {
                     daemon_fail(rsp, "cannot swap a window with itself.\n");
+                }
+            }
+        } else if (token_equals(command, COMMAND_WINDOW_SWAP_COLUMN)) {
+            struct selector selector = parse_window_selector(rsp, &message, acting_window, false);
+            if (selector.did_parse && selector.window) {
+                enum window_op_error result = window_manager_swap_window_column(&g_space_manager, acting_window, selector.window);
+                if (result == WINDOW_OP_ERROR_INVALID_SRC_VIEW) {
+                    daemon_fail(rsp, "the acting window is not within a scroll space.\n");
+                } else if (result == WINDOW_OP_ERROR_INVALID_DST_VIEW) {
+                    daemon_fail(rsp, "the selected window is not in the same scroll space.\n");
+                } else if (result == WINDOW_OP_ERROR_INVALID_SRC_NODE) {
+                    daemon_fail(rsp, "the acting window is not managed.\n");
+                } else if (result == WINDOW_OP_ERROR_INVALID_DST_NODE) {
+                    daemon_fail(rsp, "the selected window is not managed.\n");
+                } else if (result == WINDOW_OP_ERROR_SAME_STACK) {
+                    daemon_fail(rsp, "cannot swap a column with itself.\n");
                 }
             }
         } else if (token_equals(command, COMMAND_WINDOW_WARP)) {

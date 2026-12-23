@@ -554,7 +554,12 @@ COMMAND
     Send the selected window to the given space.
 
 *--swap* '<WINDOW_SEL>'::
-    Swap position of the selected window and the given window.
+    Swap position of the selected window and the given window. +
+    In the scroll layout the columns stay where they are, only the two windows change places.
+
+*--swap-column* '<WINDOW_SEL>'::
+    Swap the column of the selected window with the column of the given window, with all the windows in them. +
+    Use 'west' or 'east' to move a column by one place. It only applies to the scroll layout.
 
 *--warp* '<WINDOW_SEL>'::
     Re-insert the selected window, splitting the given window. +
