@@ -121,6 +121,18 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     // It can also run again for a window that has focus already, after the row was scrolled away from it.
     //
 
+    // NOTE: the window comes to the top of its stack first, or the layout would put it behind the one that was there.
+    struct window_node *node = view_find_window_node(view, window->id);
+    for (int i = 1; node && i < node->window_count; ++i) {
+        if (node->window_order[i] != window->id) continue;
+
+        memmove(node->window_order + 1, node->window_order, sizeof(uint32_t) * i);
+        node->window_order[0] = window->id;
+        insert_feedback_rekey(node);
+
+        break;
+    }
+
     if (is_linear) {
         if (focused_window != window) view_scroll_follow_focus(view);
         view_update(view);
@@ -128,20 +140,7 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
         if (center_mouse) window_manager_center_mouse(wm, window);
     }
 
-    struct window_node *node = view_find_window_node(view, window->id);
-    if (!node || node->window_count <= 1) return;
-
-    for (int i = 0; i < node->window_count; ++i) {
-        if (node->window_order[i] != window->id) continue;
-
-        memmove(node->window_order + 1, node->window_order, sizeof(uint32_t) * i);
-        node->window_order[0] = window->id;
-        if (i > 0) insert_feedback_rekey(node);
-
-        break;
-    }
-
-    stack_indicator_update(view, node);
+    if (node && node->window_count > 1) stack_indicator_update(view, node);
 }
 
 #pragma clang diagnostic push

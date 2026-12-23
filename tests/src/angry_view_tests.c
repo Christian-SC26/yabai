@@ -746,6 +746,26 @@ ANGRY_TEST(findsWindowAtEitherEndOfScrollColumn)
     ANGRY_ASSERT_ALL("expected the lowest and the highest window of the column, and a window that is alone itself", last == 8102, first == 8101, alone == 8103);
 }
 
+ANGRY_TEST(ordersWindowsOfStackBehindTheOneOnTop)
+{
+    struct angry_scroll_windows test;
+    angry_scroll_windows_begin(&test);
+    test.cols.second.window_count   = 2;
+    test.cols.second.window_list[1] = test.cols.second.window_order[1] = 8104;
+
+    g_linear_order_failed = false;
+    g_linear_order_list   = NULL;
+    view_order_linear_windows(&test.cols.view);
+    int count = ts_buf_len(g_linear_order_list);
+    struct window_order last = count ? g_linear_order_list[count - 1] : (struct window_order) {0};
+    g_linear_order_list = NULL;
+
+    angry_scroll_windows_end(&test);
+
+    ANGRY_ASSERT_ALL("expected the other window of the stack to be put right behind the one on top, after everything else",
+                     last.wid == 8104, last.order == -1, last.other_wid == 8102);
+}
+
 ANGRY_TEST(keepsScrollColumnsBetweenSwappedOnes)
 {
     struct window_node leaf[6] = {0}, branch[5] = {0};

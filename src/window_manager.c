@@ -1944,7 +1944,7 @@ static void window_manager_unpark_linear_window(struct window_manager *wm, struc
     if (!view || !window->is_parked || space_display_id(view->sid) != CGMainDisplayID()) return;
 
     struct window_node *node = view_find_window_node(view, window->id);
-    if (!node || !node->is_parked || node->window_order[0] != window->id || node->parked_x != node->area.x) return;
+    if (!node || !node->is_parked || node->parked_x != node->area.x) return;
 
     window_manager_cancel_window_slide(window->id);
     scripting_addition_move_window(window->id, (int) node->parked_x, (int) node->area.y);
@@ -2895,6 +2895,12 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
     window_manager_add_managed_window(wm, b, a_view);
     window_manager_adjust_layer(b, LAYER_BELOW);
     scripting_addition_order_window(b->id, 1, a_node->window_order[1]);
+
+    if (view_is_linear_layout(a_view)) {
+        view_update(a_view);
+        view_flush(a_view);
+        return WINDOW_OP_ERROR_SUCCESS;
+    }
 
     struct window_node *zoom = window_node_shown_zoom(a_node);
     struct area area = zoom ? zoom->area : a_node->area;

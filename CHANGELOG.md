@@ -34,6 +34,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Animation of the `accordion` layout when going back**: after `window --focus next`, the first `prev` showed the previous window at once instead of sliding the expanded one away
 - **Commands blocked by an application that hangs**: after a restart of yabai, an application that does not respond held up every command and event for 7 seconds at a time, up to 10 times in a row. An attempt to connect to it now takes 1 second at most, and the attempts are further apart
 - **Windows showing on the space beside theirs during the slide**: with `space_animation slide`, windows that reach past the edge of the display, such as the next columns of the `scroll` layout, slid across the focused space and disappeared at the end. Each space is now cut off where the next one begins. The version of the scripting addition changes to 2.1.51
+- **Stacks in the `scroll` and `accordion` layouts**: only the window on top of a stack moved when the layout changed. The ones below it stayed where they were until they gained focus, and could show at the edge of another window
 - **Clicking a window in Mission Control on macOS 27**: yabai sometimes put the previous application back in front right after the click, so the clicked window did not get focus. The workaround for macOS 27.2 activating an application by itself ([#7](https://github.com/Christian-SC26/yabai/issues/7)) now leaves an activation alone after a click in Mission Control
 
 ## [7.13.0] - 2026-12-22

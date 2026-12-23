@@ -1154,6 +1154,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(swapsScrollWindowsButNotTheirColumns)                           \
     ANGRY_ENTRY(swapsScrollColumnsWithAllTheirWindows)                          \
     ANGRY_ENTRY(findsWindowAtEitherEndOfScrollColumn)                           \
+    ANGRY_ENTRY(ordersWindowsOfStackBehindTheOneOnTop)                          \
     ANGRY_ENTRY(keepsScrollColumnsBetweenSwappedOnes)                           \
     ANGRY_ENTRY(doesNotReuniteScrollColumnThatWasSplitByAnotherWindow)          \
     ANGRY_ENTRY(tellsWhereScrolledWindowIsGoingToBe)                            \
@@ -1175,6 +1176,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(keepsAccordionWindowSizeWhenFocusChanges)                       \
     ANGRY_ENTRY(keepsAccordionWindowExpandedWhenFocusLeavesLayout)              \
     ANGRY_ENTRY(readsEveryLayoutNameFromSession)                                \
+    ANGRY_ENTRY(raisesFocusedWindowInStackBeforeLayout)                         \
     ANGRY_ENTRY(relayoutsAccordionWhenWindowReceivesFocus)                      \
     ANGRY_ENTRY(clampsScrollOffsetPastFirstAndLastColumn)                       \
     ANGRY_ENTRY(movesScrollColumnsAlongWithFingers)                             \
@@ -1595,6 +1597,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)     \
     ANGRY_ENTRY(keepsWindowManagedAfterCrossSpaceWarp)                          \
     ANGRY_ENTRY(swapsColumnsOnlyInScrollAndAccordionLayouts)                    \
+    ANGRY_ENTRY(movesWholeStackWhenAccordionChanges)                            \
     ANGRY_ENTRY(relayoutsAccordionViewAfterSameSpaceSwap)                       \
     ANGRY_ENTRY(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
 

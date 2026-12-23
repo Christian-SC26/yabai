@@ -628,6 +628,40 @@ ANGRY_TEST(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)
                      visible_wid == wid);
 }
 
+ANGRY_TEST(raisesFocusedWindowInStackBeforeLayout)
+{
+    struct application app = { .pid = 4494 };
+    struct window top   = { .id = 94098, .application = &app };
+    struct window below = { .id = 94099, .application = &app };
+    struct window_node root = { .window_count = 2, .window_list = { top.id, below.id }, .window_order = { top.id, below.id } };
+    struct view view = { .sid = 0x7E575098ULL, .layout = VIEW_ACCORDION, .root = &root };
+    g_mock_active_space = view.sid;
+    table_add(&g_window_manager.window, &top.id, &top);
+    table_add(&g_window_manager.window, &below.id, &below);
+    table_add(&g_window_manager.managed_window, &below.id, &view);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_last  = g_window_manager.last_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    g_window_manager.focused_window_id = top.id;
+    g_linear_order_failed = false;
+    g_linear_order_list   = NULL;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &below);
+    struct window_order order = ts_buf_len(g_linear_order_list) ? g_linear_order_list[0] : (struct window_order) {0};
+    g_linear_order_list = NULL;
+
+    g_window_manager.focused_window_id  = saved_focus;
+    g_window_manager.last_window_id     = saved_last;
+    g_window_manager.focused_window_psn = saved_psn;
+    table_remove(&g_window_manager.managed_window, &below.id);
+    table_remove(&g_window_manager.window, &below.id);
+    table_remove(&g_window_manager.window, &top.id);
+    ANGRY_ASSERT_ALL("expected the layout to put the window that lost focus behind the one that gained it",
+                     root.window_order[0] == below.id,
+                     order.wid == top.id,
+                     order.other_wid == below.id);
+}
+
 ANGRY_TEST(relayoutsAccordionWhenWindowReceivesFocus)
 {
     struct application app = { .pid = 4493 };
