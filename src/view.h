@@ -193,8 +193,8 @@ static const char *window_node_split_str[] =
 
 static const char *auto_balance_str[] = {
     "off",
-    "vertical",
-    "horizontal",
+    "y-axis",
+    "x-axis",
     "on"
 };
 

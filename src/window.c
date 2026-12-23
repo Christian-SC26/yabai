@@ -184,9 +184,8 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         proc_name(pid, process_name, sizeof(process_name));
 
         char *app = process_name;
-        char *escaped_app = ts_string_escape(app);
 
-        fprintf(rsp, "\t\"app\":\"%s\"", escaped_app ? escaped_app : app);
+        fprintf(rsp, "\t\"app\":\"%s\"", ts_json_string(app));
         did_output = true;
     }
 
@@ -194,9 +193,8 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         char *title = window_property_title_ts(wid);
-        char *escaped_title = ts_string_escape(title);
 
-        fprintf(rsp, "\t\"title\":\"%s\"", escaped_title ? escaped_title : title);
+        fprintf(rsp, "\t\"title\":\"%s\"", ts_json_string(title));
         did_output = true;
     }
 
@@ -486,9 +484,8 @@ void window_serialize(FILE *rsp, struct window *window, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         char *app = window->application->name;
-        char *escaped_app = ts_string_escape(app);
 
-        fprintf(rsp, "\t\"app\":\"%s\"", escaped_app ? escaped_app : app);
+        fprintf(rsp, "\t\"app\":\"%s\"", ts_json_string(app));
         did_output = true;
     }
 
@@ -496,16 +493,15 @@ void window_serialize(FILE *rsp, struct window *window, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         char *title = window_title_ts(window);
-        char *escaped_title = ts_string_escape(title);
 
-        fprintf(rsp, "\t\"title\":\"%s\"", escaped_title ? escaped_title : title);
+        fprintf(rsp, "\t\"title\":\"%s\"", ts_json_string(title));
         did_output = true;
     }
 
     if (flags & WINDOW_PROPERTY_SCRATCHPAD) {
         if (did_output) fprintf(rsp, ",\n");
 
-        fprintf(rsp, "\t\"scratchpad\":\"%s\"", window->scratchpad ? window->scratchpad : "");
+        fprintf(rsp, "\t\"scratchpad\":\"%s\"", ts_json_string(window->scratchpad));
         did_output = true;
     }
 

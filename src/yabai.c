@@ -110,14 +110,19 @@ static int client_send_message(int argc, char **argv)
     while ((bytes_read = read(sockfd, rsp, sizeof(rsp)-1)) > 0) {
         rsp[bytes_read] = '\0';
 
-        if (rsp[0] == FAILURE_MESSAGE[0]) {
-            result = EXIT_FAILURE;
-            output = stderr;
-            fprintf(output, "%s", rsp + 1);
+        // NOTE: each error starts with the failure character, and can come after other output.
+        for (char *text = rsp; text;) {
+            char *failure = strchr(text, FAILURE_MESSAGE[0]);
+            if (failure) *failure++ = '\0';
+
+            fputs(text, output);
             fflush(output);
-        } else {
-            fprintf(output, "%s", rsp);
-            fflush(output);
+
+            if (failure) {
+                result = EXIT_FAILURE;
+                output = stderr;
+            }
+            text = failure;
         }
     }
 

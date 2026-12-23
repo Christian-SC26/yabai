@@ -458,3 +458,42 @@ ANGRY_TEST(initializesAndTerminatesMessageLoopSocket) {
     unlink(path);
     ANGRY_ASSERT(ok, "message_loop_begin failed to create unix socket");
 }
+
+ANGRY_TEST(ignoresCommandsAfterAnUnknownOne) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "space\0mail\0--label\0angry_after_unknown\0";
+    handle_message(f, msg);
+    fclose(f);
+    ANGRY_ASSERT_ALL("a command after an unknown one must not act on the active space",
+                     strstr(buf, "unknown command 'mail'") != NULL,
+                     space_manager_get_space_for_label(&g_space_manager, "angry_after_unknown") == NULL);
+}
+
+ANGRY_TEST(acceptsWholeNumbersForFractionalOptions) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    float duration = g_window_manager.window_opacity_duration;
+    char whole[] = "config\0window_opacity_duration\0002\0", negative[] = "config\0window_opacity_duration\0-1.0\0", endless[] = "config\0window_opacity_duration\0inf\0";
+    handle_message(f, whole);
+    handle_message(f, negative);
+    handle_message(f, endless);
+    fclose(f);
+    float result = g_window_manager.window_opacity_duration;
+    g_window_manager.window_opacity_duration = duration;
+    ANGRY_ASSERT_ALL("a duration must take a whole number, and refuse a negative or infinite one",
+                     result == 2.0f,
+                     strstr(buf, "'-1.0'") != NULL,
+                     strstr(buf, "'inf'") != NULL);
+}
+
+ANGRY_TEST(escapesLabelsInJson) {
+    char buf[2048] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    struct rule rule = { .label = "a\"b", .effects.scratchpad = "c\\d" };
+    rule_serialize(f, &rule, 0);
+    fclose(f);
+    ANGRY_ASSERT_ALL("labels and scratchpad names must be escaped",
+                     strstr(buf, "\"label\":\"a\\\"b\"") != NULL,
+                     strstr(buf, "\"scratchpad\":\"c\\\\d\"") != NULL);
+}

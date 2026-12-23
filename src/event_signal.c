@@ -418,9 +418,6 @@ static void event_signal_serialize(FILE *rsp, struct signal *signal, enum signal
     char *title = signal->title;
     char *cmd   = signal->command;
 
-    char *escaped_app   = app   ? ts_string_escape(app)   : NULL;
-    char *escaped_title = title ? ts_string_escape(title) : NULL;
-    char *escaped_cmd   = cmd   ? ts_string_escape(cmd)   : NULL;
 
     fprintf(rsp,
             "{\n"
@@ -433,12 +430,12 @@ static void event_signal_serialize(FILE *rsp, struct signal *signal, enum signal
             "\t\"action\":\"%s\"\n"
             "}",
             index,
-            signal->label ? signal->label : "",
-            escaped_app ? escaped_app : app ? app : "",
-            escaped_title ? escaped_title : title ? title : "",
+            ts_json_string(signal->label),
+            ts_json_string(app),
+            ts_json_string(title),
             json_optional_bool(signal->active),
             signal_type_str[type],
-            escaped_cmd ? escaped_cmd : cmd ? cmd : "");
+            ts_json_string(cmd));
 }
 
 void event_signal_list(FILE *rsp)

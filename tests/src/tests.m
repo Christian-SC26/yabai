@@ -1300,6 +1300,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesSignalDomainListingRegisteredSignals)                 \
     ANGRY_ENTRY(dispatchesMessageHandlingForInvalidDomain)                      \
     ANGRY_ENTRY(formatsDaemonFailureMessageToJsonStream)                        \
+    ANGRY_ENTRY(ignoresCommandsAfterAnUnknownOne)                        \
+    ANGRY_ENTRY(acceptsWholeNumbersForFractionalOptions)                        \
+    ANGRY_ENTRY(escapesLabelsInJson)                        \
     ANGRY_ENTRY(formatsDaemonDeprecatedWarningToJsonStream)                     \
     ANGRY_ENTRY(terminatesMessageLoopImmediatelyWhenNotRunning)                 \
     ANGRY_ENTRY(initializesAndTerminatesMessageLoopSocket)                     \

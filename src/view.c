@@ -3632,7 +3632,7 @@ void view_serialize(FILE *rsp, struct view *view, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         struct space_label *space_label = space_manager_get_label_for_space(&g_space_manager, view->sid);
-        fprintf(rsp, "\t\"label\":\"%s\"", space_label ? space_label->label : "");
+        fprintf(rsp, "\t\"label\":\"%s\"", space_label ? ts_json_string(space_label->label) : "");
         did_output = true;
     }
 
