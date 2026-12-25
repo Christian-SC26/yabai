@@ -332,6 +332,8 @@ static void parse_arguments(int argc, char **argv)
 int main(int argc, char **argv)
 {
     if (argc > 1) {
+        // NOTE: the daemon ignores this signal, and so does what yabairc starts. The exit status of a child is lost then.
+        signal(SIGCHLD, SIG_DFL);
         parse_arguments(argc, argv);
     }
 

@@ -23,6 +23,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Mistyped commands acting on the active space or window**: after an unknown command, the rest of the message was still carried out, so `space mail --destroy` destroyed the active space and `window foo --close` closed the focused window
 - **Values of commands**: settings that take a fraction also take a whole number (`window_opacity_duration 0`), and a wrong type (`--move foo:1:1`), a grid without rows or columns, a negative duration and a wrong `external_bar` are refused. The selector `recent` fails if the space or display is gone, and `auto_balance` prints the value it was given
 - **JSON of queries**: labels and scratchpad names with quotes made it invalid
+- **`--load-sa` from `yabairc`** could take an update of the scripting addition for failed although it went well
 - **Exit status of `yabai -m`**: an error after other output was not noticed
 - **Focusing a space without the scripting addition**: the command reports it when macOS did not get the swipe
 - **Windows found late**: a window that yabai only finds when its application gains focus gets one-shot rules and raises `window_created`
