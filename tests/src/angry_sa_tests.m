@@ -328,3 +328,45 @@ ANGRY_TEST(arrangesWindowsInOneMessageWithTheCurrentPayload)
     ANGRY_ASSERT(g_fake_payload.count == 1 && g_fake_payload.opcodes[0] == SA_OPCODE_WINDOW_LIST_ARRANGE,
                  "expected the current payload to get the order and the moves in a single message");
 }
+
+ANGRY_TEST(parsesStrictPositivePidsForRealFullscreen)
+{
+    pid_t pid = 0;
+    ANGRY_ASSERT_ALL("expected rfs_parse_pid to accept only strictly numeric positive pids",
+                     rfs_parse_pid("1234", &pid),
+                     pid == 1234,
+                     !rfs_parse_pid(NULL, &pid),
+                     !rfs_parse_pid("", &pid),
+                     !rfs_parse_pid("0", &pid),
+                     !rfs_parse_pid("-5", &pid),
+                     !rfs_parse_pid("12abc", &pid),
+                     !rfs_parse_pid("9999999999999999", &pid));
+}
+
+ANGRY_TEST(parsesStrictUnsignedUidsForSudoValidation)
+{
+    uid_t uid = 0;
+    ANGRY_ASSERT_ALL("expected scripting_addition_parse_uid to accept only strictly numeric uids",
+                     scripting_addition_parse_uid("0", &uid),
+                     uid == 0,
+                     scripting_addition_parse_uid("501", &uid),
+                     uid == 501,
+                     !scripting_addition_parse_uid(NULL, &uid),
+                     !scripting_addition_parse_uid("", &uid),
+                     !scripting_addition_parse_uid("501abc", &uid),
+                     !scripting_addition_parse_uid("99999999999999999999", &uid));
+}
+
+ANGRY_TEST(requiresAllThreeProcessUidsToMatchSudoUser)
+{
+    struct proc_bsdshortinfo owned = { .pbsi_uid = 501, .pbsi_ruid = 501, .pbsi_svuid = 501 };
+    struct proc_bsdshortinfo dropped_setuid = { .pbsi_uid = 501, .pbsi_ruid = 501, .pbsi_svuid = 0 };
+    struct proc_bsdshortinfo foreign_ruid = { .pbsi_uid = 501, .pbsi_ruid = 502, .pbsi_svuid = 501 };
+    struct proc_bsdshortinfo foreign_euid = { .pbsi_uid = 0, .pbsi_ruid = 501, .pbsi_svuid = 501 };
+    ANGRY_ASSERT_ALL("expected process ownership check to require matching euid, ruid, and svuid",
+                     scripting_addition_proc_owned_by_uid(&owned, 501),
+                     !scripting_addition_proc_owned_by_uid(&dropped_setuid, 501),
+                     !scripting_addition_proc_owned_by_uid(&foreign_ruid, 501),
+                     !scripting_addition_proc_owned_by_uid(&foreign_euid, 501),
+                     !scripting_addition_proc_owned_by_uid(NULL, 501));
+}

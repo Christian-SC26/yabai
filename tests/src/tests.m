@@ -1378,6 +1378,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(performsValidationFailingWhenSocketIsAbsent)                    \
     ANGRY_ENTRY(ordersWindowsWithMessagesThatAnOutdatedPayloadKnows)            \
     ANGRY_ENTRY(arrangesWindowsInOneMessageWithTheCurrentPayload)               \
+    ANGRY_ENTRY(parsesStrictPositivePidsForRealFullscreen)                      \
+    ANGRY_ENTRY(parsesStrictUnsignedUidsForSudoValidation)                      \
+    ANGRY_ENTRY(requiresAllThreeProcessUidsToMatchSudoUser)                     \
     ANGRY_ENTRY(evaluatesSystemIntegrityProtectionCompatibility)                \
     ANGRY_ENTRY(attemptsMachLoaderPayloadInjection)                             \
     ANGRY_ENTRY(uninstallsScriptingAdditionWithPermissionChecks)                \
