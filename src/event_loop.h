@@ -37,6 +37,7 @@
     EVENT_TYPE_ENTRY(MOUSE_UP) \
     EVENT_TYPE_ENTRY(MOUSE_DRAGGED) \
     EVENT_TYPE_ENTRY(MOUSE_MOVED) \
+    EVENT_TYPE_ENTRY(MOUSE_FFM_DELAY) \
     EVENT_TYPE_ENTRY(MOUSE_SCROLLED) \
     EVENT_TYPE_ENTRY(MOUSE_SCROLL_TRACKED) \
     EVENT_TYPE_ENTRY(MOUSE_HANDLER_RETRY) \
@@ -89,6 +90,7 @@ bool event_loop_begin(struct event_loop *event_loop);
 void event_loop_post(struct event_loop *event_loop, enum event_type type, void *context, int param1);
 void update_window_notifications(void);
 void event_loop_reset_open_menus(void);
+void event_loop_cancel_ffm_delay(void);
 
 #endif
 

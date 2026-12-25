@@ -27,6 +27,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_RFS_TITLEBAR          "real_fullscreen_titlebar"
 #define COMMAND_CONFIG_RFS_NEW_WINDOW        "real_fullscreen_new_window"
 #define COMMAND_CONFIG_FFM                   "focus_follows_mouse"
+#define COMMAND_CONFIG_FFM_DELAY             "focus_follows_mouse_delay"
 #define COMMAND_CONFIG_DISPLAY_ORDER         "display_arrangement_order"
 #define COMMAND_CONFIG_WINDOW_ORIGIN         "window_origin_display"
 #define COMMAND_CONFIG_WINDOW_PLACEMENT      "window_placement"
@@ -1347,6 +1348,19 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 window_manager_set_focus_follows_mouse(&g_window_manager, FFM_AUTORAISE);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_FFM_DELAY)) {
+            struct token_value value = token_to_value(get_token(&message));
+            if (value.type == TOKEN_TYPE_INVALID) {
+                fprintf(rsp, "%f\n", g_window_manager.ffm_delay);
+            } else if (value.type == TOKEN_TYPE_FLOAT && isfinite(value.float_value) && value.float_value >= 0.0f) {
+                g_window_manager.ffm_delay = value.float_value;
+                event_loop_cancel_ffm_delay();
+            } else if (value.type == TOKEN_TYPE_INT && value.int_value >= 0) {
+                g_window_manager.ffm_delay = value.int_value;
+                event_loop_cancel_ffm_delay();
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.token.length, value.token.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_DISPLAY_ORDER)) {
             struct token value = get_token(&message);

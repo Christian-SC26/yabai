@@ -52,6 +52,7 @@ static void set_open_menus(struct application *application, int count)
     if (previous == 0 && open_menus > 0) {
         ffm_value = g_window_manager.ffm_mode;
         g_window_manager.ffm_mode = FFM_DISABLED;
+        event_loop_cancel_ffm_delay();
     } else if (previous > 0 && open_menus == 0) {
         g_window_manager.ffm_mode = ffm_value;
     }
@@ -60,6 +61,15 @@ static void set_open_menus(struct application *application, int count)
 void event_loop_reset_open_menus(void)
 {
     open_menus = 0;
+}
+
+void event_loop_cancel_ffm_delay(void)
+{
+    if (!g_mouse_state.ffm_pending_window_id && !g_mouse_state.ffm_pending_display_id) return;
+
+    g_mouse_state.ffm_pending_window_id = 0;
+    g_mouse_state.ffm_pending_display_id = 0;
+    g_mouse_state.ffm_pending_generation = (int)((uint32_t)g_mouse_state.ffm_pending_generation + 1);
 }
 
 // NOTE: tabs of one group share a frame, and a window of the same application in the same frame that
@@ -103,6 +113,7 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     wm->unseen_focused_window_id = 0;
     wm->focused_window_psn = window->application->psn;
     ms->ffm_window_id = 0;
+    event_loop_cancel_ffm_delay();
 
     window_manager_relayer_on_focus(wm, window);
 
@@ -414,6 +425,7 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
 
         if (g_mouse_state.window == window) g_mouse_state.window = NULL;
         if (g_mouse_state.ffm_window_id == window->id) g_mouse_state.ffm_window_id = 0;
+        if (g_mouse_state.ffm_pending_window_id == window->id) event_loop_cancel_ffm_delay();
 
         if (window->is_eligible) {
             event_signal_push(SIGNAL_WINDOW_DESTROYED, window);
@@ -784,6 +796,7 @@ allow:
         g_window_manager.focused_window_id = 0;
         g_window_manager.focused_window_psn = application->psn;
         g_mouse_state.ffm_window_id = 0;
+        event_loop_cancel_ffm_delay();
         window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, g_space_manager.current_space_id);
         return;
     }
@@ -1177,6 +1190,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
 
     if (g_mouse_state.window == window) g_mouse_state.window = NULL;
     if (g_mouse_state.ffm_window_id == window->id) g_mouse_state.ffm_window_id = 0;
+    if (g_mouse_state.ffm_pending_window_id == window->id) event_loop_cancel_ffm_delay();
 
     if (window->is_eligible) {
         event_signal_push(SIGNAL_WINDOW_DESTROYED, window);
@@ -1977,6 +1991,7 @@ static EVENT_HANDLER(SPACE_CHANGED)
     __atomic_store_n(&__last_space_change_time, now, __ATOMIC_RELEASE);
     g_space_manager.last_space_id = g_space_manager.current_space_id;
     g_space_manager.current_space_id = space_manager_active_space();
+    event_loop_cancel_ffm_delay();
 
     if (g_window_manager.menubar_opacity != 1.0f) {
         float alpha = space_is_fullscreen(g_space_manager.current_space_id) ? 1.0f : g_window_manager.menubar_opacity;
@@ -2080,6 +2095,7 @@ static EVENT_HANDLER(DISPLAY_CHANGED)
     __atomic_store_n(&__last_space_change_time, read_os_timer(), __ATOMIC_RELEASE);
     g_display_manager.last_display_id = g_display_manager.current_display_id;
     g_display_manager.current_display_id = new_did;
+    event_loop_cancel_ffm_delay();
 
     g_space_manager.last_space_id = g_space_manager.current_space_id;
     g_space_manager.current_space_id = display_space_id(g_display_manager.current_display_id);
@@ -2158,6 +2174,7 @@ static EVENT_HANDLER(DISPLAY_RESIZED)
 
 static EVENT_HANDLER(MOUSE_DOWN)
 {
+    event_loop_cancel_ffm_delay();
     if (mission_control_is_active())                     goto out;
     if (g_mouse_state.current_action != MOUSE_MODE_NONE) goto out;
 
@@ -2501,6 +2518,7 @@ static void mouse_scroll_step(struct view *view, int count, bool can_slide)
 
 static EVENT_HANDLER(MOUSE_SCROLLED)
 {
+    event_loop_cancel_ffm_delay();
     CGPoint point = CGEventGetLocation(context);
     debug("%s: %.2f, %.2f, %d\n", __FUNCTION__, point.x, point.y, param1);
 
@@ -2524,6 +2542,7 @@ static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
     static bool is_stepped;
 
     if (param1 == MOUSE_SCROLL_BEGAN) {
+        event_loop_cancel_ffm_delay();
         CGPoint point = CGEventGetLocation(context);
         debug("%s: %.2f, %.2f\n", __FUNCTION__, point.x, point.y);
         CFRelease(context);
@@ -2574,127 +2593,221 @@ static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
     view_flush(view);
 }
 
-static EVENT_HANDLER(MOUSE_MOVED)
+static bool ffm_can_focus(void)
 {
-    if (g_window_manager.ffm_mode == FFM_DISABLED) goto out;
-    if (mission_control_is_active())               goto out;
-    if (g_mouse_state.ffm_window_id)               goto out;
+    if (g_window_manager.ffm_mode == FFM_DISABLED)       return false;
+    if (mission_control_is_active())                     return false;
+    if (g_mouse_state.ffm_window_id)                     return false;
+    if (g_mouse_state.current_action != MOUSE_MODE_NONE) return false;
 
-    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) goto out;
+    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) return false;
     uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     float dt = ((float) read_os_timer() - last_gesture_time) * (1000.0f / (float)read_os_freq());
-    if (dt < 1250.0f) goto out;
+    if (dt < 1250.0f) return false;
 
     //
     // NOTE: the window that gained focus is still on its way to the mouse (mouse_follows_focus), and the one that is there
     // now would take focus back.
     //
-    if (window_manager_is_window_sliding(g_window_manager.focused_window_id)) goto out;
-
-    CGPoint point = CGEventGetLocation(context);
+    if (window_manager_is_window_sliding(g_window_manager.focused_window_id)) return false;
 
     struct window *focused_window = window_manager_find_window(&g_window_manager, g_window_manager.focused_window_id);
-    if (focused_window && window_check_rule_flag(focused_window, WINDOW_RULE_FFM) && !window_check_rule_flag(focused_window, WINDOW_RULE_FFM_VALUE)) goto out;
+    if (focused_window && window_check_rule_flag(focused_window, WINDOW_RULE_FFM) && !window_check_rule_flag(focused_window, WINDOW_RULE_FFM_VALUE)) return false;
 
+    return true;
+}
+
+static bool ffm_window_is_target(struct window *window)
+{
+    if (window->id == g_window_manager.focused_window_id) return false;
+    if (!window_manager_is_window_eligible(window))       return false;
+    if (window_check_rule_flag(window, WINDOW_RULE_FFM) && !window_check_rule_flag(window, WINDOW_RULE_FFM_VALUE)) return false;
+
+    return true;
+}
+
+static void ffm_focus_window(struct window *window)
+{
+    if (g_window_manager.ffm_mode == FFM_AUTOFOCUS) {
+
+        //
+        // NOTE(asmvik): Look for a window with role AXSheet or AXDrawer
+        // and forward focus to it because we are not allowed to focus the main
+        // window in these cases.
+        //
+
+        CFArrayRef window_list = SLSCopyAssociatedWindows(g_connection, window->id);
+        if (window_list) {
+            int window_count = CFArrayGetCount(window_list);
+
+            uint32_t child_wid;
+            for (int i = 0; i < window_count; ++i) {
+                CFNumberGetValue(CFArrayGetValueAtIndex(window_list, i), kCFNumberSInt32Type, &child_wid);
+                struct window *child = window_manager_find_window(&g_window_manager, child_wid);
+                if (!child) continue;
+
+                CFTypeRef role = window_role(child);
+                if (!role) continue;
+
+                bool valid = CFEqual(role, kAXSheetRole) || CFEqual(role, kAXDrawerRole);
+                CFRelease(role);
+
+                if (valid) {
+                    window = child;
+                    break;
+                }
+            }
+
+            CFRelease(window_list);
+        }
+
+        window_manager_focus_window_without_raise(&window->application->psn, window->id);
+        g_mouse_state.ffm_window_id = window->id;
+    } else if (g_window_manager.ffm_mode == FFM_AUTORAISE) {
+
+        //
+        // NOTE(asmvik): If any **floating** window would be fully occluded by
+        // autoraising the window below the cursor we do not actually perform the
+        // focus change, as it is likely that the user is trying to reach for the
+        // smaller window that sits on top of the window we would otherwise raise.
+        //
+
+        bool occludes_window = false;
+
+        int window_count;
+        uint32_t *window_list = space_window_list(g_space_manager.current_space_id, &window_count, false);
+
+        if (window_list) {
+            for (int i = 0; i < window_count; ++i) {
+                uint32_t wid = window_list[i];
+                if (wid == window->id) break;
+
+                struct window *sub_window = window_manager_find_window(&g_window_manager, wid);
+                if (!sub_window) continue;
+
+                if (!window_check_flag(sub_window, WINDOW_FLOAT))                     continue;
+                if (window_level(window->id) != window_level(sub_window->id))         continue;
+                if (window_sub_level(window->id) != window_sub_level(sub_window->id)) continue;
+
+                if (CGRectContainsRect(window->frame, sub_window->frame)) {
+                    occludes_window = true;
+                    break;
+                }
+            }
+        }
+
+        if (!occludes_window) {
+            window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
+            g_mouse_state.ffm_window_id = window->id;
+        }
+    }
+}
+
+static void ffm_focus_display_at_point(uint32_t cursor_did, CGPoint point)
+{
+    uint32_t wid = display_manager_focus_display_with_window_at_point(point);
+    if (!wid) display_manager_set_active_display_id(cursor_did);
+    g_mouse_state.ffm_window_id = wid;
+}
+
+static void ffm_schedule_delay(uint32_t wid, uint32_t did)
+{
+    if (g_mouse_state.ffm_pending_window_id == wid && g_mouse_state.ffm_pending_display_id == did) return;
+
+    g_mouse_state.ffm_pending_window_id = wid;
+    g_mouse_state.ffm_pending_display_id = did;
+    int generation = (int)((uint32_t)g_mouse_state.ffm_pending_generation + 1);
+    g_mouse_state.ffm_pending_generation = generation;
+
+    double delay_ns = (double)g_window_manager.ffm_delay * (double)NSEC_PER_SEC;
+    int64_t delta = delay_ns >= (double)(INT64_MAX / 2) ? (INT64_MAX / 2) : (int64_t)delay_ns;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delta), dispatch_get_main_queue(), ^{
+        event_loop_post(&g_event_loop, MOUSE_FFM_DELAY, NULL, generation);
+    });
+}
+
+static EVENT_HANDLER(MOUSE_MOVED)
+{
+    if (!ffm_can_focus()) {
+        event_loop_cancel_ffm_delay();
+        goto out;
+    }
+
+    CGPoint point = CGEventGetLocation(context);
     struct window *window = window_manager_find_window_at_point(&g_window_manager, point);
 
     if (window) {
-        if (window->id == g_window_manager.focused_window_id) goto out;
-        if (!window_manager_is_window_eligible(window))       goto out;
-        if (window_check_rule_flag(window, WINDOW_RULE_FFM) && !window_check_rule_flag(window, WINDOW_RULE_FFM_VALUE)) goto out;
+        if (!ffm_window_is_target(window)) {
+            event_loop_cancel_ffm_delay();
+            goto out;
+        }
 
-        if (g_window_manager.ffm_mode == FFM_AUTOFOCUS) {
-
-            //
-            // NOTE(asmvik): Look for a window with role AXSheet or AXDrawer
-            // and forward focus to it because we are not allowed to focus the main
-            // window in these cases.
-            //
-
-            CFArrayRef window_list = SLSCopyAssociatedWindows(g_connection, window->id);
-            if (window_list) {
-                int window_count = CFArrayGetCount(window_list);
-
-                uint32_t child_wid;
-                for (int i = 0; i < window_count; ++i) {
-                    CFNumberGetValue(CFArrayGetValueAtIndex(window_list, i), kCFNumberSInt32Type, &child_wid);
-                    struct window *child = window_manager_find_window(&g_window_manager, child_wid);
-                    if (!child) continue;
-
-                    CFTypeRef role = window_role(child);
-                    if (!role) continue;
-
-                    bool valid = CFEqual(role, kAXSheetRole) || CFEqual(role, kAXDrawerRole);
-                    CFRelease(role);
-
-                    if (valid) {
-                        window = child;
-                        break;
-                    }
-                }
-
-                CFRelease(window_list);
-            }
-
-            window_manager_focus_window_without_raise(&window->application->psn, window->id);
-            g_mouse_state.ffm_window_id = window->id;
-        } else if (g_window_manager.ffm_mode == FFM_AUTORAISE) {
-
-            //
-            // NOTE(asmvik): If any **floating** window would be fully occluded by
-            // autoraising the window below the cursor we do not actually perform the
-            // focus change, as it is likely that the user is trying to reach for the
-            // smaller window that sits on top of the window we would otherwise raise.
-            //
-
-            bool occludes_window = false;
-
-            int window_count;
-            uint32_t *window_list = space_window_list(g_space_manager.current_space_id, &window_count, false);
-
-            if (window_list) {
-                for (int i = 0; i < window_count; ++i) {
-                    uint32_t wid = window_list[i];
-                    if (wid == window->id) break;
-
-                    struct window *sub_window = window_manager_find_window(&g_window_manager, wid);
-                    if (!sub_window) continue;
-
-                    if (!window_check_flag(sub_window, WINDOW_FLOAT))                     continue;
-                    if (window_level(window->id) != window_level(sub_window->id))         continue;
-                    if (window_sub_level(window->id) != window_sub_level(sub_window->id)) continue;
-
-                    if (CGRectContainsRect(window->frame, sub_window->frame)) {
-                        occludes_window = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!occludes_window) {
-                window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
-                g_mouse_state.ffm_window_id = window->id;
-            }
+        if (g_window_manager.ffm_delay > 0.0f) {
+            ffm_schedule_delay(window->id, 0);
+        } else {
+            ffm_focus_window(window);
         }
     } else {
         uint32_t cursor_did = display_manager_point_display_id(point);
-        if (g_display_manager.current_display_id == cursor_did) goto out;
+        if (g_display_manager.current_display_id == cursor_did) {
+            event_loop_cancel_ffm_delay();
+            goto out;
+        }
 
         CGRect bounds = display_bounds_constrained(cursor_did, false);
-        if (!cgrect_contains_point(bounds, point)) goto out;
+        if (!cgrect_contains_point(bounds, point)) {
+            event_loop_cancel_ffm_delay();
+            goto out;
+        }
 
-        uint32_t wid = display_manager_focus_display_with_window_at_point(point);
-        if (!wid) display_manager_set_active_display_id(cursor_did);
-        g_mouse_state.ffm_window_id = wid;
+        if (g_window_manager.ffm_delay > 0.0f) {
+            ffm_schedule_delay(0, cursor_did);
+        } else {
+            ffm_focus_display_at_point(cursor_did, point);
+        }
     }
 
 out:
     CFRelease(context);
 }
 
+static EVENT_HANDLER(MOUSE_FFM_DELAY)
+{
+    if (param1 != g_mouse_state.ffm_pending_generation) return;
+    if (!g_mouse_state.ffm_pending_window_id && !g_mouse_state.ffm_pending_display_id) return;
+
+    uint32_t pending_wid = g_mouse_state.ffm_pending_window_id;
+    uint32_t pending_did = g_mouse_state.ffm_pending_display_id;
+    g_mouse_state.ffm_pending_window_id = 0;
+    g_mouse_state.ffm_pending_display_id = 0;
+
+    if (!ffm_can_focus()) return;
+
+    CGPoint point;
+    SLSGetCurrentCursorLocation(g_connection, &point);
+
+    struct window *window = window_manager_find_window_at_point(&g_window_manager, point);
+    if (window) {
+        if (window->id != pending_wid) return;
+        if (!ffm_window_is_target(window)) return;
+        ffm_focus_window(window);
+    } else if (pending_did) {
+        uint32_t cursor_did = display_manager_point_display_id(point);
+        if (cursor_did != pending_did) return;
+        if (g_display_manager.current_display_id == cursor_did) return;
+
+        CGRect bounds = display_bounds_constrained(cursor_did, false);
+        if (!cgrect_contains_point(bounds, point)) return;
+
+        ffm_focus_display_at_point(cursor_did, point);
+    }
+}
+
 static EVENT_HANDLER(MISSION_CONTROL_SHOW_ALL_WINDOWS)
 {
     debug("%s:\n", __FUNCTION__);
+    event_loop_cancel_ffm_delay();
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW_ALL_WINDOWS;
     space_manager_update_stack_indicators(&g_space_manager);
@@ -2704,6 +2817,7 @@ static EVENT_HANDLER(MISSION_CONTROL_SHOW_ALL_WINDOWS)
 static EVENT_HANDLER(MISSION_CONTROL_SHOW_FRONT_WINDOWS)
 {
     debug("%s:\n", __FUNCTION__);
+    event_loop_cancel_ffm_delay();
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW_FRONT_WINDOWS;
     space_manager_update_stack_indicators(&g_space_manager);
@@ -2713,6 +2827,7 @@ static EVENT_HANDLER(MISSION_CONTROL_SHOW_FRONT_WINDOWS)
 static EVENT_HANDLER(MISSION_CONTROL_SHOW_DESKTOP)
 {
     debug("%s:\n", __FUNCTION__);
+    event_loop_cancel_ffm_delay();
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW_DESKTOP;
     space_manager_update_stack_indicators(&g_space_manager);
@@ -2722,6 +2837,7 @@ static EVENT_HANDLER(MISSION_CONTROL_SHOW_DESKTOP)
 static EVENT_HANDLER(MISSION_CONTROL_ENTER)
 {
     debug("%s:\n", __FUNCTION__);
+    event_loop_cancel_ffm_delay();
     mission_control_record_state();
     g_mission_control_mode = MISSION_CONTROL_MODE_SHOW;
     space_manager_update_stack_indicators(&g_space_manager);

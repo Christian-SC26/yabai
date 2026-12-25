@@ -103,6 +103,9 @@ struct mouse_state
     struct window *window;
     CGRect window_frame;
     uint32_t ffm_window_id;
+    uint32_t ffm_pending_window_id;
+    uint32_t ffm_pending_display_id;
+    int ffm_pending_generation;
     uint8_t direction;
     bool live_resized;
     bool resize_applied;

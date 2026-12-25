@@ -253,6 +253,7 @@ static void window_manager_restart_mouse_handler(enum ffm_mode mode, uint8_t scr
 
 void window_manager_set_focus_follows_mouse(struct window_manager *wm, enum ffm_mode mode)
 {
+    event_loop_cancel_ffm_delay();
     window_manager_restart_mouse_handler(mode, g_mouse_state.scroll_modifier);
     wm->ffm_mode = mode;
 }
@@ -4084,6 +4085,7 @@ void window_manager_init(struct window_manager *wm)
     AXUIElementSetMessagingTimeout(wm->system_element, 1.0);
 
     wm->ffm_mode = FFM_DISABLED;
+    wm->ffm_delay = 0.0f;
     wm->purify_mode = PURIFY_DISABLED;
     wm->window_origin_mode = WINDOW_ORIGIN_DEFAULT;
     wm->enable_mff = false;

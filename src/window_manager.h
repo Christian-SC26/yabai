@@ -103,6 +103,7 @@ struct window_manager
     uint32_t last_window_id;
     bool enable_mff;
     enum ffm_mode ffm_mode;
+    float ffm_delay;
     enum purify_mode purify_mode;
     enum window_origin_mode window_origin_mode;
     bool enable_window_opacity;
