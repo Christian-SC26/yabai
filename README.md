@@ -18,11 +18,15 @@ New in this fork: fullscreen without a new space. `yabai -m window --toggle real
 yabai loads a small library into the app for this, so it needs the [scripting addition](#scripting-addition-optional) and one more sudoers row:
 
 ```sh
-sudo yabai --load-sa                             # installs the library next to the scripting addition
-echo "$(whoami) ALL=(root) NOPASSWD: sha256:$(shasum -a 256 "$(which yabai)" | cut -d " " -f 1) $(which yabai) --load-rfs [0-9]*" | sudo tee /private/etc/sudoers.d/yabai-rfs
+sudo yabai --load-sa   # installs the library next to the scripting addition
+
+row="$(mktemp)"
+echo "$(whoami) ALL=(root) NOPASSWD: sha256:$(shasum -a 256 "$(which yabai)" | cut -d " " -f 1) $(which yabai) --load-rfs [0-9]*" > "$row"
+visudo -cf "$row" && sudo install -o root -g wheel -m 0440 "$row" /private/etc/sudoers.d/yabai-rfs
+rm "$row"
 ```
 
-Pin the `sha256:` digest just like `--load-sa` (especially when `yabai` lives in a user-writable directory such as `/opt/homebrew/bin`), and refresh the hash after upgrading `yabai`.
+Run the last four lines again after every upgrade of yabai, because the row only allows the build with this `sha256` digest. If you have an older row that ends with `--load-rfs *` and has no digest, replace it: any program that runs as you could swap the file in `/opt/homebrew/bin` and become root. The digest makes that much harder, but does not rule it out, as sudo on macOS checks the file shortly before it starts it.
 
 Toggle the focused window, from a key binding for example:
 

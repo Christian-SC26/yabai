@@ -102,6 +102,8 @@ if [ "$FILE_HASH" = "$EXPECTED_HASH" ]; then
     echo "For real fullscreen (window --toggle real-fullscreen), also add:"
     echo "  $(whoami) ALL=(root) NOPASSWD: sha256:${YABAI_SHA256} ${BIN_DIR}/yabai --load-rfs [0-9]*"
     echo ""
+    echo "Both rows only allow this build of yabai; update the sha256 after every upgrade."
+    echo ""
     echo "README: https://github.com/asmvik/yabai/wiki/Installing-yabai-(latest-release)#configure-scripting-addition"
 else
     echo "Hash does not match the expected value.. abort."

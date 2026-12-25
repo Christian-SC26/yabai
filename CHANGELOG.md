@@ -10,6 +10,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **`scroll_edge_switch`**: switches to the neighboring column in the `scroll` layout when pushing the mouse against the left or right outer edge of the display, including when a column is in `zoom-fullscreen`. Top and bottom corners are ignored so macOS Hot Corners stay out of the way, and edges next to another display are skipped (`off` by default) ([#43](https://github.com/Christian-SC26/yabai/issues/43))
 
 ### Security
+- **Sudoers row for real fullscreen: please replace it**. The row in the README had no digest, so any program that runs as you could swap `yabai` in `/opt/homebrew/bin` and become root. Set up the new one from [Real fullscreen](README.md#real-fullscreen), and again after every upgrade
+- **`--load-rfs`** only takes a process that belongs to the user in every respect, checks that again once it has hold of it, and starts its loader without a shell. Its errors are shown when it is run by hand
 - **Commands of root**: `--load-sa` and `--uninstall-sa` ran `chmod`, `codesign` and `rm` from the `PATH` of the user, so a program with one of these names could become root. They now use the ones of macOS
 
 ### Fixed
@@ -117,7 +119,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **No more frozen clicks after taking Accessibility access away**: a running yabai that lost access kept its mouse event tap enabled, so every click waited for the tap to time out. yabai now quits when the tap times out without access, and checks access every 5 seconds; launchd starts it again, and it waits for access at startup
 
 ### Added
-- **Real fullscreen**: `window --toggle real-fullscreen` stretches a window across the whole display, menu bar and camera-notch row included, on the space it is on, without a native fullscreen space. While it has focus, the app hides the menu bar and Dock or shows them on hover, and can drop the title bar. A tiled window leaves its tile to its neighbours and gets it back when it leaves. This is RealFullScreen ported into yabai: `sudo yabai --load-sa` installs its library next to the scripting addition, and yabai loads it into an app with `sudo yabai --load-rfs <pid>`, which needs a sudoers row like `<user> ALL=(root) NOPASSWD: /opt/homebrew/bin/yabai --load-rfs *`. Rules choose the apps and options, and three settings give the defaults:
+- **Real fullscreen**: `window --toggle real-fullscreen` stretches a window across the whole display, menu bar and camera-notch row included, on the space it is on, without a native fullscreen space. While it has focus, the app hides the menu bar and Dock or shows them on hover, and can drop the title bar. A tiled window leaves its tile to its neighbours and gets it back when it leaves. This is RealFullScreen ported into yabai: `sudo yabai --load-sa` installs its library next to the scripting addition, and yabai loads it into an app with `sudo yabai --load-rfs <pid>`, which needs a sudoers row (see [Real fullscreen](README.md#real-fullscreen)). Rules choose the apps and options, and three settings give the defaults:
 
   ```sh
   yabai -m config real_fullscreen_menubar  hide   # hide | hover | show

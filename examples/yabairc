@@ -13,7 +13,7 @@
 
 #
 # real fullscreen: a window fills the whole display, menu bar and notch included, without a new space.
-# needs the scripting addition and a sudoers row for `yabai --load-rfs *`, see README.md
+# needs the scripting addition and a sudoers row with the digest of yabai, see README.md
 #
 # yabai -m config real_fullscreen_menubar  hide
 # yabai -m config real_fullscreen_dock     hide
