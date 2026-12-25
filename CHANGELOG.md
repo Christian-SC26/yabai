@@ -7,6 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 ### Added
 - **`focus_follows_mouse_delay`**: waits for the given number of seconds with the mouse over another window or display before `focus_follows_mouse` switches focus to it (`0.0`, the default, switches immediately). Leaving the window, clicking, scrolling, or changing focus cancels the pending switch ([#45](https://github.com/Christian-SC26/yabai/issues/45))
+- **`scroll_edge_switch`**: switches to the neighboring column in the `scroll` layout when pushing the mouse against the left or right outer edge of the display, including when a column is in `zoom-fullscreen`. Top and bottom corners are ignored so macOS Hot Corners stay out of the way, and edges next to another display are skipped (`off` by default) ([#43](https://github.com/Christian-SC26/yabai/issues/43))
 
 ## [7.14.0] - 2026-12-23
 ### Added
