@@ -458,3 +458,40 @@ ANGRY_TEST(initializesAndTerminatesMessageLoopSocket) {
     unlink(path);
     ANGRY_ASSERT(ok, "message_loop_begin failed to create unix socket");
 }
+
+ANGRY_TEST(configuresFocusFollowsMouseDelayWithFloatAndInt) {
+    float saved_delay = g_window_manager.ffm_delay;
+    g_window_manager.ffm_delay = 0.0f;
+    g_mouse_state.ffm_pending_window_id = 94200;
+
+    char q0[64] = {0}, q1[64] = {0}, q2[64] = {0}, q3[64] = {0}, err1[256] = {0}, err2[256] = {0}, sink[128] = {0};
+    char query[]    = "config\0focus_follows_mouse_delay\0\0";
+    char set_flt[]  = "config\0focus_follows_mouse_delay\0" "0.15\0\0";
+    char set_int[]  = "config\0focus_follows_mouse_delay\0" "1\0\0";
+    char set_zero[] = "config\0focus_follows_mouse_delay\0" "0\0\0";
+    char set_neg[]  = "config\0focus_follows_mouse_delay\0-0.1\0\0";
+    char set_bad[]  = "config\0focus_follows_mouse_delay\0abc\0\0";
+
+    FILE *f;
+    f = fmemopen(q0, sizeof(q0), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_flt); fclose(f);
+    uint32_t pending_after_set = g_mouse_state.ffm_pending_window_id;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_int); fclose(f);
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_zero); fclose(f);
+    f = fmemopen(q3, sizeof(q3), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(err1, sizeof(err1), "w"); handle_message(f, set_neg); fclose(f);
+    f = fmemopen(err2, sizeof(err2), "w"); handle_message(f, set_bad); fclose(f);
+
+    g_window_manager.ffm_delay = saved_delay;
+
+    ANGRY_ASSERT_ALL("expected focus_follows_mouse_delay to accept non-negative floats and ints, cancel pending hover, and reject invalid values",
+                     strncmp(q0, "0.000000", 8) == 0,
+                     pending_after_set == 0,
+                     strncmp(q1, "0.150000", 8) == 0,
+                     strncmp(q2, "1.000000", 8) == 0,
+                     strncmp(q3, "0.000000", 8) == 0,
+                     strstr(err1, "unknown value") != NULL,
+                     strstr(err2, "unknown value") != NULL);
+}

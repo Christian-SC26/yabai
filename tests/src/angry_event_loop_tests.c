@@ -689,3 +689,333 @@ ANGRY_TEST(relayoutsAccordionWhenWindowReceivesFocus)
                      view.linear_window_id == second.id,
                      b.area.h > a.area.h);
 }
+
+static struct window angry_make_ffm_window(uint32_t id, struct application *app)
+{
+    return (struct window) { .id = id, .application = app, .is_root = true, .is_eligible = true, .rule_flags = WINDOW_RULE_MANAGED };
+}
+
+static CGEventRef angry_make_mouse_event(CGEventType type, CGPoint point)
+{
+    return CGEventCreateMouseEvent(NULL, type, point, kCGMouseButtonLeft);
+}
+
+ANGRY_TEST(focusesWindowImmediatelyWhenFocusFollowsMouseDelayIsZero)
+{
+    struct application app = { .pid = 4501 };
+    struct window a = angry_make_ffm_window(94101, &app);
+    struct window b = angry_make_ffm_window(94102, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.0f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_window_at_point_active = true;
+    g_mock_window_at_point_wid = b.id;
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t ffm_wid = g_mouse_state.ffm_window_id;
+    uint32_t pending = g_mouse_state.ffm_pending_window_id;
+    uint32_t focused = g_mock_front_process_wid;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected zero delay to focus hovered window immediately",
+                     ffm_wid == b.id,
+                     focused == b.id,
+                     pending == 0);
+}
+
+ANGRY_TEST(defersWindowFocusUntilHoverDelayExpires)
+{
+    struct application app = { .pid = 4502 };
+    struct window a = angry_make_ffm_window(94103, &app);
+    struct window b = angry_make_ffm_window(94104, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.2f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_dispatch_after = true;
+    g_mock_window_at_point_active = true;
+    g_mock_window_at_point_wid = b.id;
+    g_mock_cursor_location_active = true;
+    g_mock_cursor_location = CGPointMake(200, 200);
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    int count_before = g_mock_front_process_count;
+    uint32_t pending_before = g_mouse_state.ffm_pending_window_id;
+    enum event_type posted_type = angry_last_posted_event()->type;
+    int posted_gen = angry_last_posted_event()->param1;
+
+    EVENT_HANDLER_MOUSE_FFM_DELAY(NULL, posted_gen);
+    uint32_t focused_after = g_mock_front_process_wid;
+    uint32_t ffm_wid_after = g_mouse_state.ffm_window_id;
+    uint32_t pending_after = g_mouse_state.ffm_pending_window_id;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected non-zero delay to defer focus until MOUSE_FFM_DELAY fires",
+                     count_before == 0,
+                     pending_before == b.id,
+                     posted_type == MOUSE_FFM_DELAY,
+                     focused_after == b.id,
+                     ffm_wid_after == b.id,
+                     pending_after == 0);
+}
+
+ANGRY_TEST(keepsPendingHoverTimerWhenMovingInsideSameWindow)
+{
+    struct application app = { .pid = 4503 };
+    struct window a = angry_make_ffm_window(94105, &app);
+    struct window b = angry_make_ffm_window(94106, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.2f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_dispatch_after = true;
+    g_mock_window_at_point_active = true;
+    g_mock_window_at_point_wid = b.id;
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    int gen1 = g_mouse_state.ffm_pending_generation;
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(215, 210)), 0);
+    int gen2 = g_mouse_state.ffm_pending_generation;
+    int schedules = g_mock_dispatch_after_count;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected mouse motion within the same pending window to keep the existing hover timer",
+                     gen1 == gen2,
+                     schedules == 1);
+}
+
+ANGRY_TEST(resetsPendingHoverTimerWhenMovingToDifferentWindow)
+{
+    struct application app = { .pid = 4504 };
+    struct window a = angry_make_ffm_window(94107, &app);
+    struct window b = angry_make_ffm_window(94108, &app);
+    struct window c = angry_make_ffm_window(94109, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+    table_add(&g_window_manager.window, &c.id, &c);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.2f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_dispatch_after = true;
+    g_mock_window_at_point_active = true;
+    g_mock_cursor_location_active = true;
+    g_mock_cursor_location = CGPointMake(300, 200);
+
+    g_mock_window_at_point_wid = b.id;
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    int gen_b = g_mouse_state.ffm_pending_generation;
+
+    g_mock_window_at_point_wid = c.id;
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(300, 200)), 0);
+    int gen_c = g_mouse_state.ffm_pending_generation;
+
+    EVENT_HANDLER_MOUSE_FFM_DELAY(NULL, gen_b);
+    int count_after_stale = g_mock_front_process_count;
+
+    EVENT_HANDLER_MOUSE_FFM_DELAY(NULL, gen_c);
+    uint32_t focused_after_c = g_mock_front_process_wid;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &c.id);
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected moving onto a new window to invalidate the previous timer and focus the new target",
+                     gen_b != gen_c,
+                     count_after_stale == 0,
+                     focused_after_c == c.id);
+}
+
+ANGRY_TEST(cancelsPendingHoverWhenMovingBackToFocusedWindow)
+{
+    struct application app = { .pid = 4505 };
+    struct window a = angry_make_ffm_window(94110, &app);
+    struct window b = angry_make_ffm_window(94111, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.2f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_dispatch_after = true;
+    g_mock_window_at_point_active = true;
+    g_mock_cursor_location_active = true;
+    g_mock_cursor_location = CGPointMake(100, 100);
+
+    g_mock_window_at_point_wid = b.id;
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t pending_before = g_mouse_state.ffm_pending_window_id;
+    int gen_b = g_mouse_state.ffm_pending_generation;
+
+    g_mock_window_at_point_wid = a.id;
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(100, 100)), 0);
+    uint32_t pending_after_return = g_mouse_state.ffm_pending_window_id;
+
+    EVENT_HANDLER_MOUSE_FFM_DELAY(NULL, gen_b);
+    int focus_count = g_mock_front_process_count;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected returning to the focused window to cancel the pending hover focus",
+                     pending_before == b.id,
+                     pending_after_return == 0,
+                     focus_count == 0);
+}
+
+ANGRY_TEST(skipsDelayedFocusWhenCursorLeftTargetBeforeTimerFired)
+{
+    struct application app = { .pid = 4506 };
+    struct window a = angry_make_ffm_window(94112, &app);
+    struct window b = angry_make_ffm_window(94113, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.2f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_dispatch_after = true;
+    g_mock_window_at_point_active = true;
+    g_mock_cursor_location_active = true;
+    g_mock_cursor_location = CGPointMake(100, 100);
+
+    g_mock_window_at_point_wid = b.id;
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t pending_before = g_mouse_state.ffm_pending_window_id;
+    int gen_b = g_mouse_state.ffm_pending_generation;
+
+    // Simulate cursor leaving target window without delivering a MOUSE_MOVED event.
+    g_mock_window_at_point_wid = a.id;
+    EVENT_HANDLER_MOUSE_FFM_DELAY(NULL, gen_b);
+    int focus_count = g_mock_front_process_count;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected MOUSE_FFM_DELAY to skip focus when cursor is no longer over target window",
+                     pending_before == b.id,
+                     focus_count == 0);
+}
+
+ANGRY_TEST(cancelsPendingHoverOnMouseDownAndFocusChange)
+{
+    struct application app = { .pid = 4507 };
+    struct window a = angry_make_ffm_window(94114, &app);
+    struct window b = angry_make_ffm_window(94115, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.2f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mock_dispatch_after = true;
+    g_mock_window_at_point_active = true;
+    g_mock_window_at_point_wid = b.id;
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t pending_before_down = g_mouse_state.ffm_pending_window_id;
+    EVENT_HANDLER_MOUSE_DOWN(angry_make_mouse_event(kCGEventLeftMouseDown, CGPointMake(200, 200)), 0);
+    uint32_t pending_after_down = g_mouse_state.ffm_pending_window_id;
+    g_mouse_state.window = NULL;
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t pending_before_focus = g_mouse_state.ffm_pending_window_id;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &a);
+    uint32_t pending_after_focus = g_mouse_state.ffm_pending_window_id;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.focused_window_psn = saved_psn;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected mouse click and focus change to cancel pending hover focus",
+                     pending_before_down == b.id,
+                     pending_after_down == 0,
+                     pending_before_focus == b.id,
+                     pending_after_focus == 0);
+}

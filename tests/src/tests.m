@@ -597,9 +597,11 @@ CGError CGPostMouseEvent(CGPoint position, boolean_t update, CGButtonCount count
 }
 
 static bool g_mock_dispatch_after = false;
+static int g_mock_dispatch_after_count = 0;
 void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block_t block)
 {
     if (g_mock_dispatch_after) {
+        ++g_mock_dispatch_after_count;
         block();
         return;
     }
@@ -607,6 +609,36 @@ void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block
     static real_dispatch_after_fn real_fn = NULL;
     if (!real_fn) real_fn = (real_dispatch_after_fn)dlsym(RTLD_NEXT, "dispatch_after");
     if (real_fn) real_fn(when, queue, block);
+}
+
+static bool g_mock_window_at_point_active = false;
+static uint32_t g_mock_window_at_point_wid = 0;
+OSStatus SLSFindWindowAndOwner(int cid, int zero, int one, int zero_again, CGPoint *screen_point, CGPoint *window_point, uint32_t *wid, int *wcid)
+{
+    if (g_mock_window_at_point_active) {
+        if (window_point) *window_point = CGPointZero;
+        if (wid) *wid = g_mock_window_at_point_wid;
+        if (wcid) *wcid = 0;
+        return 0;
+    }
+    typedef OSStatus (*real_fn)(int, int, int, int, CGPoint *, CGPoint *, uint32_t *, int *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSFindWindowAndOwner");
+    return r ? r(cid, zero, one, zero_again, screen_point, window_point, wid, wcid) : 0;
+}
+
+static bool g_mock_cursor_location_active = false;
+static CGPoint g_mock_cursor_location;
+CGError SLSGetCurrentCursorLocation(int cid, CGPoint *point)
+{
+    if (g_mock_cursor_location_active) {
+        if (point) *point = g_mock_cursor_location;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, CGPoint *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetCurrentCursorLocation");
+    return r ? r(cid, point) : kCGErrorSuccess;
 }
 
 //
@@ -1599,7 +1631,15 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(swapsColumnsOnlyInScrollAndAccordionLayouts)                    \
     ANGRY_ENTRY(movesWholeStackWhenAccordionChanges)                            \
     ANGRY_ENTRY(relayoutsAccordionViewAfterSameSpaceSwap)                       \
-    ANGRY_ENTRY(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
+    ANGRY_ENTRY(keepsSwappedWindowsManagedAfterCrossSpaceSwap)                  \
+    ANGRY_ENTRY(configuresFocusFollowsMouseDelayWithFloatAndInt)                \
+    ANGRY_ENTRY(focusesWindowImmediatelyWhenFocusFollowsMouseDelayIsZero)       \
+    ANGRY_ENTRY(defersWindowFocusUntilHoverDelayExpires)                        \
+    ANGRY_ENTRY(keepsPendingHoverTimerWhenMovingInsideSameWindow)               \
+    ANGRY_ENTRY(resetsPendingHoverTimerWhenMovingToDifferentWindow)             \
+    ANGRY_ENTRY(cancelsPendingHoverWhenMovingBackToFocusedWindow)               \
+    ANGRY_ENTRY(skipsDelayedFocusWhenCursorLeftTargetBeforeTimerFired)          \
+    ANGRY_ENTRY(cancelsPendingHoverOnMouseDownAndFocusChange)
 
 static struct test {
     char *name;
@@ -1674,7 +1714,15 @@ static void tests_reset_shared_state(void)
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
     g_mock_dispatch_after = false;
+    g_mock_dispatch_after_count = 0;
+    g_mock_window_at_point_active = false;
+    g_mock_window_at_point_wid = 0;
+    g_mock_cursor_location_active = false;
+    g_mock_cursor_location = CGPointZero;
     g_mock_ax_cannot_complete = false;
+    g_mouse_state.ffm_window_id = 0;
+    g_mouse_state.ffm_pending_window_id = 0;
+    g_mouse_state.ffm_pending_display_id = 0;
     g_mock_dock_window_layer18 = false;
     g_mock_posted_event_count = 0;
     g_angry_failed_part = NULL;
