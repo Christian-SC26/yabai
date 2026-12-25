@@ -44,8 +44,8 @@ start)
     grep -q "^$space " "$STATE/spaces" 2>/dev/null || echo "$space $old_layout $(conf --space "$space" window_gap)" >> "$STATE/spaces"
 
     conf accordion_ribbon_width 32
-    yabai -m space "$space" --gap abs:20
     yabai -m space "$space" --layout "$layout" || exit 1
+    yabai -m space "$space" --gap abs:20
     echo "Space $space uses the $layout layout. Open four or five windows there."
 
     rc="$(skhdrc)"

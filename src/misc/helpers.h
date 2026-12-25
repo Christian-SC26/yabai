@@ -318,6 +318,14 @@ static inline char *ts_string_escape(char *s)
     return result;
 }
 
+// NOTE: a string as it goes between the quotes of a JSON value.
+static inline char *ts_json_string(char *s)
+{
+    if (!s) return "";
+    char *escaped = ts_string_escape(s);
+    return escaped ? escaped : s;
+}
+
 static inline CFStringRef CFSTRINGNUM32(int32_t num)
 {
     char num_str[255] = {0};
@@ -474,10 +482,14 @@ static void exec_config_file(char *config_file, int config_file_size)
         return;
     }
 
+    // NOTE: a name without a slash is a file in the current directory, and not a command to look up in PATH.
+    char path[MAXLEN];
+    snprintf(path, sizeof(path), "%s%s", strchr(config_file, '/') ? "" : "./", config_file);
+
     int pid = fork();
     if (pid == 0) {
         char **exec = file_can_execute(config_file)
-                    ? (char*[]){ "/usr/bin/env", "sh", "-c", config_file, NULL}
+                    ? (char*[]){ "/usr/bin/env", "sh", "-c", "\"$0\"", path, NULL}
                     : (char*[]){ "/usr/bin/env", "sh", config_file, NULL};
         exit(execvp(exec[0], exec));
     } else if (pid == -1) {

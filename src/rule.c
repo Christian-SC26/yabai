@@ -5,16 +5,6 @@ void rule_serialize(FILE *rsp, struct rule *rule, int index)
 {
     TIME_FUNCTION;
 
-    char *app   = rule->app;
-    char *title = rule->title;
-    char *role  = rule->role;
-    char *srole = rule->subrole;
-
-    char *escaped_app   = app   ? ts_string_escape(app)   : NULL;
-    char *escaped_title = title ? ts_string_escape(title) : NULL;
-    char *escaped_role  = role  ? ts_string_escape(role)  : NULL;
-    char *escaped_srole = srole ? ts_string_escape(srole) : NULL;
-
     fprintf(rsp,
             "{\n"
             "\t\"index\":%d,\n"
@@ -43,11 +33,11 @@ void rule_serialize(FILE *rsp, struct rule *rule, int index)
             "\t\"flags\":\"0x%08x\"\n"
             "}",
             index,
-            rule->label ? rule->label : "",
-            escaped_app ? escaped_app : app ? app : "",
-            escaped_title ? escaped_title : title ? title : "",
-            escaped_role ? escaped_role : role ? role : "",
-            escaped_srole ? escaped_srole : srole ? srole : "",
+            ts_json_string(rule->label),
+            ts_json_string(rule->app),
+            ts_json_string(rule->title),
+            ts_json_string(rule->role),
+            ts_json_string(rule->subrole),
             rule->effects.did ? display_manager_display_id_arrangement(rule->effects.did) : 0,
             rule->effects.sid ? space_manager_mission_control_index(rule->effects.sid) : 0,
             json_bool(rule_effects_check_flag(&rule->effects, RULE_FOLLOW_SPACE)),
@@ -65,7 +55,7 @@ void rule_serialize(FILE *rsp, struct rule *rule, int index)
             rule->effects.grid[0], rule->effects.grid[1],
             rule->effects.grid[2], rule->effects.grid[3],
             rule->effects.grid[4], rule->effects.grid[5],
-            rule->effects.scratchpad ? rule->effects.scratchpad : "",
+            ts_json_string(rule->effects.scratchpad),
             json_bool(rule_check_flag(rule, RULE_ONE_SHOT)),
             (uint32_t)(rule->effects.flags << 16) | (uint32_t)rule->flags);
 }
@@ -174,7 +164,9 @@ bool rule_reapply_by_label(char *label)
 void rule_apply(struct rule *rule)
 {
     struct rule_effects effects = rule->effects;
-    effects.rfs_titlebar_oneshot = rule_check_flag(rule, RULE_ONE_SHOT);
+
+    // NOTE: a rule given to `rule --apply` is not kept either, and only one that was added has a generation.
+    effects.rfs_titlebar_oneshot = effects.real_fullscreen_oneshot = !rule->generation || rule_check_flag(rule, RULE_ONE_SHOT);
 
     table_for (struct window *window, g_window_manager.window, {
         if (window->is_root) {
@@ -192,9 +184,14 @@ void rule_apply(struct rule *rule)
 
 void rule_add(struct rule *rule)
 {
-    if (rule->label) rule_remove_by_label(rule->label);
+    bool did_replace = rule->label && rule_remove_by_label(rule->label);
     rule->generation = ++g_window_manager.rule_generation;
     buf_push(g_window_manager.rules, *rule);
+
+    if (did_replace) {
+        rfs_recompute_rule_off();
+        rfs_recompute_titlebars();
+    }
 }
 
 bool rule_remove_by_index(int index)

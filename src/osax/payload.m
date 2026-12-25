@@ -618,8 +618,6 @@ static void do_space_move(char *message, char *end)
         SLSHideSpaces(SLSMainConnectionID(), (__bridge CFArrayRef) ns_source_space);
         SLSManagedDisplaySetCurrentSpace(SLSMainConnectionID(), source_display_uuid, source_prev_space_id);
         set_ivar_value(source_display_space, "_currentSpace", [new_source_space retain]);
-        [ns_dest_space release];
-        [ns_source_space release];
     }
 
     if (sls_space_move) {
@@ -641,7 +639,6 @@ static void do_space_move(char *message, char *end)
         SLSHideSpaces(SLSMainConnectionID(), (__bridge CFArrayRef) ns_dest_monitor_space);
         SLSManagedDisplaySetCurrentSpace(SLSMainConnectionID(), dest_display_uuid, source_space_id);
         set_ivar_value(dest_display_space, "_currentSpace", [source_space retain]);
-        [ns_dest_monitor_space release];
     }
 
     CFRelease(source_display_uuid);
@@ -1126,8 +1123,6 @@ static void do_space_focus(char *message, char *end)
                         SLSShowSpaces(SLSMainConnectionID(), (__bridge CFArrayRef) ns_dest_space);
                         SLSHideSpaces(SLSMainConnectionID(), (__bridge CFArrayRef) ns_source_space);
                         SLSManagedDisplaySetCurrentSpace(SLSMainConnectionID(), dest_display, dest_space_id);
-                        [ns_dest_space release];
-                        [ns_source_space release];
                     }
                     set_ivar_value(display_space, "_currentSpace", [dest_space retain]);
                 }
@@ -1194,7 +1189,6 @@ static void do_window_move(char *message, char *end)
 
     NSArray *window_list = @[ @(wid) ];
     SLSReassociateWindowsSpacesByGeometry(SLSMainConnectionID(), (__bridge CFArrayRef) window_list);
-    [window_list release];
 }
 
 static void transaction_move_window_list(CFTypeRef transaction, char *message, char *end)
@@ -1680,10 +1674,19 @@ static void *handle_connection(void *unused)
         int sockfd = accept(daemon_sockfd, NULL, 0);
         if (sockfd == -1) continue;
 
+        // NOTE: a client that is gone must not end the Dock with a SIGPIPE when it is answered. The option can not be set
+        // on the socket of one that is gone already.
+        int is_on = 1;
+        if (setsockopt(sockfd, SOL_SOCKET, SO_NOSIGPIPE, &is_on, sizeof(is_on)) == -1) {
+            close(sockfd);
+            continue;
+        }
+
         char message[SA_SOCKET_BUFF_LEN];
         int length = read_message(sockfd, message);
         if (length > 0) {
-            handle_message(sockfd, message, length);
+            // NOTE: this thread has no other pool, so what is autoreleased here would stay forever.
+            @autoreleasepool { handle_message(sockfd, message, length); }
         }
 
         shutdown(sockfd, SHUT_RDWR);

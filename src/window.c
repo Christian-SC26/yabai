@@ -37,8 +37,9 @@ CFStringRef window_display_uuid(uint32_t wid)
 {
     CFStringRef uuid = SLSCopyManagedDisplayForWindow(g_connection, wid);
     if (!uuid) {
+        // NOTE: a window that is gone is on no display, and must not be taken for one that is on some space.
         CGRect frame;
-        SLSGetWindowBounds(g_connection, wid, &frame);
+        if (SLSGetWindowBounds(g_connection, wid, &frame) != kCGErrorSuccess) return NULL;
         uuid = SLSCopyBestManagedDisplayForRect(g_connection, frame);
     }
     return uuid;
@@ -131,8 +132,9 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
 
     if (flags == 0x0) flags |= ~flags;
 
-    int connection;
-    pid_t pid;
+    // NOTE: the window can be gone since it was listed.
+    int connection = 0;
+    pid_t pid = 0;
     uint64_t sid;
     int level;
     int sub_level;
@@ -178,12 +180,12 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         static char process_name[PROC_PIDPATHINFO_MAXSIZE];
+        process_name[0] = '\0';
         proc_name(pid, process_name, sizeof(process_name));
 
         char *app = process_name;
-        char *escaped_app = ts_string_escape(app);
 
-        fprintf(rsp, "\t\"app\":\"%s\"", escaped_app ? escaped_app : app);
+        fprintf(rsp, "\t\"app\":\"%s\"", ts_json_string(app));
         did_output = true;
     }
 
@@ -191,9 +193,8 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         char *title = window_property_title_ts(wid);
-        char *escaped_title = ts_string_escape(title);
 
-        fprintf(rsp, "\t\"title\":\"%s\"", escaped_title ? escaped_title : title);
+        fprintf(rsp, "\t\"title\":\"%s\"", ts_json_string(title));
         did_output = true;
     }
 
@@ -207,7 +208,7 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
     if (flags & WINDOW_PROPERTY_FRAME) {
         if (did_output) fprintf(rsp, ",\n");
 
-        CGRect frame;
+        CGRect frame = {0};
         SLSGetWindowBounds(g_connection, wid, &frame);
 
         fprintf(rsp, "\t\"frame\":{\n\t\t\"x\":%.4f,\n\t\t\"y\":%.4f,\n\t\t\"w\":%.4f,\n\t\t\"h\":%.4f\n\t}", frame.origin.x, frame.origin.y, frame.size.width, frame.size.height);
@@ -483,9 +484,8 @@ void window_serialize(FILE *rsp, struct window *window, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         char *app = window->application->name;
-        char *escaped_app = ts_string_escape(app);
 
-        fprintf(rsp, "\t\"app\":\"%s\"", escaped_app ? escaped_app : app);
+        fprintf(rsp, "\t\"app\":\"%s\"", ts_json_string(app));
         did_output = true;
     }
 
@@ -493,16 +493,15 @@ void window_serialize(FILE *rsp, struct window *window, uint64_t flags)
         if (did_output) fprintf(rsp, ",\n");
 
         char *title = window_title_ts(window);
-        char *escaped_title = ts_string_escape(title);
 
-        fprintf(rsp, "\t\"title\":\"%s\"", escaped_title ? escaped_title : title);
+        fprintf(rsp, "\t\"title\":\"%s\"", ts_json_string(title));
         did_output = true;
     }
 
     if (flags & WINDOW_PROPERTY_SCRATCHPAD) {
         if (did_output) fprintf(rsp, ",\n");
 
-        fprintf(rsp, "\t\"scratchpad\":\"%s\"", window->scratchpad ? window->scratchpad : "");
+        fprintf(rsp, "\t\"scratchpad\":\"%s\"", ts_json_string(window->scratchpad));
         did_output = true;
     }
 

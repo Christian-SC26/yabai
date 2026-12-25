@@ -226,6 +226,7 @@ void window_manager_apply_rules_to_window(struct space_manager *sm, struct windo
                 match = true;
                 rule_combine_effects(&wm->rules[i].effects, &effects);
                 if (wm->rules[i].effects.rfs_titlebar) effects.rfs_titlebar_oneshot = rule_check_flag(&wm->rules[i], RULE_ONE_SHOT);
+                if (wm->rules[i].effects.real_fullscreen) effects.real_fullscreen_oneshot = rule_check_flag(&wm->rules[i], RULE_ONE_SHOT);
 
                 if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT)) rule_set_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE);
             }
@@ -403,7 +404,7 @@ enum window_op_error window_manager_adjust_window_ratio(struct window_manager *w
     TIME_FUNCTION;
 
     struct view *view = window_manager_find_managed_window(wm, window);
-    if (!view) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
+    if (!view || view_is_linear_layout(view)) return WINDOW_OP_ERROR_INVALID_SRC_VIEW;
 
     struct window_node *node = view_find_window_node(view, window->id);
     if (!node || !node->parent) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
@@ -2263,6 +2264,20 @@ static void window_manager_configure_window(struct space_manager *sm, struct win
     }
 }
 
+void window_manager_remove_used_one_shot_rules(struct window_manager *wm)
+{
+    int rule_len = buf_len(wm->rules);
+    for (int i = 0; i < rule_len; ++i) {
+        if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE)) {
+            rule_destroy(&wm->rules[i]);
+            if (buf_del_ordered(wm->rules, i)) {
+                --i;
+                --rule_len;
+            }
+        }
+    }
+}
+
 bool window_manager_add_untracked_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application)
 {
     CFArrayRef window_list = application_window_list(application);
@@ -2281,28 +2296,20 @@ bool window_manager_add_untracked_application_windows(struct space_manager *sm, 
         if (role) CFRelease(role);
         if (subrole) CFRelease(subrole);
 
-        if (is_window && window_manager_create_and_add_window(sm, wm, application, CFRetain(window_ref), window_id, false)) {
-            added = true;
-        }
+        if (!is_window) continue;
+
+        // NOTE: nothing else announces this window, so it is as new to rules and signals as one from WINDOW_CREATED.
+        struct window *window = window_manager_create_and_add_window(sm, wm, application, CFRetain(window_ref), window_id, true);
+        if (!window) continue;
+
+        window_manager_remove_used_one_shot_rules(wm);
+        if (window_manager_is_window_eligible(window)) event_signal_push(SIGNAL_WINDOW_CREATED, window);
+        added = true;
     }
 
     CFRelease(window_list);
     if (added) update_window_notifications();
     return added;
-}
-
-static void window_manager_remove_used_one_shot_rules(struct window_manager *wm)
-{
-    int rule_len = buf_len(wm->rules);
-    for (int i = 0; i < rule_len; ++i) {
-        if (rule_check_flag(&wm->rules[i], RULE_ONE_SHOT_REMOVE)) {
-            rule_destroy(&wm->rules[i]);
-            if (buf_del_ordered(wm->rules, i)) {
-                --i;
-                --rule_len;
-            }
-        }
-    }
 }
 
 struct window **window_manager_add_application_windows(struct space_manager *sm, struct window_manager *wm, struct application *application, int *count)
@@ -2928,11 +2935,13 @@ enum window_op_error window_manager_stack_window(struct space_manager *sm, struc
         window_manager_purify_window(wm, b);
     } else if (window_check_flag(b, WINDOW_FLOAT)) {
         if (!window_manager_is_window_eligible(b)) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
+        // NOTE: a window that does not float is tiled when it is no longer sticky, so do that first.
+        if (window_check_flag(b, WINDOW_STICKY)) window_manager_make_window_sticky(sm, wm, b, false);
         window_clear_flag(b, WINDOW_FLOAT);
         window_clear_flag(b, WINDOW_FLOAT_CAPTURE);
-        if (window_check_flag(b, WINDOW_STICKY)) window_manager_make_window_sticky(sm, wm, b, false);
     }
 
+    if (window_space(b->id) != a_view->sid) space_manager_move_window_to_space(a_view->sid, b);
     a_node = view_find_window_node(a_view, a->id);
 
     view_stack_window_node(a_node, b);
@@ -3194,11 +3203,10 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
         if (b_view->layout != VIEW_BSP) return WINDOW_OP_ERROR_INVALID_DST_VIEW;
     }
 
-    if (window_node_contains_window(a_node, a_view->insertion_point)) {
-        a_view->insertion_point = b->id;
-    } else if (window_node_contains_window(b_node, b_view->insertion_point)) {
-        b_view->insertion_point = a->id;
-    }
+    bool a_is_insertion_point = window_node_contains_window(a_node, a_view->insertion_point);
+    bool b_is_insertion_point = window_node_contains_window(b_node, b_view->insertion_point);
+    if (a_is_insertion_point) a_view->insertion_point = b->id;
+    if (b_is_insertion_point) b_view->insertion_point = a->id;
 
     view_scroll_swap_places(a_node, b_node);
 
@@ -3424,7 +3432,9 @@ void window_manager_make_window_floating(struct space_manager *sm, struct window
 
         if (!window_check_flag(window, WINDOW_STICKY)) {
             if ((window_manager_should_manage_window(window)) && (!window_manager_find_managed_window(wm, window))) {
-                struct view *view = space_manager_tile_window_on_space(sm, window, space_manager_active_space());
+                uint64_t sid = window_space(window->id);
+                if (!sid || !space_is_user(sid)) sid = space_manager_active_space();
+                struct view *view = space_manager_tile_window_on_space(sm, window, sid);
                 window_manager_add_managed_window(wm, window, view);
             }
         }

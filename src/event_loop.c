@@ -156,6 +156,8 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
+static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED);
+
 static EVENT_HANDLER(APPLICATION_LAUNCHED)
 {
     struct process *process = context;
@@ -254,10 +256,13 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     if (recovering) process->recovering = false;
     process->ax_retry_count = 0;
 
-    if (window_manager_find_lost_front_switched_event(&g_window_manager, process->pid)) {
-        event_loop_post(&g_event_loop, APPLICATION_FRONT_SWITCHED, process, 0);
-        window_manager_remove_lost_front_switched_event(&g_window_manager, process->pid);
-    }
+    //
+    // NOTE: handle a front switch that came too early at the end of this event instead of posting it again, as the event
+    // that frees the process may be in the queue already.
+    //
+
+    bool lost_front_switched = window_manager_find_lost_front_switched_event(&g_window_manager, process->pid);
+    if (lost_front_switched) window_manager_remove_lost_front_switched_event(&g_window_manager, process->pid);
 
     debug("%s: %s (%d)\n", __FUNCTION__, process->name, process->pid);
     window_manager_add_application(&g_window_manager, application);
@@ -278,6 +283,7 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
         }
 
         update_window_notifications();
+        if (lost_front_switched) EVENT_HANDLER_APPLICATION_FRONT_SWITCHED(process, 0);
         return;
     }
 
@@ -363,6 +369,7 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     }
 
     update_window_notifications();
+    if (lost_front_switched) EVENT_HANDLER_APPLICATION_FRONT_SWITCHED(process, 0);
 }
 
 static EVENT_HANDLER(APPLICATION_TERMINATED)
@@ -398,10 +405,13 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
     for (int i = 0; i < window_count; ++i) {
         struct window *window = window_list[i];
 
-        if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
-            window->application = NULL;
-            continue;
-        }
+        //
+        // NOTE: a window that was destroyed before its application has a WINDOW_DESTROYED event in the queue behind this
+        // one. Everything that needs the application has to happen here, so that event only frees the window.
+        //
+
+        bool is_destroy_pending = !__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL);
+        rfs_did_destroy_window(window);
 
         struct view *view = window_manager_find_managed_window(&g_window_manager, window);
         if (view) {
@@ -434,7 +444,12 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
         window_manager_remove_scratchpad_for_window(&g_window_manager, window, false);
         window_manager_remove_window(&g_window_manager, window->id);
         window_unobserve(window);
-        window_destroy(window);
+
+        if (is_destroy_pending) {
+            window->application = NULL;
+        } else {
+            window_destroy(window);
+        }
     }
 
     application_unobserve(application);
@@ -1075,16 +1090,7 @@ static EVENT_HANDLER(WINDOW_CREATED)
     struct window *window = window_manager_create_and_add_window(&g_space_manager, &g_window_manager, application, context, window_id, true);
     if (!window) return;
 
-    int rule_len = buf_len(g_window_manager.rules);
-    for (int i = 0; i < rule_len; ++i) {
-        if (rule_check_flag(&g_window_manager.rules[i], RULE_ONE_SHOT_REMOVE)) {
-            rule_destroy(&g_window_manager.rules[i]);
-            if (buf_del_ordered(g_window_manager.rules, i)) {
-                --i;
-                --rule_len;
-            }
-        }
-    }
+    window_manager_remove_used_one_shot_rules(&g_window_manager);
 
     uint64_t sid = 0;
 
@@ -1161,9 +1167,15 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
         return;
     }
 
+    if (!window->application) {
+        debug("%s: %d was removed with its application\n", __FUNCTION__, window->id);
+        window_destroy(window);
+        return;
+    }
+
     rfs_did_destroy_window(window);
 
-    debug("%s: %s %d\n", __FUNCTION__, window->application ? window->application->name : "<unknown>", window->id);
+    debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
 
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
 
@@ -1205,7 +1217,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
 
     update_window_notifications();
 
-    if (application) window_manager_report_untracked_windows(&g_window_manager, application, "window destroyed");
+    window_manager_report_untracked_windows(&g_window_manager, application, "window destroyed");
 }
 
 #define WINDOW_FOCUS_FROM_TAB 1
@@ -1927,7 +1939,8 @@ static EVENT_HANDLER(SLS_WINDOW_DESTROYED)
     struct window *window = window_manager_find_window(&g_window_manager, wid);
     if (!window) return;
 
-    if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, &window->id)) {
+    // NOTE: take the window, so that the accessibility notification can not post an event for it that arrives after the free.
+    if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
         debug("%s: %d has been marked invalid by the system, ignoring event..\n", __FUNCTION__, wid);
         return;
     }
@@ -2215,7 +2228,7 @@ out:
 
 static EVENT_HANDLER(MOUSE_UP)
 {
-    if (mission_control_is_active()) goto out;
+    if (mission_control_is_active()) goto err;
     if (!g_mouse_state.window)       goto res;
 
     if (!__sync_bool_compare_and_swap(&g_mouse_state.window->id_ptr, &g_mouse_state.window->id, &g_mouse_state.window->id)) {
@@ -2311,7 +2324,6 @@ res:
 
     g_mouse_state.live_resized = false;
     g_mouse_state.current_action = MOUSE_MODE_NONE;
-out:
     CFRelease(context);
 }
 
@@ -2349,7 +2361,7 @@ static EVENT_HANDLER(MOUSE_DRAGGED)
         bool is_bsp_live = g_mouse_state.bsp_live_resize && view && view->layout == VIEW_BSP;
 
         uint64_t event_time = read_os_timer();
-        float dt = ((float) event_time - g_mouse_state.last_moved_time) * (1000.0f / (float)read_os_freq());
+        float dt = (float)(event_time - g_mouse_state.last_moved_time) * (1000.0f / (float)read_os_freq());
         float min_dt = is_bsp_live ? 33.0f : 16.0f;
         if (dt < min_dt) goto out;
 
@@ -2381,8 +2393,10 @@ static EVENT_HANDLER(MOUSE_DRAGGED)
             window_manager_resize_window_relative_internal(g_mouse_state.window, g_mouse_state.window->frame, g_mouse_state.direction, dx, dy, false);
         }
 
+        // NOTE: the window moves by whole points, so keep the rest of the way for the next step.
         g_mouse_state.last_moved_time = event_time;
-        g_mouse_state.down_location = point;
+        g_mouse_state.down_location.x += dx;
+        g_mouse_state.down_location.y += dy;
         g_mouse_state.resize_applied = true;
         goto out;
     }
@@ -2650,8 +2664,6 @@ static void ffm_focus_window(struct window *window)
                 if (!role) continue;
 
                 bool valid = CFEqual(role, kAXSheetRole) || CFEqual(role, kAXDrawerRole);
-                CFRelease(role);
-
                 if (valid) {
                     window = child;
                     break;
@@ -3042,6 +3054,90 @@ static EVENT_HANDLER(FOCUS_SYNC)
     }
 }
 
+//
+// NOTE: macOS can still change the focus shortly after Mission Control was closed, so this runs once more then.
+//
+static EVENT_HANDLER(MISSION_CONTROL_RESTORE_FOCUS)
+{
+    if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE) return;
+
+    uint32_t prev_wid = __atomic_load_n(&g_mission_control_prev_wid, __ATOMIC_RELAXED);
+    uint64_t prev_sid = __atomic_load_n(&g_mission_control_prev_sid, __ATOMIC_RELAXED);
+    bool mouse_clicked = __atomic_load_n(&g_mission_control_mouse_clicked, __ATOMIC_RELAXED);
+
+    if (mission_control_user_focused_space_since_exit()) return;
+
+    uint64_t current_sid = space_manager_active_space();
+    uint64_t now = read_os_timer();
+    uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
+    uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
+    bool exited_via_gesture = dt_gesture_ms < 800 || __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+    bool is_cancellation = !mouse_clicked;
+
+    //
+    // NOTE: A click in Mission Control selects a window, also one on the current space. Only restore the
+    // previous window when Mission Control was cancelled (escape, gesture or hotkey without a click).
+    //
+
+    if (prev_sid && is_cancellation) {
+        if (current_sid != prev_sid) {
+            debug("%s: returning from previewed space %lld to original space %lld (gesture=%d, clicked=%d)\n",
+                  __FUNCTION__, current_sid, prev_sid, exited_via_gesture, mouse_clicked);
+            space_manager_focus_space(prev_sid);
+            current_sid = prev_sid;
+        }
+
+        struct view *view = space_manager_find_view(&g_space_manager, current_sid);
+        if (view_is_invalid(view)) {
+            view_update(view);
+        }
+
+        struct window *restore_window = NULL;
+        if (prev_wid) {
+            struct window *prev_window = window_manager_find_window(&g_window_manager, prev_wid);
+            if (prev_window && !window_check_flag(prev_window, WINDOW_MINIMIZE)) {
+                uint64_t win_sid = window_space(prev_window->id);
+                if (win_sid == current_sid || window_is_sticky(prev_window->id)) {
+                    restore_window = prev_window;
+                }
+            }
+        }
+
+        if (!restore_window) {
+            restore_window = window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, current_sid, 1, 0);
+        }
+
+        if (restore_window) {
+            debug("%s: restoring focus to previous window %s %d on space %lld\n", __FUNCTION__, restore_window->application->name, restore_window->id, current_sid);
+            // NOTE: read before the raise, which can already change what the application reports.
+            uint32_t old_key_ids[2] = {
+                application_focused_window(restore_window->application),
+                psn_equals(&g_window_manager.focused_window_psn, &restore_window->application->psn) ? g_window_manager.focused_window_id : 0
+            };
+
+            SLSSpaceSetFrontPSN(g_connection, current_sid, restore_window->application->psn);
+            window_manager_focus_window_with_raise(&restore_window->application->psn, restore_window->id, restore_window->ref);
+
+            //
+            // NOTE: Only escape hands the key window back by itself. After a gesture the application is
+            // in front, but without a key window, so the keyboard reaches nothing until the next click.
+            //
+
+            window_manager_transfer_key_window(&restore_window->application->psn, restore_window->id, old_key_ids);
+
+            g_process_manager.last_front_pid = g_process_manager.front_pid;
+            g_process_manager.front_pid = restore_window->application->pid;
+            g_window_manager.last_window_id = g_window_manager.focused_window_id;
+            g_window_manager.focused_window_id = restore_window->id;
+            g_window_manager.focused_window_psn = restore_window->application->psn;
+            window_manager_relayer_on_focus(&g_window_manager, restore_window);
+            event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
+        } else {
+            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
+        }
+    }
+}
+
 static EVENT_HANDLER(MISSION_CONTROL_EXIT)
 {
     debug("%s:\n", __FUNCTION__);
@@ -3102,87 +3198,10 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
         }
     }
 
-    uint32_t prev_wid = __atomic_load_n(&g_mission_control_prev_wid, __ATOMIC_RELAXED);
-    uint64_t prev_sid = __atomic_load_n(&g_mission_control_prev_sid, __ATOMIC_RELAXED);
-
-    void (^restore_focus)(void) = ^{
-        if (mission_control_user_focused_space_since_exit()) return;
-
-        uint64_t current_sid = space_manager_active_space();
-        uint64_t now = read_os_timer();
-        uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
-        uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
-        bool exited_via_gesture = dt_gesture_ms < 800 || __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
-        bool is_cancellation = !mouse_clicked;
-
-        //
-        // NOTE: A click in Mission Control selects a window, also one on the current space. Only restore the
-        // previous window when Mission Control was cancelled (escape, gesture or hotkey without a click).
-        //
-
-        if (prev_sid && is_cancellation) {
-            if (current_sid != prev_sid) {
-                debug("%s: returning from previewed space %lld to original space %lld (gesture=%d, clicked=%d)\n",
-                      __FUNCTION__, current_sid, prev_sid, exited_via_gesture, mouse_clicked);
-                space_manager_focus_space(prev_sid);
-                current_sid = prev_sid;
-            }
-
-            struct view *view = space_manager_find_view(&g_space_manager, current_sid);
-            if (view_is_invalid(view)) {
-                view_update(view);
-            }
-
-            struct window *restore_window = NULL;
-            if (prev_wid) {
-                struct window *prev_window = window_manager_find_window(&g_window_manager, prev_wid);
-                if (prev_window && !window_check_flag(prev_window, WINDOW_MINIMIZE)) {
-                    uint64_t win_sid = window_space(prev_window->id);
-                    if (win_sid == current_sid || window_is_sticky(prev_window->id)) {
-                        restore_window = prev_window;
-                    }
-                }
-            }
-
-            if (!restore_window) {
-                restore_window = window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, current_sid, 1, 0);
-            }
-
-            if (restore_window) {
-                debug("%s: restoring focus to previous window %s %d on space %lld\n", __FUNCTION__, restore_window->application->name, restore_window->id, current_sid);
-                // NOTE: read before the raise, which can already change what the application reports.
-                uint32_t old_key_ids[2] = {
-                    application_focused_window(restore_window->application),
-                    psn_equals(&g_window_manager.focused_window_psn, &restore_window->application->psn) ? g_window_manager.focused_window_id : 0
-                };
-
-                SLSSpaceSetFrontPSN(g_connection, current_sid, restore_window->application->psn);
-                window_manager_focus_window_with_raise(&restore_window->application->psn, restore_window->id, restore_window->ref);
-
-                //
-                // NOTE: Only escape hands the key window back by itself. After a gesture the application is
-                // in front, but without a key window, so the keyboard reaches nothing until the next click.
-                //
-
-                window_manager_transfer_key_window(&restore_window->application->psn, restore_window->id, old_key_ids);
-
-                g_process_manager.last_front_pid = g_process_manager.front_pid;
-                g_process_manager.front_pid = restore_window->application->pid;
-                g_window_manager.last_window_id = g_window_manager.focused_window_id;
-                g_window_manager.focused_window_id = restore_window->id;
-                g_window_manager.focused_window_psn = restore_window->application->psn;
-                window_manager_relayer_on_focus(&g_window_manager, restore_window);
-                event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
-            } else {
-                _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
-            }
-        }
-    };
-
-    restore_focus();
+    EVENT_HANDLER_MISSION_CONTROL_RESTORE_FOCUS(NULL, 0);
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.15f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        restore_focus();
+        event_loop_post(&g_event_loop, MISSION_CONTROL_RESTORE_FOCUS, NULL, 0);
     });
 
     //
@@ -3206,6 +3225,10 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
     });
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.6f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        // NOTE: opened again in the meantime, which still goes by this state.
+        if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE) return;
+        if (__atomic_load_n(&g_mission_control_exit_time, __ATOMIC_ACQUIRE) != exit_now) return;
+
         __atomic_store_n(&g_mission_control_prev_wid, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_mission_control_prev_sid, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_mission_control_prev_pid, 0, __ATOMIC_RELEASE);

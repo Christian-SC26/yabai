@@ -85,12 +85,13 @@ static void mission_control_record_state_on_thread(bool on_event_tap)
         //
 
         //
-        // NOTE: at the start of a dock swipe this runs on the event tap thread, where
-        // the window table must not be read while the event loop changes it. There
-        // window_space alone tells whether the window still exists, giving 0 if not.
+        // NOTE: at the start of a dock swipe, and at a click that is the first to notice Mission Control, this
+        // runs on the event tap thread, where the window table must not be read while the event loop changes it.
+        // There window_space alone tells whether the window still exists, giving 0 if not.
         //
 
-        bool known = wid && (on_event_tap || window_manager_find_window(&g_window_manager, wid));
+        bool is_event_loop = pthread_equal(pthread_self(), g_event_loop.thread);
+        bool known = wid && (!is_event_loop || window_manager_find_window(&g_window_manager, wid));
         uint64_t wid_sid = known ? window_space(wid) : 0;
         if (wid_sid && space_is_user(wid_sid) && space_is_visible(wid_sid)) sid = wid_sid;
         if (sid) {

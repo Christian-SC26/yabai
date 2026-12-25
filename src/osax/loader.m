@@ -223,7 +223,7 @@ static bool parse_uint(const char *str, unsigned long max_value, unsigned long *
 //
 int main(int argc, char **argv)
 {
-    int result = 0;
+    int result = 1;
     mach_port_t task = 0;
     thread_act_t thread = 0;
     mach_vm_address_t code = 0;
@@ -413,11 +413,10 @@ int main(int argc, char **argv)
 
     usleep(10000);
 
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 50; ++i) {
         kern_return_t error = thread_get_state(thread, thread_flavor, (thread_state_t)&thread_state, &thread_flavor_count);
 
         if (error != KERN_SUCCESS) {
-            result = 1;
             goto terminate;
         }
 

@@ -1426,6 +1426,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesSignalDomainListingRegisteredSignals)                 \
     ANGRY_ENTRY(dispatchesMessageHandlingForInvalidDomain)                      \
     ANGRY_ENTRY(formatsDaemonFailureMessageToJsonStream)                        \
+    ANGRY_ENTRY(ignoresCommandsAfterAnUnknownOne)                        \
+    ANGRY_ENTRY(acceptsWholeNumbersForFractionalOptions)                        \
+    ANGRY_ENTRY(escapesLabelsInJson)                        \
     ANGRY_ENTRY(formatsDaemonDeprecatedWarningToJsonStream)                     \
     ANGRY_ENTRY(terminatesMessageLoopImmediatelyWhenNotRunning)                 \
     ANGRY_ENTRY(initializesAndTerminatesMessageLoopSocket)                     \
@@ -1494,6 +1497,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
     ANGRY_ENTRY(dropsViewOfDestroyedSpace)                                      \
+    ANGRY_ENTRY(removesWindowDestroyedJustBeforeItsApplication)                 \
     ANGRY_ENTRY(keepsResizeGestureMovedAfterDragReturnsNearOrigin)              \
     ANGRY_ENTRY(ignoresFencelessLiveResizeStepAfterSplitHasMoved)               \
     ANGRY_ENTRY(entersShowAllWindowsModeOnMissionControlShowAllWindows)         \
@@ -1915,6 +1919,7 @@ int main(int argc, char **argv)
     int failed = 0;
     int slow = 0;
     int total = array_count(tests);
+    g_event_loop.thread = pthread_self(); // the tests take the place of the event loop
     char *seed_env = getenv("YT_SEED");
     g_tests_seed = seed_env ? (uint32_t)strtoul(seed_env, NULL, 10) : (arc4random() | 1);
     if (g_tests_seed) tests_shuffle(tests, total, g_tests_seed);

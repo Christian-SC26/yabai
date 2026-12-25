@@ -36,7 +36,6 @@ yabai -m config                                 \
     window_shadow                on             \
     skip_window_focus_animation  off            \
     window_animation_duration    0.0            \
-    window_animation_easing      ease_out_circ  \
     window_opacity_duration      0.0            \
     active_window_opacity        1.0            \
     normal_window_opacity        0.90           \

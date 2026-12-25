@@ -9,6 +9,24 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **`focus_follows_mouse_delay`**: waits for the given number of seconds with the mouse over another window or display before `focus_follows_mouse` switches focus to it (`0.0`, the default, switches immediately). Leaving the window, clicking, scrolling, or changing focus cancels the pending switch ([#45](https://github.com/Christian-SC26/yabai/issues/45))
 - **`scroll_edge_switch`**: switches to the neighboring column in the `scroll` layout when pushing the mouse against the left or right outer edge of the display, including when a column is in `zoom-fullscreen`. Top and bottom corners are ignored so macOS Hot Corners stay out of the way, and edges next to another display are skipped (`off` by default) ([#43](https://github.com/Christian-SC26/yabai/issues/43))
 
+### Fixed
+- **Crash when a window closes right before its application quits**: the two events could free the window twice
+- **Application in front at the start**: yabai did not notice that an application came to the front while it was still launching
+- **Mouse drags that end in Mission Control**: the window went on following the mouse afterwards. Windows dropped into the `scroll` and `accordion` layouts are now laid out right away, also when stacked or put into a column
+- **Windows of another space**: stacking a window onto one of another space moves it there, and a window that stops floating is tiled on its own space instead of the active one
+- **`space --layout float`**: the windows go back to their normal layer and get their shadow back
+- **Mistyped commands acting on the active space or window**: after an unknown command, the rest of the message was still carried out, so `space mail --destroy` destroyed the active space and `window foo --close` closed the focused window
+- **Values of commands**: settings that take a fraction also take a whole number (`window_opacity_duration 0`), and a wrong type (`--move foo:1:1`), a grid without rows or columns, a negative duration and a wrong `external_bar` are refused. The selector `recent` fails if the space or display is gone, and `auto_balance` prints the value it was given
+- **JSON of queries**: labels and scratchpad names with quotes made it invalid
+- **Exit status of `yabai -m`**: an error after other output was not noticed
+- **Focusing a space without the scripting addition**: the command reports it when macOS did not get the swipe
+- **Windows found late**: a window that yabai only finds when its application gains focus gets one-shot rules and raises `window_created`
+- **Rules for real fullscreen**: removing a rule no longer undoes `real-fullscreen=off` of a one-shot rule or of `rule --apply`, and replacing a rule by its label undoes what the old one did
+- **Real fullscreen**: a window in native fullscreen can leave it again, and applications that hide the menu bar themselves are left alone
+- **Dock**: a client that hangs up early could end the Dock, and every message left some memory behind there. `--load-sa` reports a payload that did not start. The version of the scripting addition changes to 2.1.53
+- **Config files with a space in their path** were not run when executable
+- **Swapping windows in the `scroll` layout** keeps `zoom-fullscreen`, and `window --ratio` says that it only works in the `bsp` layout
+
 ## [7.14.0] - 2026-12-23
 ### Added
 - **`space_animation_duration` and `space_animation`**: animates the switch when yabai focuses a space, for as many seconds as given (0.0, the default, turns it off). `space_animation slide`, the default, moves the spaces sideways like the swipe of macOS, and `fade` lets the focused space fade in over the previous one. The spaces themselves are animated, so windows keep their shadows and Screen Recording access is not needed. Focus changes at the start of the animation, and focusing another space during it goes on from there. This needs the scripting addition, whose version changes to 2.1.51
