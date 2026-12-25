@@ -3058,6 +3058,17 @@ void window_node_swap_window_list(struct window_node *a_node, struct window_node
     uint32_t tmp_window_order[NODE_MAX_WINDOW_COUNT];
     uint32_t tmp_window_count;
 
+    //
+    // NOTE: the width of a column goes along with its window, also when it is zoomed. The windows still belong to the view
+    // they come from, so look at the views before they change places.
+    //
+
+    struct view *a_view = a_node->zoom || b_node->zoom ? window_node_find_view(window_node_find_root(a_node)) : NULL;
+    struct view *b_view = a_view ? window_node_find_view(window_node_find_root(b_node)) : NULL;
+    bool keeps_zoom = a_view && b_view && a_view->layout == VIEW_SCROLL && b_view->layout == VIEW_SCROLL;
+    struct window_node *a_zoom = keeps_zoom && b_node->zoom ? a_view->root : NULL;
+    struct window_node *b_zoom = keeps_zoom && a_node->zoom ? b_view->root : NULL;
+
     memcpy(tmp_window_list, a_node->window_list, sizeof(uint32_t) * a_node->window_count);
     memcpy(tmp_window_order, a_node->window_order, sizeof(uint32_t) * a_node->window_count);
     tmp_window_count = a_node->window_count;
@@ -3070,12 +3081,6 @@ void window_node_swap_window_list(struct window_node *a_node, struct window_node
     memcpy(b_node->window_order, tmp_window_order, sizeof(uint32_t) * tmp_window_count);
     b_node->window_count = tmp_window_count;
 
-    // NOTE: the width of a column goes along with its window, also when it is zoomed.
-    struct view *a_view = a_node->zoom || b_node->zoom ? window_node_find_view(a_node) : NULL;
-    struct view *b_view = a_view ? window_node_find_view(b_node) : NULL;
-    bool keeps_zoom = a_view && b_view && a_view->layout == VIEW_SCROLL && b_view->layout == VIEW_SCROLL;
-    struct window_node *a_zoom = keeps_zoom && b_node->zoom ? a_view->root : NULL;
-    struct window_node *b_zoom = keeps_zoom && a_node->zoom ? b_view->root : NULL;
     a_node->zoom = a_zoom;
     b_node->zoom = b_zoom;
 

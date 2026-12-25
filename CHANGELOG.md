@@ -26,6 +26,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Dock**: a client that hangs up early could end the Dock, and every message left some memory behind there. `--load-sa` reports a payload that did not start. The version of the scripting addition changes to 2.1.53
 - **Config files with a space in their path** were not run when executable
 - **Swapping windows in the `scroll` layout** keeps `zoom-fullscreen`, and `window --ratio` says that it only works in the `bsp` layout
+- **Swapping zoomed windows between two spaces with the `scroll` layout**: each could take the size of the other display, and yabai could crash once one of the spaces was gone
 
 ## [7.14.0] - 2026-12-23
 ### Added

@@ -1278,6 +1278,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(togglesScrollWindowOutOfColumnAndBackIn)                        \
     ANGRY_ENTRY(resizesRowsOfScrollColumnAgainstEachOther)                      \
     ANGRY_ENTRY(swapsScrollWindowsButNotTheirColumns)                           \
+    ANGRY_ENTRY(keepsZoomInsideEachSpaceWhenSwappingScrollColumns)              \
     ANGRY_ENTRY(swapsScrollColumnsWithAllTheirWindows)                          \
     ANGRY_ENTRY(findsWindowAtEitherEndOfScrollColumn)                           \
     ANGRY_ENTRY(ordersWindowsOfStackBehindTheOneOnTop)                          \

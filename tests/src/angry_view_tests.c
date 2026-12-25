@@ -709,6 +709,43 @@ ANGRY_TEST(swapsScrollWindowsButNotTheirColumns)
                      swapped, shares, shared_w == 495.0f, other_w < 300.0f);
 }
 
+ANGRY_TEST(keepsZoomInsideEachSpaceWhenSwappingScrollColumns)
+{
+    struct window window[2] = { { .id = 990001 }, { .id = 990002 } };
+    struct window_node a_root = { .window_count = 1, .window_list = { 990001 }, .window_order = { 990001 } };
+    struct window_node b_root = { .window_count = 1, .window_list = { 990002 }, .window_order = { 990002 } };
+    struct view a_view = { .sid = 991, .layout = VIEW_SCROLL, .root = &a_root };
+    struct view b_view = { .sid = 992, .layout = VIEW_SCROLL, .root = &b_root };
+    struct view *view[2] = { &a_view, &b_view };
+
+    for (int i = 0; i < 2; ++i) {
+        table_add(&g_window_manager.window, &window[i].id, &window[i]);
+        table_add(&g_window_manager.managed_window, &window[i].id, view[i]);
+    }
+
+    a_root.zoom = &a_root;
+    b_root.zoom = &b_root;
+    view_scroll_swap_places(&a_root, &b_root);
+    bool both_stay = a_root.zoom == &a_root && b_root.zoom == &b_root;
+
+    // NOTE: back again with only one of them zoomed, whose zoom goes along to the root of the other space.
+    a_root.zoom = &a_root;
+    b_root.zoom = NULL;
+    for (int i = 0; i < 2; ++i) {
+        table_remove(&g_window_manager.managed_window, &window[i].id);
+        table_add(&g_window_manager.managed_window, &window[i].id, view[1 - i]);
+    }
+    view_scroll_swap_places(&a_root, &b_root);
+    bool one_moves = a_root.zoom == NULL && b_root.zoom == &b_root;
+
+    for (int i = 0; i < 2; ++i) {
+        table_remove(&g_window_manager.window, &window[i].id);
+        table_remove(&g_window_manager.managed_window, &window[i].id);
+    }
+
+    ANGRY_ASSERT_ALL("expected zoom to point to the root of the space that the column is in", both_stay, one_moves);
+}
+
 ANGRY_TEST(swapsScrollColumnsWithAllTheirWindows)
 {
     struct angry_scroll_windows test;
