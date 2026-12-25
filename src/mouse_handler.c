@@ -55,6 +55,118 @@ int mouse_scroll_columns(struct mouse_state *mouse_state, float delta, bool is_c
 }
 
 //
+// NOTE: when the cursor hits a physical left or right edge of a display, macOS clamps
+// its position there while still reporting non-zero kCGMouseEventDeltaX as the user
+// keeps pushing into the edge. Returns -1 for a left edge push, +1 for right, or 0.
+//
+int mouse_edge_push_step(struct mouse_state *ms, CGPoint point, float dx, CGRect bounds, bool has_left_display, bool has_right_display, uint64_t now_ms)
+{
+    float min_y = bounds.origin.y + MOUSE_EDGE_CORNER_DEADZONE;
+    float max_y = bounds.origin.y + bounds.size.height - MOUSE_EDGE_CORNER_DEADZONE;
+    if (max_y <= min_y || point.y < min_y || point.y > max_y) {
+        ms->edge_side = 0;
+        ms->edge_push = 0.0f;
+        return 0;
+    }
+
+    float left_dist  = point.x - bounds.origin.x;
+    float right_dist = (bounds.origin.x + bounds.size.width - 1.0f) - point.x;
+
+    int edge = 0;
+    if (!has_left_display && left_dist <= MOUSE_EDGE_MARGIN) {
+        edge = -1;
+    } else if (!has_right_display && right_dist <= MOUSE_EDGE_MARGIN) {
+        edge = 1;
+    }
+
+    if (!edge) {
+        if (ms->edge_cooldown_side == -1 && left_dist >= MOUSE_EDGE_REARM_DISTANCE) {
+            ms->edge_cooldown_side = 0;
+            ms->edge_cooldown_until = 0;
+        } else if (ms->edge_cooldown_side == 1 && right_dist >= MOUSE_EDGE_REARM_DISTANCE) {
+            ms->edge_cooldown_side = 0;
+            ms->edge_cooldown_until = 0;
+        }
+        ms->edge_side = 0;
+        ms->edge_push = 0.0f;
+        return 0;
+    }
+
+    if (ms->edge_cooldown_side == edge && now_ms < ms->edge_cooldown_until) {
+        ms->edge_push = 0.0f;
+        return 0;
+    }
+
+    float push = dx * (float) edge;
+    if (push <= 0.0f) {
+        if (push < -2.0f) ms->edge_push = 0.0f;
+        return 0;
+    }
+
+    if (ms->edge_side != edge || (ms->edge_last_time_ms && now_ms > ms->edge_last_time_ms && (float)(now_ms - ms->edge_last_time_ms) > MOUSE_EDGE_PUSH_TIMEOUT_MS)) {
+        ms->edge_push = 0.0f;
+    }
+
+    ms->edge_side = edge;
+    ms->edge_last_time_ms = now_ms;
+    ms->edge_push += push;
+
+    if (ms->edge_push >= MOUSE_EDGE_PUSH_THRESHOLD) {
+        ms->edge_push = 0.0f;
+        ms->edge_cooldown_side = edge;
+        ms->edge_cooldown_until = now_ms + (uint64_t) MOUSE_EDGE_COOLDOWN_MS;
+        return edge;
+    }
+
+    return 0;
+}
+
+static void mouse_edge_push_handle(struct mouse_state *mouse_state, CGEventRef event)
+{
+    CGPoint point = CGEventGetLocation(event);
+    float dx = (float) CGEventGetIntegerValueField(event, kCGMouseEventDeltaX);
+
+    uint32_t display_id[16];
+    CGRect display_list[array_count(display_id)];
+    uint32_t count = 0;
+    CGGetActiveDisplayList(array_count(display_id), display_id, &count);
+
+    int cur = -1;
+    for (uint32_t i = 0; i < count; ++i) {
+        display_list[i] = CGDisplayBounds(display_id[i]);
+        if (CGRectContainsPoint(display_list[i], point)) cur = (int) i;
+    }
+    if (cur < 0) {
+        for (uint32_t i = 0; i < count; ++i) {
+            CGRect b = display_list[i];
+            if (point.x >= b.origin.x && point.x <= b.origin.x + b.size.width &&
+                point.y >= b.origin.y && point.y <= b.origin.y + b.size.height) {
+                cur = (int) i;
+                break;
+            }
+        }
+    }
+    if (cur < 0) return;
+
+    CGRect bounds = display_list[cur];
+    bool has_left_display  = false;
+    bool has_right_display = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if ((int) i == cur) continue;
+        CGRect other = display_list[i];
+        if (point.y < other.origin.y || point.y > other.origin.y + other.size.height) continue;
+        if (fabs(CGRectGetMaxX(other) - CGRectGetMinX(bounds)) <= 2.0) has_left_display  = true;
+        if (fabs(CGRectGetMinX(other) - CGRectGetMaxX(bounds)) <= 2.0) has_right_display = true;
+    }
+
+    uint64_t now_ms = (uint64_t)(((double) read_os_timer() * 1000.0) / (double) read_os_freq());
+    int dir = mouse_edge_push_step(mouse_state, point, dx, bounds, has_left_display, has_right_display, now_ms);
+    if (dir) {
+        event_loop_post(&g_event_loop, MOUSE_EDGE_PUSH, (void *)(uintptr_t) display_id[cur], dir);
+    }
+}
+
+//
 // NOTE: in points per second, over about the last SCROLL_VELOCITY_SECONDS. Events can arrive several at once, so every
 // movement counts for what it adds instead of being divided by the time since the one before it.
 //
@@ -205,7 +317,13 @@ static MOUSE_HANDLER(mouse_handler)
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
         if (mod == mouse_state->modifier) return event;
 
-        event_loop_post(&g_event_loop, MOUSE_MOVED, (void *) CFRetain(event), mod);
+        if (__atomic_load_n(&mouse_state->edge_switch_enabled, __ATOMIC_RELAXED)) {
+            mouse_edge_push_handle(mouse_state, event);
+        }
+
+        if (__atomic_load_n(&mouse_state->ffm_enabled, __ATOMIC_RELAXED)) {
+            event_loop_post(&g_event_loop, MOUSE_MOVED, (void *) CFRetain(event), mod);
+        }
     } break;
     case kCGEventScrollWheel: {
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
@@ -607,7 +725,7 @@ bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask)
     if (!mouse_handler_unavailable) {
         mouse_handler_unavailable = true;
         warn("yabai: could not create the mouse event tap (full Accessibility / System & App Protection Override access is required)! "
-             "running without mouse features (focus_follows_mouse, mouse_modifier actions, mouse_scroll_modifier); retrying every %.0fs..\n",
+             "running without mouse features (focus_follows_mouse, scroll_edge_switch, mouse_modifier actions, mouse_scroll_modifier); retrying every %.0fs..\n",
              MOUSE_HANDLER_RETRY_INTERVAL);
     }
 

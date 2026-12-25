@@ -68,6 +68,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_SPACE_ANIMATION       "space_animation"
 #define COMMAND_CONFIG_SPACE_ANIMATION_DURATION "space_animation_duration"
 #define COMMAND_CONFIG_SCROLL_REVERSED       "scroll_reversed"
+#define COMMAND_CONFIG_SCROLL_EDGE_SWITCH    "scroll_edge_switch"
 #define COMMAND_CONFIG_ACCORDION_RIBBON_WIDTH "accordion_ribbon_width"
 #define COMMAND_CONFIG_AUTO_BALANCE          "auto_balance"
 #define COMMAND_CONFIG_MOUSE_MOD             "mouse_modifier"
@@ -2019,6 +2020,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 g_window_manager.scroll_reversed = true;
                 space_manager_update_views_for_layout(&g_space_manager, VIEW_SCROLL);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SCROLL_EDGE_SWITCH)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.scroll_edge_switch]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                window_manager_set_scroll_edge_switch(&g_window_manager, false);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                window_manager_set_scroll_edge_switch(&g_window_manager, true);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

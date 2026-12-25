@@ -2804,6 +2804,39 @@ static EVENT_HANDLER(MOUSE_FFM_DELAY)
     }
 }
 
+static EVENT_HANDLER(MOUSE_EDGE_PUSH)
+{
+    if (!g_window_manager.scroll_edge_switch) return;
+    if (mission_control_is_active())          return;
+    if (g_mouse_state.current_action != MOUSE_MODE_NONE) return;
+    if (open_menus > 0)                       return;
+    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) return;
+    if (window_manager_is_window_sliding(g_window_manager.focused_window_id)) return;
+
+    int dir = param1;
+    if (dir != -1 && dir != 1) return;
+
+    uint32_t did = (uint32_t)(uintptr_t) context;
+    uint64_t sid = did ? display_space_id(did) : 0;
+    if (!sid || !space_is_user(sid)) return;
+
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    if (!view || view->layout != VIEW_SCROLL || !view->root) return;
+
+    event_loop_cancel_ffm_delay();
+
+    struct window *focused = window_manager_find_window(&g_window_manager, g_window_manager.focused_window_id);
+    if (focused && window_manager_find_managed_window(&g_window_manager, focused) == view) {
+        struct window *target = window_manager_find_closest_managed_window_in_direction(&g_window_manager, focused, dir < 0 ? DIR_WEST : DIR_EAST);
+        if (target) {
+            window_manager_focus_window_with_raise(&target->application->psn, target->id, target->ref);
+        }
+    } else {
+        view_scroll_by(view, dir);
+        view_flush(view);
+    }
+}
+
 static EVENT_HANDLER(MISSION_CONTROL_SHOW_ALL_WINDOWS)
 {
     debug("%s:\n", __FUNCTION__);

@@ -24,6 +24,14 @@
 // NOTE: how far a mouse without gestures, or a trackpad without the scripting-addition, scrolls to go by one column.
 #define MOUSE_SCROLL_COLUMN_DISTANCE 150.0f
 
+// NOTE: screen edge push detection for switching scroll columns without leaving the mouse.
+#define MOUSE_EDGE_MARGIN            2.0f
+#define MOUSE_EDGE_CORNER_DEADZONE   48.0f
+#define MOUSE_EDGE_PUSH_THRESHOLD    60.0f
+#define MOUSE_EDGE_PUSH_TIMEOUT_MS   250.0f
+#define MOUSE_EDGE_REARM_DISTANCE    24.0f
+#define MOUSE_EDGE_COOLDOWN_MS       350.0f
+
 #define MOUSE_HANDLER(name) CGEventRef name(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *context)
 
 enum mouse_scroll_phase
@@ -86,6 +94,13 @@ struct mouse_state
     enum mouse_mode action2;
     volatile uint8_t modifier;
     volatile uint8_t scroll_modifier;
+    volatile bool ffm_enabled;
+    volatile bool edge_switch_enabled;
+    int edge_side;
+    float edge_push;
+    uint64_t edge_last_time_ms;
+    int edge_cooldown_side;
+    uint64_t edge_cooldown_until;
     bool scroll_consumed;
     float scroll_distance;
     bool scroll_tracked;
@@ -142,6 +157,7 @@ void mouse_drop_no_target(struct space_manager *sm, struct window_manager *wm, s
 void mouse_drop_try_adjust_bsp_grid(struct window_manager *wm, struct view *view, struct window *window, struct mouse_window_info *info);
 
 int mouse_scroll_columns(struct mouse_state *mouse_state, float delta, bool is_continuous);
+int mouse_edge_push_step(struct mouse_state *ms, CGPoint point, float dx, CGRect bounds, bool has_left_display, bool has_right_display, uint64_t now_ms);
 void mouse_state_init(struct mouse_state *mouse_state);
 bool mouse_handler_begin(struct mouse_state *mouse_state, uint32_t mask);
 void mouse_handler_end(struct mouse_state *mouse_state);
