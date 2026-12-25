@@ -3,9 +3,14 @@
 #include <mach/mach_vm.h>
 #include <mach-o/dyld.h>
 #include <mach-o/dyld_images.h>
+#include <bsm/libbsm.h>
 #include <dlfcn.h>
+#include <errno.h>
+#include <libproc.h>
+#include <limits.h>
 #include <spawn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #ifdef __arm64__
@@ -195,9 +200,26 @@ static bool match_shared_cache(mach_port_t task, char **argv)
 }
 #endif
 
+static bool parse_uint(const char *str, unsigned long max_value, unsigned long *out_value)
+{
+    if (!str || !*str) return false;
+    for (const char *p = str; *p; ++p) {
+        if (*p < '0' || *p > '9') return false;
+    }
+
+    errno = 0;
+    char *end = NULL;
+    unsigned long value = strtoul(str, &end, 10);
+    if (errno == ERANGE || !end || *end != '\0' || value > max_value) return false;
+
+    *out_value = value;
+    return true;
+}
+
 //
-// NOTE: with no arguments the scripting-addition is loaded into the Dock. `loader <pid> <path>`
-// loads the given payload into that process instead (real fullscreen, see rfs_payload.m).
+// NOTE: with no arguments the scripting-addition is loaded into the Dock. `loader <pid> <path> [uid]`
+// loads the given payload into that process instead (real fullscreen, see rfs_payload.m); when `uid`
+// is provided, the opened task port is verified against that user before mapping memory.
 //
 int main(int argc, char **argv)
 {
@@ -208,8 +230,32 @@ int main(int argc, char **argv)
     mach_vm_address_t stack = 0;
     vm_size_t stack_size = 16 * 1024;
     uint64_t stack_contents = 0x00000000CAFEBABE;
-    pid_t pid = argc > 2 ? (pid_t) atoi(argv[1]) : get_dock_pid();
-    char *path = argc > 2 ? argv[2] : payload_path;
+    pid_t pid = 0;
+    char *path = payload_path;
+    bool verify_uid = false;
+    uid_t expected_uid = 0;
+
+    if (argc > 2) {
+        unsigned long parsed_pid = 0;
+        if (!parse_uint(argv[1], INT_MAX, &parsed_pid) || parsed_pid <= 1) {
+            fprintf(stderr, "invalid target pid: %s\n", argv[1]);
+            return 1;
+        }
+        pid = (pid_t) parsed_pid;
+        path = argv[2];
+
+        if (argc > 3) {
+            unsigned long parsed_uid = 0;
+            if (!parse_uint(argv[3], UINT_MAX, &parsed_uid)) {
+                fprintf(stderr, "invalid expected uid: %s\n", argv[3]);
+                return 1;
+            }
+            verify_uid = true;
+            expected_uid = (uid_t) parsed_uid;
+        }
+    } else {
+        pid = get_dock_pid();
+    }
 
     if (!pid) {
         fprintf(stderr, "could not locate Dock.app pid\n");
@@ -225,6 +271,23 @@ int main(int argc, char **argv)
     if (task_for_pid(mach_task_self(), pid, &task) != KERN_SUCCESS) {
         fprintf(stderr, "could not retrieve task port for pid: %d\n", pid);
         return 1;
+    }
+
+    if (verify_uid) {
+        audit_token_t token;
+        mach_msg_type_number_t token_count = TASK_AUDIT_TOKEN_COUNT;
+        struct proc_bsdshortinfo info;
+        if (task_info(task, TASK_AUDIT_TOKEN, (task_info_t) &token, &token_count) != KERN_SUCCESS ||
+            audit_token_to_pid(token) != pid ||
+            audit_token_to_euid(token) != expected_uid ||
+            audit_token_to_ruid(token) != expected_uid ||
+            proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info)) != sizeof(info) ||
+            info.pbsi_uid != expected_uid ||
+            info.pbsi_ruid != expected_uid ||
+            info.pbsi_svuid != expected_uid) {
+            fprintf(stderr, "pid %d does not match expected uid %u\n", pid, expected_uid);
+            return 1;
+        }
     }
 
 #ifdef __arm64__

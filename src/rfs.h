@@ -85,6 +85,7 @@ extern enum rfs_new_window g_rfs_new_window;
 
 int rfs_bar_from_string(char *value);
 char *rfs_bar_to_string(int bar);
+bool rfs_parse_pid(const char *target, pid_t *out_pid);
 bool rfs_signing_allows_payload(uint32_t flags, bool amfi_bypass);
 enum rfs_check_status rfs_classify_signing(uint32_t flags, bool is_rosetta, bool amfi_bypass, bool *has_library_validation);
 int rfs_check_stream(FILE *out, FILE *err, const char *target);

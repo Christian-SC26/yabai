@@ -29,11 +29,11 @@ install: clean-build $(BINS) icon
 
 $(OSAX_SRC): $(OSAX_PATH)/loader.m $(OSAX_PATH)/payload.m $(OSAX_PATH)/arm64_payload.m $(OSAX_PATH)/x64_payload.m $(OSAX_PATH)/rfs_payload.m $(OSAX_PATH)/common.h
 	xcrun clang $(OSAX_PATH)/payload.m -shared -fPIC -O3 -mmacosx-version-min=11.0 -arch x86_64 -arch arm64e -o $(OSAX_PATH)/payload $(FRAMEWORK_PATH) -framework SkyLight -framework Foundation -framework Carbon
-	xcrun clang $(OSAX_PATH)/loader.m -O3 -mmacosx-version-min=11.0 -arch x86_64 -arch arm64e -o $(OSAX_PATH)/loader -framework Cocoa
+	xcrun clang $(OSAX_PATH)/loader.m -O3 -mmacosx-version-min=11.0 -arch x86_64 -arch arm64e -o $(OSAX_PATH)/loader -framework Cocoa -lbsm
 	# Apple Silicon Macs that run the arm64e.x1 slice of Dock.app (e.g. M6 on macOS 27) map the shared cache
 	# at a different slide than arm64e processes. The loader resolves libsystem addresses in its own process,
 	# so it must run as the same slice as its target. Add an arm64e.x1 slice when the toolchain supports it.
-	if xcrun clang $(OSAX_PATH)/loader.m -O3 -mmacosx-version-min=11.0 -arch arm64e.x1 -o $(OSAX_PATH)/loader_x1 -framework Cocoa; then \
+	if xcrun clang $(OSAX_PATH)/loader.m -O3 -mmacosx-version-min=11.0 -arch arm64e.x1 -o $(OSAX_PATH)/loader_x1 -framework Cocoa -lbsm; then \
 		xcrun lipo -create $(OSAX_PATH)/loader $(OSAX_PATH)/loader_x1 -output $(OSAX_PATH)/loader; \
 	fi
 	rm -f $(OSAX_PATH)/loader_x1

@@ -92,7 +92,7 @@ static char *rfs_unsupported_reason(pid_t pid)
     return reason;
 }
 
-static bool rfs_parse_pid(const char *target, pid_t *out_pid)
+bool rfs_parse_pid(const char *target, pid_t *out_pid)
 {
     if (!target || !*target) return false;
     for (const char *p = target; *p; ++p) {

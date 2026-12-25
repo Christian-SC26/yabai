@@ -274,7 +274,12 @@ static void parse_arguments(int argc, char **argv)
     }
 
     if (string_equals(argv[1], RFS_LOAD_OPT)) {
-        exit(argc > 2 ? scripting_addition_load_rfs((pid_t) atoi(argv[2])) : 1);
+        pid_t pid = 0;
+        if (argc != 3 || !rfs_parse_pid(argv[2], &pid)) {
+            warn("yabai: --load-rfs requires a single positive pid!\n");
+            exit(1);
+        }
+        exit(scripting_addition_load_rfs(pid));
     }
 
     if (string_equals(argv[1], RFS_CHECK_OPT)) {

@@ -372,6 +372,48 @@ static bool mach_loader_inject_payload(void)
     return false;
 }
 
+static bool scripting_addition_parse_uid(const char *str, uid_t *out_uid)
+{
+    if (!str || !*str) return false;
+    for (const char *p = str; *p; ++p) {
+        if (*p < '0' || *p > '9') return false;
+    }
+
+    errno = 0;
+    char *end = NULL;
+    unsigned long value = strtoul(str, &end, 10);
+    if (errno == ERANGE || !end || *end != '\0' || value > UINT_MAX) return false;
+
+    *out_uid = (uid_t) value;
+    return true;
+}
+
+static bool scripting_addition_proc_owned_by_uid(const struct proc_bsdshortinfo *info, uid_t uid)
+{
+    return info && info->pbsi_uid == uid && info->pbsi_ruid == uid && info->pbsi_svuid == uid;
+}
+
+static int scripting_addition_spawn_and_wait(char *const argv[])
+{
+    pid_t child = 0;
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY | O_APPEND, 0);
+    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY | O_APPEND, 0);
+
+    char *const envp[] = { NULL };
+    int spawn_err = posix_spawn(&child, argv[0], &actions, NULL, argv, envp);
+    posix_spawn_file_actions_destroy(&actions);
+    if (spawn_err != 0) return 1;
+
+    int status = 0;
+    while (waitpid(child, &status, 0) == -1) {
+        if (errno != EINTR) return 1;
+    }
+
+    return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : 1;
+}
+
 //
 // NOTE: loads the real fullscreen payload into an app, run as `sudo yabai --load-rfs <pid>` by the
 // daemon. Only into a process of the user that ran sudo, and only from the installed osax.
@@ -393,22 +435,22 @@ int scripting_addition_load_rfs(pid_t pid)
         return 1;
     }
 
+    uid_t sudo_uid = 0;
     struct proc_bsdshortinfo info;
-    char *sudo_uid = getenv("SUDO_UID");
-    if (pid <= 1 || proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info)) != sizeof(info) ||
-        !sudo_uid || info.pbsi_uid != (uid_t) strtoul(sudo_uid, NULL, 10)) {
+    if (pid <= 1 ||
+        !scripting_addition_parse_uid(getenv("SUDO_UID"), &sudo_uid) ||
+        proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info)) != sizeof(info) ||
+        !scripting_addition_proc_owned_by_uid(&info, sudo_uid)) {
         warn("yabai: real-fullscreen can only be loaded into a process of the user that ran sudo!\n");
         return 1;
     }
 
-    char cmd[MAXLEN];
-    snprintf(cmd, sizeof(cmd), "'%s' %d '%s'", osax_bin_loader, pid, osax_bin_rfs);
+    char pid_str[32], uid_str[32];
+    snprintf(pid_str, sizeof(pid_str), "%d", pid);
+    snprintf(uid_str, sizeof(uid_str), "%u", sudo_uid);
+    char *const argv[] = { osax_bin_loader, pid_str, osax_bin_rfs, uid_str, NULL };
 
-    FILE *handle = popen(cmd, "r");
-    if (!handle) return 1;
-
-    int result = pclose(handle);
-    if (!WIFEXITED(result) || WEXITSTATUS(result) != 0) {
+    if (scripting_addition_spawn_and_wait(argv) != 0) {
         warn("yabai: could not load real-fullscreen into pid %d!\n", pid);
         return 1;
     }
