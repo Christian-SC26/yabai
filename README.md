@@ -19,12 +19,10 @@ yabai loads a small library into the app for this, so it needs the [scripting ad
 
 ```sh
 sudo yabai --load-sa                             # installs the library next to the scripting addition
-sudo visudo -f /private/etc/sudoers.d/yabai-rfs  # add the row below
+echo "$(whoami) ALL=(root) NOPASSWD: sha256:$(shasum -a 256 "$(which yabai)" | cut -d " " -f 1) $(which yabai) --load-rfs [0-9]*" | sudo tee /private/etc/sudoers.d/yabai-rfs
 ```
 
-```
-<user> ALL=(root) NOPASSWD: /opt/homebrew/bin/yabai --load-rfs *
-```
+Pin the `sha256:` digest just like `--load-sa` (especially when `yabai` lives in a user-writable directory such as `/opt/homebrew/bin`), and refresh the hash after upgrading `yabai`.
 
 Toggle the focused window, from a key binding for example:
 

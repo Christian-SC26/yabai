@@ -96,10 +96,11 @@ if [ "$FILE_HASH" = "$EXPECTED_HASH" ]; then
     echo "  sudo visudo -f /private/etc/sudoers.d/yabai"
     echo ""
     echo "Sudoers file configuration row:"
-    echo "  $(whoami) ALL=(root) NOPASSWD: sha256:$(shasum -a 256 ${BIN_DIR}/yabai | cut -d " " -f 1) ${BIN_DIR}/yabai --load-sa"
+    YABAI_SHA256=$(shasum -a 256 "${BIN_DIR}/yabai" | cut -d " " -f 1)
+    echo "  $(whoami) ALL=(root) NOPASSWD: sha256:${YABAI_SHA256} ${BIN_DIR}/yabai --load-sa"
     echo ""
     echo "For real fullscreen (window --toggle real-fullscreen), also add:"
-    echo "  $(whoami) ALL=(root) NOPASSWD: ${BIN_DIR}/yabai --load-rfs *"
+    echo "  $(whoami) ALL=(root) NOPASSWD: sha256:${YABAI_SHA256} ${BIN_DIR}/yabai --load-rfs [0-9]*"
     echo ""
     echo "README: https://github.com/asmvik/yabai/wiki/Installing-yabai-(latest-release)#configure-scripting-addition"
 else
