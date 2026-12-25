@@ -641,6 +641,100 @@ CGError SLSGetCurrentCursorLocation(int cid, CGPoint *point)
     return r ? r(cid, point) : kCGErrorSuccess;
 }
 
+static bool g_mock_associated_windows_active = false;
+static int g_mock_associated_window_count = 0;
+static bool g_mock_window_query_null = false;
+static bool g_mock_window_iterator_null = false;
+static int g_mock_window_query_calls = 0;
+static CFTypeRef g_mock_window_query_obj = NULL;
+static CFTypeRef g_mock_window_iterator_obj = NULL;
+static struct { uint32_t parent; uint32_t child; } g_mock_window_relations[16];
+static int g_mock_window_relation_count = 0;
+static int g_mock_window_iterator_index = 0;
+
+CFArrayRef SLSCopyAssociatedWindows(int cid, uint32_t wid)
+{
+    if (g_mock_associated_windows_active) {
+        CFMutableArrayRef arr = CFArrayCreateMutable(NULL, g_mock_associated_window_count, &kCFTypeArrayCallBacks);
+        for (int i = 0; i < g_mock_associated_window_count; ++i) {
+            uint32_t entry = (uint32_t)(i + 1);
+            CFNumberRef num = CFNumberCreate(NULL, kCFNumberSInt32Type, &entry);
+            CFArrayAppendValue(arr, num);
+            CFRelease(num);
+        }
+        return arr;
+    }
+    typedef CFArrayRef (*real_fn)(int, uint32_t);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyAssociatedWindows");
+    return r ? r(cid, wid) : NULL;
+}
+
+CFTypeRef SLSWindowQueryWindows(int cid, CFArrayRef windows, int count)
+{
+    if (g_mock_associated_windows_active) {
+        ++g_mock_window_query_calls;
+        if (g_mock_window_query_null) return NULL;
+        g_mock_window_query_obj = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        return g_mock_window_query_obj;
+    }
+    typedef CFTypeRef (*real_fn)(int, CFArrayRef, int);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowQueryWindows");
+    return r ? r(cid, windows, count) : NULL;
+}
+
+CFTypeRef SLSWindowQueryResultCopyWindows(CFTypeRef window_query)
+{
+    if (g_mock_associated_windows_active && window_query && window_query == g_mock_window_query_obj) {
+        if (g_mock_window_iterator_null) return NULL;
+        g_mock_window_iterator_index = 0;
+        g_mock_window_iterator_obj = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        return g_mock_window_iterator_obj;
+    }
+    typedef CFTypeRef (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowQueryResultCopyWindows");
+    return r ? r(window_query) : NULL;
+}
+
+bool SLSWindowIteratorAdvance(CFTypeRef iterator)
+{
+    if (g_mock_associated_windows_active && iterator && iterator == g_mock_window_iterator_obj) {
+        if (g_mock_window_iterator_index < g_mock_window_relation_count) {
+            ++g_mock_window_iterator_index;
+            return true;
+        }
+        return false;
+    }
+    typedef bool (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorAdvance");
+    return r ? r(iterator) : false;
+}
+
+uint32_t SLSWindowIteratorGetParentID(CFTypeRef iterator)
+{
+    if (g_mock_associated_windows_active && iterator && iterator == g_mock_window_iterator_obj && g_mock_window_iterator_index > 0) {
+        return g_mock_window_relations[g_mock_window_iterator_index - 1].parent;
+    }
+    typedef uint32_t (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorGetParentID");
+    return r ? r(iterator) : 0;
+}
+
+uint32_t SLSWindowIteratorGetWindowID(CFTypeRef iterator)
+{
+    if (g_mock_associated_windows_active && iterator && iterator == g_mock_window_iterator_obj && g_mock_window_iterator_index > 0) {
+        return g_mock_window_relations[g_mock_window_iterator_index - 1].child;
+    }
+    typedef uint32_t (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorGetWindowID");
+    return r ? r(iterator) : 0;
+}
+
 //
 // NOTE: no accessibility observer is ever registered with another process
 // during the tests; registration succeeds unless a test asks it to fail.
@@ -1646,7 +1740,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(configuresScrollEdgeSwitchOnAndOff)                             \
     ANGRY_ENTRY(triggersEdgePushAfterCrossingThresholdAndRespectsCooldown)      \
     ANGRY_ENTRY(ignoresEdgePushInCornersAndBesideNeighborDisplay)               \
-    ANGRY_ENTRY(switchesScrollColumnOnMouseEdgePush)
+    ANGRY_ENTRY(switchesScrollColumnOnMouseEdgePush)                            \
+    ANGRY_ENTRY(appliesWindowLayerSafelyWhenAssociatedWindowsEmpty)             \
+    ANGRY_ENTRY(appliesWindowLayerSafelyWhenQueryOrIteratorIsNull)              \
+    ANGRY_ENTRY(appliesWindowLayerToNestedChildrenWithinRelationBounds)         \
+    ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)
 
 static struct test {
     char *name;
@@ -1726,6 +1824,15 @@ static void tests_reset_shared_state(void)
     g_mock_window_at_point_wid = 0;
     g_mock_cursor_location_active = false;
     g_mock_cursor_location = CGPointZero;
+    g_mock_associated_windows_active = false;
+    g_mock_associated_window_count = 0;
+    g_mock_window_query_null = false;
+    g_mock_window_iterator_null = false;
+    g_mock_window_query_calls = 0;
+    g_mock_window_query_obj = NULL;
+    g_mock_window_iterator_obj = NULL;
+    g_mock_window_relation_count = 0;
+    g_mock_window_iterator_index = 0;
     g_mock_ax_cannot_complete = false;
     g_mouse_state.ffm_window_id = 0;
     g_mouse_state.ffm_pending_window_id = 0;

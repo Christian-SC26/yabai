@@ -2475,3 +2475,177 @@ ANGRY_TEST(keepsSwappedWindowsManagedAfterCrossSpaceSwap)
                      a_in_b,
                      b_in_a);
 }
+
+struct angry_layer_sa_server
+{
+    int fd;
+    int stop_pipe[2];
+    pthread_t thread;
+    struct { uint32_t wid; int layer; } calls[16];
+    int count;
+};
+
+static void *angry_layer_sa_server_run(void *context)
+{
+    struct angry_layer_sa_server *server = context;
+    for (;;) {
+        struct pollfd pfds[2] = {
+            { .fd = server->fd, .events = POLLIN },
+            { .fd = server->stop_pipe[0], .events = POLLIN },
+        };
+        if (poll(pfds, 2, 1000) <= 0) break;
+        if (pfds[0].revents & POLLIN) {
+            int client = accept(server->fd, NULL, NULL);
+            if (client == -1) continue;
+            char payload[64] = {0};
+            int len = (int)recv(client, payload, sizeof(payload), 0);
+            if (len >= 11 && (uint8_t)payload[2] == SA_OPCODE_WINDOW_LAYER && server->count < 16) {
+                uint32_t wid = 0;
+                int layer = 0;
+                memcpy(&wid, payload + 3, sizeof(wid));
+                memcpy(&layer, payload + 7, sizeof(layer));
+                server->calls[server->count].wid = wid;
+                server->calls[server->count].layer = layer;
+                ++server->count;
+            }
+            char done = 1;
+            send(client, &done, 1, 0);
+            close(client);
+            continue;
+        }
+        if (pfds[1].revents & POLLIN) break;
+    }
+    return NULL;
+}
+
+static void angry_layer_sa_server_begin(struct angry_layer_sa_server *server)
+{
+    memset(server, 0, sizeof(*server));
+    pipe(server->stop_pipe);
+    unlink(g_sa_socket_file);
+    struct sockaddr_un addr = { .sun_family = AF_UNIX };
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", g_sa_socket_file);
+    server->fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    bind(server->fd, (struct sockaddr *) &addr, sizeof(addr));
+    listen(server->fd, 8);
+    pthread_create(&server->thread, NULL, angry_layer_sa_server_run, server);
+}
+
+static void angry_layer_sa_server_end(struct angry_layer_sa_server *server)
+{
+    char stop = 1;
+    write(server->stop_pipe[1], &stop, 1);
+    pthread_join(server->thread, NULL);
+    close(server->stop_pipe[0]);
+    close(server->stop_pipe[1]);
+    close(server->fd);
+    unlink(g_sa_socket_file);
+}
+
+ANGRY_TEST(appliesWindowLayerSafelyWhenAssociatedWindowsEmpty)
+{
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    g_mock_associated_windows_active = true;
+    g_mock_associated_window_count = 0;
+
+    struct window win = { .id = 94101, .layer = LAYER_NORMAL };
+    bool ok = window_manager_set_window_layer(&win, LAYER_ABOVE);
+
+    angry_layer_sa_server_end(&server);
+
+    ANGRY_ASSERT_ALL("expected empty associated window list to return early without querying SkyLight or overflowing check_list",
+                     ok,
+                     g_mock_window_query_calls == 0,
+                     server.count == 1,
+                     server.calls[0].wid == win.id,
+                     server.calls[0].layer == LAYER_ABOVE);
+}
+
+ANGRY_TEST(appliesWindowLayerSafelyWhenQueryOrIteratorIsNull)
+{
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    g_mock_associated_windows_active = true;
+    g_mock_associated_window_count = 2;
+    g_mock_window_query_null = true;
+
+    struct window win = { .id = 94102, .layer = LAYER_NORMAL };
+    bool ok_null_query = window_manager_set_window_layer(&win, LAYER_BELOW);
+
+    g_mock_window_query_null = false;
+    g_mock_window_iterator_null = true;
+    bool ok_null_iter = window_manager_set_window_layer(&win, LAYER_ABOVE);
+
+    angry_layer_sa_server_end(&server);
+
+    ANGRY_ASSERT_ALL("expected null query or null iterator from SkyLight to be handled cleanly",
+                     ok_null_query,
+                     ok_null_iter,
+                     g_mock_window_query_calls == 2,
+                     server.count == 2,
+                     server.calls[0].layer == LAYER_BELOW,
+                     server.calls[1].layer == LAYER_ABOVE);
+}
+
+ANGRY_TEST(appliesWindowLayerToNestedChildrenWithinRelationBounds)
+{
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    g_mock_associated_windows_active = true;
+    g_mock_associated_window_count = 2;
+    g_mock_window_relation_count = 2;
+    g_mock_window_relations[0] = (typeof(g_mock_window_relations[0])) { .parent = 94110, .child = 94111 };
+    g_mock_window_relations[1] = (typeof(g_mock_window_relations[0])) { .parent = 94111, .child = 94112 };
+
+    struct window win = { .id = 94110, .layer = LAYER_NORMAL };
+    bool ok_chain = window_manager_set_window_layer(&win, LAYER_ABOVE);
+
+    g_mock_associated_window_count = 4;
+    g_mock_window_relation_count = 1;
+    g_mock_window_relations[0] = (typeof(g_mock_window_relations[0])) { .parent = 94120, .child = 94121 };
+
+    struct window sparse = { .id = 94120, .layer = LAYER_NORMAL };
+    bool ok_sparse = window_manager_set_window_layer(&sparse, LAYER_BELOW);
+
+    angry_layer_sa_server_end(&server);
+
+    ANGRY_ASSERT_ALL("expected full descendant chains and sparse relation lists to stay within check_list and relation_count bounds",
+                     ok_chain,
+                     ok_sparse,
+                     server.count == 5,
+                     server.calls[0].wid == 94110 && server.calls[0].layer == LAYER_ABOVE,
+                     server.calls[1].wid == 94111 && server.calls[1].layer == LAYER_ABOVE,
+                     server.calls[2].wid == 94112 && server.calls[2].layer == LAYER_ABOVE,
+                     server.calls[3].wid == 94120 && server.calls[3].layer == LAYER_BELOW,
+                     server.calls[4].wid == 94121 && server.calls[4].layer == LAYER_BELOW);
+}
+
+ANGRY_TEST(appliesWindowLayerWithoutLoopingOnCyclicRelations)
+{
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    g_mock_associated_windows_active = true;
+    g_mock_associated_window_count = 4;
+    g_mock_window_relation_count = 4;
+    g_mock_window_relations[0] = (typeof(g_mock_window_relations[0])) { .parent = 94130, .child = 94130 };
+    g_mock_window_relations[1] = (typeof(g_mock_window_relations[0])) { .parent = 94130, .child = 94131 };
+    g_mock_window_relations[2] = (typeof(g_mock_window_relations[0])) { .parent = 94131, .child = 94130 };
+    g_mock_window_relations[3] = (typeof(g_mock_window_relations[0])) { .parent = 94131, .child = 94131 };
+
+    struct window win = { .id = 94130, .layer = LAYER_NORMAL };
+    bool ok = window_manager_set_window_layer(&win, LAYER_AUTO);
+
+    angry_layer_sa_server_end(&server);
+
+    ANGRY_ASSERT_ALL("expected self-loops and parent-child cycles to skip already visited windows",
+                     ok,
+                     server.count == 2,
+                     server.calls[0].wid == 94130,
+                     server.calls[1].wid == 94131,
+                     server.calls[1].layer == LAYER_NORMAL);
+}
