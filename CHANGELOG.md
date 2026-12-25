@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **`focus_follows_mouse_delay`**: waits for the given number of seconds with the mouse over another window or display before `focus_follows_mouse` switches focus to it (`0.0`, the default, switches immediately). Leaving the window, clicking, scrolling, or changing focus cancels the pending switch ([#45](https://github.com/Christian-SC26/yabai/issues/45))
 
 ## [7.14.0] - 2026-12-23
 ### Added

@@ -27,6 +27,7 @@ yabai -m config                                 \
     menubar_opacity              1.0            \
     mouse_follows_focus          off            \
     focus_follows_mouse          off            \
+    focus_follows_mouse_delay    0.0            \
     display_arrangement_order    default        \
     window_origin_display        default        \
     window_placement             second_child   \
