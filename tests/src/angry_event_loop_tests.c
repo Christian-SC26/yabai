@@ -1019,3 +1019,59 @@ ANGRY_TEST(cancelsPendingHoverOnMouseDownAndFocusChange)
                      pending_before_focus == b.id,
                      pending_after_focus == 0);
 }
+
+ANGRY_TEST(switchesScrollColumnOnMouseEdgePush)
+{
+    uint32_t did = display_manager_main_display_id();
+    uint64_t sid = display_space_id(did);
+    struct view *existing_view = space_manager_find_view(&g_space_manager, sid);
+
+    struct application app = { .pid = 4508 };
+    struct window left_w  = angry_make_ffm_window(94120, &app);
+    struct window right_w = angry_make_ffm_window(94121, &app);
+    struct window_node root = { .split = SPLIT_Y, .area = { 0, 0, 1512, 982 } };
+    struct window_node a = { .parent = &root, .area = { 0, 0, 1512, 982 }, .window_count = 1, .window_list = { left_w.id }, .window_order = { left_w.id }, .zoom = &root };
+    struct window_node b = { .parent = &root, .area = { 1524, 0, 756, 982 }, .window_count = 1, .window_list = { right_w.id }, .window_order = { right_w.id } };
+    root.left = &a;
+    root.right = &b;
+
+    struct view view = { .sid = sid, .layout = VIEW_SCROLL, .root = &root };
+    if (existing_view) table_remove(&g_space_manager.view, &sid);
+    table_add(&g_space_manager.view, &sid, &view);
+    table_add(&g_window_manager.window, &left_w.id, &left_w);
+    table_add(&g_window_manager.window, &right_w.id, &right_w);
+    table_add(&g_window_manager.managed_window, &left_w.id, &view);
+    table_add(&g_window_manager.managed_window, &right_w.id, &view);
+
+    bool saved_edge = g_window_manager.scroll_edge_switch;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.scroll_edge_switch = true;
+    g_window_manager.focused_window_id = left_w.id;
+
+    EVENT_HANDLER_MOUSE_EDGE_PUSH((void *)(uintptr_t) did, 1);
+    uint32_t after_right_push = g_mock_front_process_wid;
+
+    g_window_manager.focused_window_id = right_w.id;
+    EVENT_HANDLER_MOUSE_EDGE_PUSH((void *)(uintptr_t) did, -1);
+    uint32_t after_left_push = g_mock_front_process_wid;
+
+    // Does nothing when disabled.
+    g_mock_front_process_count = 0;
+    g_window_manager.scroll_edge_switch = false;
+    EVENT_HANDLER_MOUSE_EDGE_PUSH((void *)(uintptr_t) did, -1);
+    int count_when_disabled = g_mock_front_process_count;
+
+    g_window_manager.scroll_edge_switch = saved_edge;
+    g_window_manager.focused_window_id = saved_focus;
+    table_remove(&g_window_manager.managed_window, &right_w.id);
+    table_remove(&g_window_manager.managed_window, &left_w.id);
+    table_remove(&g_window_manager.window, &right_w.id);
+    table_remove(&g_window_manager.window, &left_w.id);
+    table_remove(&g_space_manager.view, &sid);
+    if (existing_view) table_add(&g_space_manager.view, &sid, existing_view);
+
+    ANGRY_ASSERT_ALL("expected MOUSE_EDGE_PUSH to switch scroll columns east and west when enabled",
+                     after_right_push == right_w.id,
+                     after_left_push == left_w.id,
+                     count_when_disabled == 0);
+}

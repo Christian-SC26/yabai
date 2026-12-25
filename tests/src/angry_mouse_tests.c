@@ -423,3 +423,49 @@ ANGRY_TEST(checksAllApplicationsTrustWithoutPromptOnMouseTap)
                      g_mock_ax_last_prompt == false,
                      g_mock_ax_last_target_all == has_target_api);
 }
+
+ANGRY_TEST(triggersEdgePushAfterCrossingThresholdAndRespectsCooldown)
+{
+    struct mouse_state ms = {0};
+    CGRect bounds = CGRectMake(0, 0, 1512, 982);
+    CGPoint right = CGPointMake(1511, 500);
+
+    int r1 = mouse_edge_push_step(&ms, right, 30.0f, bounds, false, false, 1000);
+    int r2 = mouse_edge_push_step(&ms, right, 35.0f, bounds, false, false, 1020);
+    int r3 = mouse_edge_push_step(&ms, right, 80.0f, bounds, false, false, 1100);
+    int r4 = mouse_edge_push_step(&ms, right, 65.0f, bounds, false, false, 1400);
+    // Moving away past re-arm distance clears cooldown immediately.
+    mouse_edge_push_step(&ms, CGPointMake(1450, 500), -40.0f, bounds, false, false, 1420);
+    int r5 = mouse_edge_push_step(&ms, right, 65.0f, bounds, false, false, 1450);
+
+    ANGRY_ASSERT_ALL("expected edge push to trigger once over threshold, hold during cooldown, and re-arm after cooldown or moving inward",
+                     r1 == 0,
+                     r2 == 1,
+                     r3 == 0,
+                     r4 == 1,
+                     r5 == 1);
+}
+
+ANGRY_TEST(ignoresEdgePushInCornersAndBesideNeighborDisplay)
+{
+    struct mouse_state ms = {0};
+    CGRect bounds = CGRectMake(0, 0, 1512, 982);
+
+    int top_corner = mouse_edge_push_step(&ms, CGPointMake(0, 10), -100.0f, bounds, false, false, 1000);
+    int bot_corner = mouse_edge_push_step(&ms, CGPointMake(1511, 970), 100.0f, bounds, false, false, 1020);
+    int left_neighbor = mouse_edge_push_step(&ms, CGPointMake(0, 500), -100.0f, bounds, true, false, 1040);
+    int right_neighbor = mouse_edge_push_step(&ms, CGPointMake(1511, 500), 100.0f, bounds, false, true, 1060);
+    // Partial push followed by timeout resets accumulation.
+    int before_timeout = mouse_edge_push_step(&ms, CGPointMake(0, 500), -40.0f, bounds, false, false, 1100);
+    int after_timeout  = mouse_edge_push_step(&ms, CGPointMake(0, 500), -40.0f, bounds, false, false, 1500);
+    int left_trigger   = mouse_edge_push_step(&ms, CGPointMake(0, 500), -30.0f, bounds, false, false, 1520);
+
+    ANGRY_ASSERT_ALL("expected corner deadzones, adjacent displays, and pause timeouts to prevent false edge switches",
+                     top_corner == 0,
+                     bot_corner == 0,
+                     left_neighbor == 0,
+                     right_neighbor == 0,
+                     before_timeout == 0,
+                     after_timeout == 0,
+                     left_trigger == -1);
+}

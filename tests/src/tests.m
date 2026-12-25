@@ -1639,7 +1639,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(resetsPendingHoverTimerWhenMovingToDifferentWindow)             \
     ANGRY_ENTRY(cancelsPendingHoverWhenMovingBackToFocusedWindow)               \
     ANGRY_ENTRY(skipsDelayedFocusWhenCursorLeftTargetBeforeTimerFired)          \
-    ANGRY_ENTRY(cancelsPendingHoverOnMouseDownAndFocusChange)
+    ANGRY_ENTRY(cancelsPendingHoverOnMouseDownAndFocusChange)                   \
+    ANGRY_ENTRY(configuresScrollEdgeSwitchOnAndOff)                             \
+    ANGRY_ENTRY(triggersEdgePushAfterCrossingThresholdAndRespectsCooldown)      \
+    ANGRY_ENTRY(ignoresEdgePushInCornersAndBesideNeighborDisplay)               \
+    ANGRY_ENTRY(switchesScrollColumnOnMouseEdgePush)
 
 static struct test {
     char *name;

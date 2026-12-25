@@ -495,3 +495,34 @@ ANGRY_TEST(configuresFocusFollowsMouseDelayWithFloatAndInt) {
                      strstr(err1, "unknown value") != NULL,
                      strstr(err2, "unknown value") != NULL);
 }
+
+ANGRY_TEST(configuresScrollEdgeSwitchOnAndOff) {
+    bool saved = g_window_manager.scroll_edge_switch;
+    window_manager_set_scroll_edge_switch(&g_window_manager, false);
+
+    char q0[64] = {0}, q1[64] = {0}, q2[64] = {0}, err[256] = {0}, sink[128] = {0};
+    char query[]   = "config\0scroll_edge_switch\0\0";
+    char set_on[]  = "config\0scroll_edge_switch\0on\0\0";
+    char set_off[] = "config\0scroll_edge_switch\0off\0\0";
+    char set_bad[] = "config\0scroll_edge_switch\0maybe\0\0";
+
+    FILE *f;
+    f = fmemopen(q0, sizeof(q0), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_on); fclose(f);
+    bool enabled_on = g_mouse_state.edge_switch_enabled;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_off); fclose(f);
+    bool enabled_off = g_mouse_state.edge_switch_enabled;
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(err, sizeof(err), "w"); handle_message(f, set_bad); fclose(f);
+
+    window_manager_set_scroll_edge_switch(&g_window_manager, saved);
+
+    ANGRY_ASSERT_ALL("expected scroll_edge_switch to toggle on/off and reject unknown values",
+                     strcmp(q0, "off\n") == 0,
+                     enabled_on == true,
+                     strcmp(q1, "on\n") == 0,
+                     enabled_off == false,
+                     strcmp(q2, "off\n") == 0,
+                     strstr(err, "unknown value") != NULL);
+}
