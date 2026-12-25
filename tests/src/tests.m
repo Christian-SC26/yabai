@@ -274,6 +274,21 @@ int posix_spawn(pid_t *restrict pid, const char *restrict path,
 }
 
 //
+// NOTE: the process that posix_spawn did not start has the pid 0, and ended well.
+//
+pid_t waitpid(pid_t pid, int *status, int options)
+{
+    if (!pid) {
+        if (status) *status = 0;
+        return 0;
+    }
+
+    static pid_t (*real_fn)(pid_t, int *, int) = NULL;
+    if (!real_fn) real_fn = (pid_t (*)(pid_t, int *, int)) dlsym(RTLD_NEXT, "waitpid");
+    return real_fn(pid, status, options);
+}
+
+//
 // NOTE: the calls through which yabai changes the session (focus, spaces,
 // window order, alpha, level, transforms, the cursor, synthesized events,
 // accessibility writes) never reach the system during the tests. The fakes
@@ -1466,7 +1481,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(configuresOsaxFilesystemPathsProperly)                          \
     ANGRY_ENTRY(failsToCreateOsaxDirectoryWithoutRootPrivileges)                \
     ANGRY_ENTRY(writesAndRemovesTemporaryOsaxFile)                              \
-    ANGRY_ENTRY(preparesOsaxBinariesPermissionsAndSignatures)                   \
+    ANGRY_ENTRY(signsOsaxBinariesWithoutLookingInThePath)                       \
+    ANGRY_ENTRY(makesOsaxBinaryExecutable)                                      \
     ANGRY_ENTRY(restartsDockApplicationSafelyWithSwizzledTerminate)             \
     ANGRY_ENTRY(configuresSocketPathWhenRunningUnderSudo)                       \
     ANGRY_ENTRY(removesOsaxInstallationReturningStatusCode)                     \

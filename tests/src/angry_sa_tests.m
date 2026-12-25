@@ -33,12 +33,26 @@ ANGRY_TEST(writesAndRemovesTemporaryOsaxFile)
     ANGRY_ASSERT(written, "expected writing temporary test file to succeed");
 }
 
-ANGRY_TEST(preparesOsaxBinariesPermissionsAndSignatures)
+ANGRY_TEST(signsOsaxBinariesWithoutLookingInThePath)
 {
     scripting_addition_set_path();
+    g_mock_system_log[0] = '\0';
     scripting_addition_prepare_binaries();
-    ANGRY_ASSERT(strstr(g_mock_system_log, "chmod +x /Library/ScriptingAdditions/yabai.osax/Contents/MacOS/loader\n") != NULL,
-                 "expected the loader binary to be made executable");
+    ANGRY_ASSERT(strcmp(g_mock_system_log, "/usr/bin/codesign -f -s - /Library/ScriptingAdditions/yabai.osax/Contents/MacOS/loader\n"
+                                           "/usr/bin/codesign -f -s - /Library/ScriptingAdditions/yabai.osax/Contents/Resources/payload.bundle/Contents/MacOS/payload\n"
+                                           "/usr/bin/codesign -f -s - /Library/ScriptingAdditions/yabai.osax/Contents/Resources/rfs.dylib\n") == 0,
+                 "expected root to sign the binaries with the codesign of macOS, and to run nothing else");
+}
+
+ANGRY_TEST(makesOsaxBinaryExecutable)
+{
+    char file[] = "/tmp/yabai_test_binary_XXXXXX";
+    int fd = mkstemp(file);
+    close(fd);
+    scripting_addition_prepare_binary(file, true);
+    bool is_executable = access(file, X_OK) == 0;
+    unlink(file);
+    ANGRY_ASSERT_ALL("expected the binary to be made executable", fd != -1, is_executable);
 }
 
 ANGRY_TEST(restartsDockApplicationSafelyWithSwizzledTerminate)
@@ -71,8 +85,12 @@ ANGRY_TEST(configuresSocketPathWhenRunningUnderSudo)
 
 ANGRY_TEST(removesOsaxInstallationReturningStatusCode)
 {
+    scripting_addition_set_path();
+    g_mock_system_log[0] = '\0';
     bool removed = scripting_addition_remove();
-    ANGRY_ASSERT(removed, "expected scripting addition remove call to exit cleanly");
+    ANGRY_ASSERT_ALL("expected root to remove the scripting addition with the rm of macOS",
+                     removed,
+                     strcmp(g_mock_system_log, "/bin/rm -rf /Library/ScriptingAdditions/yabai.osax\n") == 0);
 }
 
 ANGRY_TEST(handlesOsaxInstallationFailureGracefully)
