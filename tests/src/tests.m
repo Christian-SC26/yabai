@@ -420,6 +420,7 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 // (and, if it asks, a fullscreen button) of its own.
 //
 static AXUIElementRef g_mock_ax_window;
+static bool g_mock_ax_invalid_ui_element;
 static void *g_mock_ax_observed_context;
 static int g_mock_ax_removed;
 
@@ -453,6 +454,7 @@ static bool g_mock_ax_fullscreen_button;
 AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
 {
     if (g_mock_ax_window) {
+        if (g_mock_ax_invalid_ui_element && element == g_mock_ax_window) return kAXErrorInvalidUIElement;
         if (CFEqual(attribute, kAXWindowsAttribute)) {
             const void *refs[] = { element, g_mock_ax_window };
             *value = CFArrayCreate(NULL, refs, 2, &kCFTypeArrayCallBacks);
@@ -485,6 +487,7 @@ int usleep(useconds_t usec)
     return r ? r(usec) : 0;
 }
 
+static bool g_mock_window_on_no_space;
 static uint64_t g_mock_active_space = 0;
 uint64_t SLSGetActiveSpace(int cid)
 {
@@ -497,6 +500,7 @@ uint64_t SLSGetActiveSpace(int cid)
 
 uint64_t SLSManagedDisplayGetCurrentSpace(int cid, CFStringRef uuid)
 {
+    if (g_mock_window_on_no_space) return 0;
     if (g_mock_active_space) return g_mock_active_space;
     typedef uint64_t (*real_fn)(int, CFStringRef);
     static real_fn r = NULL;
@@ -541,6 +545,7 @@ static void angry_place_window(uint32_t wid, uint64_t sid)
 
 CFArrayRef SLSCopySpacesForWindows(int cid, int selector, CFArrayRef window_list)
 {
+    if (g_mock_window_on_no_space) return NULL;
     if (CFArrayGetCount(window_list) == 1) {
         uint32_t wid = 0;
         CFNumberGetValue(CFArrayGetValueAtIndex(window_list, 0), kCFNumberSInt32Type, &wid);
@@ -1715,6 +1720,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(keepsActivationInMissionControlAfterClick)                      \
     ANGRY_ENTRY(ignoresDuplicateMissionControlExitAfterUserSpaceSwitch)         \
     ANGRY_ENTRY(untilesOrderedOutWindowDuringSpaceValidation)                   \
+    ANGRY_ENTRY(skipsSyntheticDestroyForLiveWindowOffSpace)                     \
+    ANGRY_ENTRY(postsSyntheticDestroyForInvalidAXWindowOffSpace)                \
     ANGRY_ENTRY(keepsOrderedInWindowOnSameSpaceDuringSpaceValidation)           \
     ANGRY_ENTRY(untilesOrderedOutWindowOnSlsWindowHidden)                       \
     ANGRY_ENTRY(ignoresSlsWindowHiddenOnInvisibleSpace)                         \
@@ -1855,6 +1862,7 @@ static void tests_reset_shared_state(void)
     g_mock_ax_last_target_all = false;
     g_mock_sa_skip_shadow = false;
     g_mock_ax_window = NULL;
+    g_mock_ax_invalid_ui_element = false;
     g_mock_ax_observed_context = NULL;
     g_mock_ax_removed = 0;
     g_mock_ax_read = false;
@@ -1862,6 +1870,7 @@ static void tests_reset_shared_state(void)
     g_mock_ax_fullscreen_button = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
+    g_mock_window_on_no_space = false;
     g_mock_dispatch_after = false;
     g_mock_dispatch_after_count = 0;
     g_mock_window_at_point_active = false;

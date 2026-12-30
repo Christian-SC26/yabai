@@ -1373,6 +1373,67 @@ ANGRY_TEST(untilesOrderedOutWindowDuringSpaceValidation)
                      g_mock_event_post_count == 0);
 }
 
+ANGRY_TEST(skipsSyntheticDestroyForLiveWindowOffSpace)
+{
+    uint64_t sid = 0x7E575012ULL;
+    struct application app = { .pid = 4412 };
+    struct window win = { .id = 94012, .application = &app, .ref = (AXUIElementRef) CFSTR("live"), .role = kAXWindowRole };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    g_mock_ax_window = win.ref;
+    g_mock_window_on_no_space = true;
+    struct event *before = angry_last_posted_event();
+
+    window_manager_validate_windows_on_space(&g_window_manager, &view, NULL, 0);
+
+    bool still_tracked = window_manager_find_window(&g_window_manager, win.id) != NULL;
+    bool id_kept = win.id_ptr == &win.id;
+    bool no_post = angry_last_posted_event() == before;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected a window on no space with a live AX element not to be destroyed",
+                     still_tracked,
+                     id_kept,
+                     no_post,
+                     root.window_count == 0);
+}
+
+ANGRY_TEST(postsSyntheticDestroyForInvalidAXWindowOffSpace)
+{
+    uint64_t sid = 0x7E575013ULL;
+    struct application app = { .pid = 4413 };
+    struct window win = { .id = 94013, .application = &app, .ref = (AXUIElementRef) CFSTR("gone") };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    g_mock_ax_window = win.ref;
+    g_mock_ax_invalid_ui_element = true;
+    g_mock_window_on_no_space = true;
+    struct event *before = angry_last_posted_event();
+
+    window_manager_validate_windows_on_space(&g_window_manager, &view, NULL, 0);
+
+    bool posted = angry_last_posted_event() != before && angry_last_posted_event()->type == WINDOW_DESTROYED;
+    bool id_cleared = win.id_ptr == NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected an invalid AX window on no space to post WINDOW_DESTROYED",
+                     posted,
+                     id_cleared,
+                     root.window_count == 0);
+}
+
 ANGRY_TEST(keepsOrderedInWindowOnSameSpaceDuringSpaceValidation)
 {
     uint64_t sid = 0x7E575011ULL;
