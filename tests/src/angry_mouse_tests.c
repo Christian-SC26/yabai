@@ -390,6 +390,81 @@ ANGRY_TEST(refreshesEveryStackIndicatorInViewAfterMouseWarp) {
                      bystander.stack_indicator.id == 0);
 }
 
+ANGRY_TEST(avoidsDuplicateCapturesWhenWarpingInSameView)
+{
+    uint64_t sid = 0x7E575040ULL;
+    struct application app = { .pid = 4440, .ref = AXUIElementCreateApplication(getpid()) };
+    struct window a = { .id = 94101, .application = &app, .ref = AXUIElementCreateApplication(getpid()) };
+    struct window b = { .id = 94102, .application = &app, .ref = AXUIElementCreateApplication(getpid()) };
+    struct window c = { .id = 94103, .application = &app, .ref = AXUIElementCreateApplication(getpid()) };
+    struct window d = { .id = 94104, .application = &app, .ref = AXUIElementCreateApplication(getpid()) };
+    a.id_ptr = &a.id; b.id_ptr = &b.id; c.id_ptr = &c.id; d.id_ptr = &d.id;
+
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    struct window_node *left = calloc(1, sizeof(struct window_node));
+    struct window_node *right = calloc(1, sizeof(struct window_node));
+    struct window_node *na = calloc(1, sizeof(struct window_node));
+    struct window_node *nd = calloc(1, sizeof(struct window_node));
+    struct window_node *nb = calloc(1, sizeof(struct window_node));
+    struct window_node *nc = calloc(1, sizeof(struct window_node));
+    *na = (struct window_node) { .parent = left, .window_count = 1, .window_list = { a.id }, .window_order = { a.id } };
+    *nd = (struct window_node) { .parent = left, .window_count = 1, .window_list = { d.id }, .window_order = { d.id } };
+    *nb = (struct window_node) { .parent = right, .window_count = 1, .window_list = { b.id }, .window_order = { b.id } };
+    *nc = (struct window_node) { .parent = right, .window_count = 1, .window_list = { c.id }, .window_order = { c.id } };
+    root->split = SPLIT_X;
+    root->ratio = 0.5f;
+    root->left = left;
+    root->right = right;
+    left->parent = root;
+    right->parent = root;
+    left->split = SPLIT_Y;
+    left->ratio = 0.5f;
+    left->left = na;
+    left->right = nd;
+    right->split = SPLIT_Y;
+    right->ratio = 0.5f;
+    right->left = nb;
+    right->right = nc;
+
+    struct view view = { .sid = sid, .root = root, .layout = VIEW_BSP, .auto_balance = SPLIT_NONE };
+    view_update(&view);
+
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+    table_add(&g_window_manager.window, &c.id, &c);
+    table_add(&g_window_manager.window, &d.id, &d);
+
+    bool saved_ax_read = g_mock_ax_read;
+    float saved_duration = g_window_manager.window_animation_duration;
+    bool saved_constraints = g_space_manager.window_size_constraints;
+    g_mock_ax_read = true;
+    g_window_manager.window_animation_duration = 0.0f;
+    g_space_manager.window_size_constraints = false;
+    int writes_before = g_mock_ax_write_count;
+
+    mouse_drop_action_warp(&g_window_manager, &view, na, &a, &view, nb, &b, SPLIT_Y, CHILD_SECOND);
+    int writes = g_mock_ax_write_count - writes_before;
+    bool a_present = view_find_window_node(&view, a.id) != NULL;
+    bool b_present = view_find_window_node(&view, b.id) != NULL;
+
+    g_mock_ax_read = saved_ax_read;
+    g_window_manager.window_animation_duration = saved_duration;
+    g_space_manager.window_size_constraints = saved_constraints;
+
+    window_node_destroy(root);
+    table_remove(&g_window_manager.window, &a.id);
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &c.id);
+    table_remove(&g_window_manager.window, &d.id);
+    CFRelease(a.ref); CFRelease(b.ref); CFRelease(c.ref); CFRelease(d.ref);
+    CFRelease(app.ref);
+
+    ANGRY_ASSERT_ALL("same-view warp must capture each window once",
+                     a_present,
+                     b_present,
+                     writes == 12);
+}
+
 ANGRY_TEST(reenablesMouseTapWhileTrusted)
 {
     struct mouse_state state = {0};

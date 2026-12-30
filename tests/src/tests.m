@@ -1765,6 +1765,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(retriesIconLoadAfterApplicationWasNotYetRunning)                 \
     ANGRY_ENTRY(dropsStackIndicatorOfNodeLeftWithOneWindowAfterMouseSwap)       \
     ANGRY_ENTRY(refreshesEveryStackIndicatorInViewAfterMouseWarp)               \
+    ANGRY_ENTRY(avoidsDuplicateCapturesWhenWarpingInSameView)                   \
     ANGRY_ENTRY(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)     \
     ANGRY_ENTRY(keepsWindowManagedAfterCrossSpaceWarp)                          \
     ANGRY_ENTRY(swapsColumnsOnlyInScrollAndAccordionLayouts)                    \

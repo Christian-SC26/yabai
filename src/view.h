@@ -390,6 +390,13 @@ struct window_node *window_node_find_last_leaf(struct window_node *root);
 struct window_node *window_node_find_prev_leaf(struct window_node *node);
 struct window_node *window_node_find_next_leaf(struct window_node *node);
 void window_node_capture_windows(struct window_node *node, struct window_capture **window_list);
+static inline bool window_node_is_ancestor_of(const struct window_node *ancestor, const struct window_node *node)
+{
+    for (; node; node = node->parent) {
+        if (node == ancestor) return true;
+    }
+    return false;
+}
 
 struct window_node *view_find_window_node_in_direction(struct view *view, struct window_node *source, int direction);
 struct window_node *view_find_window_node(struct view *view, uint32_t window_id);
