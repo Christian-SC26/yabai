@@ -428,6 +428,51 @@ ANGRY_TEST(rejectsToggleOfMissingWindow) {
     ANGRY_ASSERT(strstr(buf, "could not locate the window to act on") != NULL, "expected toggling a window that does not exist to be refused");
 }
 
+ANGRY_TEST(rejectsWindowRefreshWithExtraArguments) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--refresh\0" "extra\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+    ANGRY_ASSERT(strstr(buf, "does not accept additional arguments") != NULL,
+                 "expected window --refresh to reject extra arguments");
+}
+
+ANGRY_TEST(queuesUntrackedWindowsOnWindowRefreshWithoutFocusedWindow) {
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 0;
+
+    struct application app = { .pid = 4497, .ref = AXUIElementCreateApplication(0x7ffffff8) };
+    AXUIElementRef visible = AXUIElementCreateApplication(0x7ffffff9);
+    struct window tracked = { .id = 94092 };
+    table_add(&g_window_manager.application, &app.pid, &app);
+    table_add(&g_window_manager.window, &tracked.id, &tracked);
+    g_mock_ax_window = visible;
+
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--refresh\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    struct event *e = angry_last_posted_event();
+    bool queued = strstr(buf, "queued 1 previously untracked window(s)") != NULL;
+    bool posted = e && e->type == WINDOW_CREATED && e->context == (void *) visible;
+
+    table_remove(&g_window_manager.window, &tracked.id);
+    table_remove(&g_window_manager.application, &app.pid);
+    CFRelease(app.ref);
+    CFRelease(visible);
+    g_mock_ax_window = NULL;
+    g_window_manager.focused_window_id = saved_focus;
+
+    ANGRY_ASSERT_ALL("expected window --refresh to queue missing windows without a focused window",
+                     queued,
+                     posted);
+}
+
 ANGRY_TEST(dispatchesQueryDomainEmittingFormattedJson) {
     char buf[4096] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
