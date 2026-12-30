@@ -366,7 +366,7 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
 
         for (int i = 0; i < total_windows && avail_count < 256; ++i) {
             struct window *w = window_manager_find_window(&g_window_manager, raw_list[i]);
-            if (w && window_manager_is_window_eligible(w) && !window_check_flag(w, WINDOW_FLOAT)) {
+            if (w && window_manager_is_window_eligible(w) && window_manager_should_manage_window(w) && !window_check_flag(w, WINDOW_TAB_MEMBER)) {
                 avail[avail_count++] = w;
             }
         }
@@ -401,6 +401,7 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
             if (!used[i]) {
                 view_add_window_node_with_insertion_point(view, avail[i], 0);
             }
+            window_manager_adjust_layer(avail[i], LAYER_BELOW);
             window_manager_add_managed_window(&g_window_manager, avail[i], view);
         }
 
@@ -590,7 +591,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                 uint32_t *w_list = space_window_list(sid, &w_count, false);
                 for (int k = 0; k < w_count && all_count < 512; ++k) {
                     struct window *w = window_manager_find_window(&g_window_manager, w_list[k]);
-                    if (w && window_manager_is_window_eligible(w) && !window_check_flag(w, WINDOW_FLOAT)) {
+                    if (w && window_manager_is_window_eligible(w) && window_manager_should_manage_window(w) && !window_check_flag(w, WINDOW_TAB_MEMBER)) {
                         all_windows[all_count] = w;
                         window_current_sid[all_count] = sid;
                         all_count++;
@@ -691,6 +692,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                         if (!space_used[k]) {
                             view_add_window_node_with_insertion_point(view, space_windows[k], 0);
                         }
+                        window_manager_adjust_layer(space_windows[k], LAYER_BELOW);
                         window_manager_add_managed_window(&g_window_manager, space_windows[k], view);
                     }
                 } else {
@@ -703,6 +705,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                     view_update(view);
                     for (int k = 0; k < space_win_count; ++k) {
                         view_add_window_node_with_insertion_point(view, space_windows[k], 0);
+                        window_manager_adjust_layer(space_windows[k], LAYER_BELOW);
                         window_manager_add_managed_window(&g_window_manager, space_windows[k], view);
                     }
                 }
