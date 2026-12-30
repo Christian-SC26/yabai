@@ -1288,6 +1288,10 @@ static bool window_refresh_reference(struct window *window, bool *replaced)
             window->role = NULL;
             window->subrole = NULL;
             window_clear_flag(window, WINDOW_MOVABLE | WINDOW_RESIZABLE);
+            window->role = window_ax_role(window);
+            window->subrole = window_ax_subrole(window);
+            if (window_ax_can_move(window)) window_set_flag(window, WINDOW_MOVABLE);
+            if (window_ax_can_resize(window)) window_set_flag(window, WINDOW_RESIZABLE);
             if (replaced) *replaced = true;
         }
 

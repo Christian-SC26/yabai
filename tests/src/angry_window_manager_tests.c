@@ -131,17 +131,24 @@ ANGRY_TEST(replacesStaleWindowReferenceAndRetriesMove)
     bool refreshed = win.ref == visible && g_mock_ax_observed_context == &win;
     bool wrote_twice = g_mock_ax_write_count == 2;
     int removed = g_mock_ax_removed;
+    bool metadata = win.role && CFEqual(win.role, kAXWindowRole) &&
+                    win.subrole && CFEqual(win.subrole, kAXStandardWindowSubrole) &&
+                    window_can_move(&win) && window_can_resize(&win);
 
     window_unobserve(&win);
+    if (win.role) CFRelease(win.role);
+    if (win.subrole) CFRelease(win.subrole);
+    if (win.title) CFRelease(win.title);
     CFRelease(win.ref);
     CFRelease(visible);
     CFRelease(app.ref);
     g_mock_ax_window = NULL;
 
-    ANGRY_ASSERT_ALL("expected a stale AX element to be replaced and the move retried once",
+    ANGRY_ASSERT_ALL("expected a stale AX element to be replaced with fresh capabilities and the move retried once",
                      refreshed,
                      wrote_twice,
                      removed == 3,
+                     metadata,
                      CGPointEqualToPoint(g_mock_ax_position, CGPointMake(10, 20)));
 }
 
