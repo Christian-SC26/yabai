@@ -777,3 +777,51 @@ ANGRY_TEST(boundsDaemonMessageReadAndReply)
     ANGRY_ASSERT_ALL("daemon message IO must reject empty/short requests and send replies",
                      opened, empty_rejected, wrote, short_rejected, replied, received);
 }
+
+ANGRY_TEST(releasesReplacedRulePatternsAndText)
+{
+    FILE *rsp = tmpfile();
+    struct rule rule = {0};
+    bool first = parse_rule_pattern(rsp, &rule, &rule.app, &rule.app_regex, RULE_APP_VALID, RULE_APP_EXCLUDE, "app", "foo", false);
+    bool second = parse_rule_pattern(rsp, &rule, &rule.app, &rule.app_regex, RULE_APP_VALID, RULE_APP_EXCLUDE, "app", "bar", true);
+    bool third = parse_rule_pattern(rsp, &rule, &rule.app, &rule.app_regex, RULE_APP_VALID, RULE_APP_EXCLUDE, "app", "[", false);
+    bool released = !rule_check_flag(&rule, RULE_APP_VALID) && !rule_check_flag(&rule, RULE_APP_EXCLUDE) &&
+                    rule.app && string_equals(rule.app, "[");
+    free(rule.app);
+    fclose(rsp);
+    ANGRY_ASSERT_ALL("replacing a rule pattern must release the old text and regex and clear flags on failure",
+                     first, second, !third, released);
+}
+
+ANGRY_TEST(timesOutWhenDaemonReplyStalls)
+{
+    int fds[2] = { -1, -1 };
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        ANGRY_ASSERT(false, "could not create a socket pair for reply timeout test");
+        return;
+    }
+
+    int buffer_size = 1024;
+    setsockopt(fds[0], SOL_SOCKET, SO_SNDBUF, &buffer_size, sizeof(buffer_size));
+
+    size_t length = 1 << 20;
+    char *bytes = malloc(length);
+    if (!bytes) {
+        close(fds[0]);
+        close(fds[1]);
+        ANGRY_ASSERT(false, "could not allocate a reply buffer for timeout test");
+        return;
+    }
+    memset(bytes, 'x', length);
+
+    uint64_t start = read_os_timer();
+    bool replied = daemon_message_reply(fds[0], bytes, length, 50);
+    uint64_t elapsed_ms = (read_os_timer() - start) / 1000000;
+
+    free(bytes);
+    close(fds[0]);
+    close(fds[1]);
+
+    ANGRY_ASSERT_ALL("a client that stops reading must time out a stalled reply",
+                     !replied, elapsed_ms >= 25, elapsed_ms < 2000);
+}

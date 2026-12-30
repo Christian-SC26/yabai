@@ -1029,6 +1029,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(rejectsLazyRegexQuantifiersPastCostLimit)                   \
     ANGRY_ENTRY(releasesReplacedSignalPatternsAndText)                      \
     ANGRY_ENTRY(boundsDaemonMessageReadAndReply)                            \
+    ANGRY_ENTRY(releasesReplacedRulePatternsAndText)                        \
+    ANGRY_ENTRY(timesOutWhenDaemonReplyStalls)                              \
     ANGRY_ENTRY(initializesNotificationCenterDelegateAndIcon)                   \
     ANGRY_ENTRY(computesEaseInSineBoundaryValues)                               \
     ANGRY_ENTRY(computesEaseOutSineBoundaryValues)                              \
