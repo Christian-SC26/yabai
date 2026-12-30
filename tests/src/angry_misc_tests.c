@@ -311,6 +311,30 @@ ANGRY_TEST(copiesCfStringToHeapAllocatedCString)
     ANGRY_ASSERT(valid, "cfstring_copy must extract full UTF-8 C-string from CoreFoundation string");
 }
 
+ANGRY_TEST(replacesUnpairedStringSurrogatesWhenCopying)
+{
+    UniChar high_chars[] = { 0xD83D };
+    UniChar low_chars[] = { 0xDE00 };
+    UniChar pair_chars[] = { 0xD83D, 0xDE00 };
+    CFStringRef high = CFStringCreateWithCharacters(NULL, high_chars, 1);
+    CFStringRef low = CFStringCreateWithCharacters(NULL, low_chars, 1);
+    CFStringRef pair = CFStringCreateWithCharacters(NULL, pair_chars, 2);
+    char *high_copy = cfstring_copy(high);
+    char *low_copy = cfstring_copy(low);
+    char *pair_copy = cfstring_copy(pair);
+    bool valid = ANGRY_ALL(high_copy, low_copy, pair_copy,
+                           string_equals(high_copy, "\xEF\xBF\xBD"),
+                           string_equals(low_copy, "\xEF\xBF\xBD"),
+                           string_equals(pair_copy, "\xF0\x9F\x98\x80"));
+    free(high_copy);
+    free(low_copy);
+    free(pair_copy);
+    CFRelease(high);
+    CFRelease(low);
+    CFRelease(pair);
+    ANGRY_ASSERT(valid, "unpaired UTF-16 surrogates must become U+FFFD while valid pairs stay intact");
+}
+
 ANGRY_TEST(copiesHeapStringAccurately)
 {
     char *orig = "heap_allocated_yabai_token";

@@ -98,11 +98,33 @@ ANGRY_TEST(stopsObservingApplicationOnUnobserve) {
 ANGRY_TEST(postsWindowCreatedEventForCreatedNotification) {
     struct application app = { .pid = 4321 };
     AXUIElementRef ref = AXUIElementCreateApplication(app.pid);
+    g_mock_ax_window = ref;
+    g_mock_dispatch_async = true;
     application_notification_handler(NULL, ref, kAXCreatedNotification, &app);
     struct event *e = angry_last_posted_event();
-    bool posted = e->type == WINDOW_CREATED;
+    bool posted = e->type == WINDOW_CREATED && e->param1 == 94091;
+    g_mock_ax_window = NULL;
+    g_mock_dispatch_async = false;
     CFRelease(ref);
-    ANGRY_ASSERT(posted, "expected a window created event to be posted");
+    ANGRY_ASSERT(posted, "expected a window created event with its window id to be posted");
+}
+
+ANGRY_TEST(ignoresCreatedNotificationWithoutWindowID) {
+    struct application app = { .pid = 4321 };
+    AXUIElementRef ref = AXUIElementCreateApplication(app.pid);
+    g_mock_ax_window = ref;
+    g_mock_ax_window_id_zero = true;
+    g_mock_dispatch_async = true;
+    int async_before = g_mock_dispatch_async_count;
+    struct event *before = g_event_loop.tail;
+    application_notification_handler(NULL, ref, kAXCreatedNotification, &app);
+    bool unchanged = g_event_loop.tail == before;
+    bool ran = g_mock_dispatch_async_count == async_before + 1;
+    g_mock_ax_window = NULL;
+    g_mock_ax_window_id_zero = false;
+    g_mock_dispatch_async = false;
+    CFRelease(ref);
+    ANGRY_ASSERT_ALL("created notifications without a usable window id must be dropped", unchanged, ran);
 }
 
 ANGRY_TEST(postsWindowFocusedEventForFocusedWindowChange) {

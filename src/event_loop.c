@@ -100,7 +100,8 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
 
     struct view *view = window_manager_find_managed_window(wm, window);
     bool is_linear = view && view_is_linear_layout(view);
-    bool center_mouse = wm->focused_window_id != window->id && ms->ffm_window_id != window->id;
+    bool eligible_warp = window->is_eligible && (!focused_window || focused_window->is_eligible);
+    bool center_mouse = wm->focused_window_id != window->id && ms->ffm_window_id != window->id && eligible_warp;
 
     // NOTE: the scroll and accordion layouts move the window now that it has focus, so the mouse waits for that.
     if (center_mouse && !is_linear) window_manager_center_mouse(wm, window);
@@ -1075,7 +1076,7 @@ static void tabbed_window_hand_over_float(struct window *from, struct window *to
 
 static EVENT_HANDLER(WINDOW_CREATED)
 {
-    uint32_t window_id = ax_window_id(context);
+    uint32_t window_id = (uint32_t) param1;
     if (!window_id) { CFRelease(context); return; }
 
     struct window *existing_window = window_manager_find_window(&g_window_manager, window_id);

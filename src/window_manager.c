@@ -345,6 +345,12 @@ bool window_manager_should_manage_window(struct window *window)
     if (window_check_flag(window, WINDOW_MINIMIZE)) return false;
     if (window->application->is_hidden)             return false;
 
+    //
+    // NOTE: Some applications keep an invisible 0x0 window alive. Tiling it reserves a
+    // phantom slot; a window that starts at 0x0 is tiled later if its frame grows.
+    //
+    if (window->frame.size.width <= 0.0f || window->frame.size.height <= 0.0f) return false;
+
     return (window_is_standard(window) && window_level_is_standard(window) && window_can_move(window)) || window_check_rule_flag(window, WINDOW_RULE_MANAGED);
 }
 

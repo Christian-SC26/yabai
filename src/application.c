@@ -6,7 +6,20 @@ extern volatile bool __pending_window_focus;
 static OBSERVER_CALLBACK(application_notification_handler)
 {
     if (CFEqual(notification, kAXCreatedNotification)) {
-        event_loop_post(&g_event_loop, WINDOW_CREATED, (void *) CFRetain(element), 0);
+        //
+        // NOTE: Asking the application for the window id blocks until it answers or the
+        // AX timeout expires. Keep that off the event loop so a busy application creating
+        // many elements cannot hold up commands and space changes.
+        //
+        CFRetain(element);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            uint32_t window_id = ax_window_id(element);
+            if (window_id) {
+                event_loop_post(&g_event_loop, WINDOW_CREATED, (void *) element, (int) window_id);
+            } else {
+                CFRelease(element);
+            }
+        });
     } else if (CFEqual(notification, kAXFocusedWindowChangedNotification)) {
         __atomic_store_n(&__pending_window_focus, true, __ATOMIC_RELEASE);
         event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) ax_window_id(element), 0);

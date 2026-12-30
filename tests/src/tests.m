@@ -418,12 +418,18 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 // (and, if it asks, a fullscreen button) of its own.
 //
 static AXUIElementRef g_mock_ax_window;
+static CFStringRef g_mock_ax_identifier;
+static bool g_mock_ax_window_id_zero;
 static void *g_mock_ax_observed_context;
 static int g_mock_ax_removed;
 
 AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *wid)
 {
     if (g_mock_ax_window) {
+        if (g_mock_ax_window_id_zero) {
+            *wid = 0;
+            return kAXErrorSuccess;
+        }
         *wid = element == g_mock_ax_window ? 94091 : 94092;
         return kAXErrorSuccess;
     }
@@ -457,6 +463,7 @@ AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attrib
             return kAXErrorSuccess;
         }
         if (element != g_mock_ax_window) return kAXErrorAttributeUnsupported;
+        if (CFEqual(attribute, kAXIdentifierAttribute) && g_mock_ax_identifier) { *value = CFRetain(g_mock_ax_identifier); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXRoleAttribute))    { *value = CFRetain(kAXWindowRole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXSubroleAttribute)) { *value = CFRetain(kAXStandardWindowSubrole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXTitleAttribute))   { *value = CFRetain(CFSTR("Recovered")); return kAXErrorSuccess; }
@@ -624,6 +631,21 @@ void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block
     static real_dispatch_after_fn real_fn = NULL;
     if (!real_fn) real_fn = (real_dispatch_after_fn)dlsym(RTLD_NEXT, "dispatch_after");
     if (real_fn) real_fn(when, queue, block);
+}
+
+static bool g_mock_dispatch_async = false;
+static int g_mock_dispatch_async_count = 0;
+void dispatch_async(dispatch_queue_t queue, dispatch_block_t block)
+{
+    if (g_mock_dispatch_async) {
+        ++g_mock_dispatch_async_count;
+        block();
+        return;
+    }
+    typedef void (*real_dispatch_async_fn)(dispatch_queue_t, dispatch_block_t);
+    static real_dispatch_async_fn real_fn = NULL;
+    if (!real_fn) real_fn = (real_dispatch_async_fn)dlsym(RTLD_NEXT, "dispatch_async");
+    if (real_fn) real_fn(queue, block);
 }
 
 static bool g_mock_window_at_point_active = false;
@@ -1051,6 +1073,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(formatsBooleanJsonValues)                                       \
     ANGRY_ENTRY(determinesRootPrivilegesAccurately)                             \
     ANGRY_ENTRY(copiesCfStringToHeapAllocatedCString)                           \
+    ANGRY_ENTRY(replacesUnpairedStringSurrogatesWhenCopying)                    \
     ANGRY_ENTRY(copiesHeapStringAccurately)                                     \
     ANGRY_ENTRY(clampsCornerRadiiToHalfDimensionBoundary)                       \
     ANGRY_ENTRY(verifiesDirectoryExistenceAccurately)                           \
@@ -1162,6 +1185,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(observesEveryNotificationOfApplication)                         \
     ANGRY_ENTRY(stopsObservingApplicationOnUnobserve)                           \
     ANGRY_ENTRY(postsWindowCreatedEventForCreatedNotification)                  \
+    ANGRY_ENTRY(ignoresCreatedNotificationWithoutWindowID)                      \
     ANGRY_ENTRY(postsWindowFocusedEventForFocusedWindowChange)                  \
     ANGRY_ENTRY(postsWindowMovedEventForMovedNotification)                      \
     ANGRY_ENTRY(postsWindowResizedEventForResizedNotification)                  \
@@ -1351,6 +1375,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(serializesWindowStructurePropertiesToJsonStream)                \
     ANGRY_ENTRY(serializesWindowSelectedPropertiesWithoutOptionalAttributes)    \
     ANGRY_ENTRY(formatsWindowTitleUsingTemporaryStorage)                       \
+    ANGRY_ENTRY(formatsWindowTitleWithUnpairedSurrogateUsingTemporaryStorage)   \
+    ANGRY_ENTRY(floatsFinderProgressWindows)                                    \
+    ANGRY_ENTRY(keepsNonProgressFinderWindowsFromFloating)                      \
     ANGRY_ENTRY(formatsWindowRoleUsingTemporaryStorage)                         \
     ANGRY_ENTRY(formatsWindowSubroleUsingTemporaryStorage)                      \
     ANGRY_ENTRY(identifiesRealWindowWithStandardRoleAndSubrole)                  \
@@ -1520,6 +1547,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesWindowOrderInCommandSafely)                           \
     ANGRY_ENTRY(updatesApplicationOpenMenusCounterAndAdjustsFfm)                \
     ANGRY_ENTRY(processesWindowDidReceiveFocusUpdatingWindowManagerState)       \
+    ANGRY_ENTRY(skipsCursorWarpWhenEitherWindowIsIneligible)                    \
     ANGRY_ENTRY(initializesAndRunsEventLoopThreadProcessingEvents)              \
     ANGRY_ENTRY(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)  \
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
@@ -1565,6 +1593,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(togglesGlobalWindowOpacityState)                                \
     ANGRY_ENTRY(evaluatesWhetherWindowShouldBeManaged)                          \
     ANGRY_ENTRY(ignoresRealFullscreenWindowWhenManaging)                       \
+    ANGRY_ENTRY(ignoresZeroAreaWindowWhenManaging)                              \
     ANGRY_ENTRY(adjustsWindowRatioReturningErrorOnUnmanagedWindow)              \
     ANGRY_ENTRY(movesWindowRelativelyForUnmanagedWindow)                        \
     ANGRY_ENTRY(resizesWindowRelativeHandlingUnmanagedWindow)                   \
@@ -1848,10 +1877,14 @@ static void tests_reset_shared_state(void)
     g_mock_ax_read = false;
     g_mock_ax_frame = CGRectZero;
     g_mock_ax_fullscreen_button = false;
+    g_mock_ax_identifier = NULL;
+    g_mock_ax_window_id_zero = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
     g_mock_dispatch_after = false;
     g_mock_dispatch_after_count = 0;
+    g_mock_dispatch_async = false;
+    g_mock_dispatch_async_count = 0;
     g_mock_window_at_point_active = false;
     g_mock_window_at_point_wid = 0;
     g_mock_cursor_location_active = false;

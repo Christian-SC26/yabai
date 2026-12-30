@@ -14,6 +14,48 @@ ANGRY_TEST(processesWindowDidReceiveFocusUpdatingWindowManagerState)
     ANGRY_ASSERT(g_window_manager.focused_window_id == 5555, "expected window focus to update focused_window_id");
 }
 
+ANGRY_TEST(skipsCursorWarpWhenEitherWindowIsIneligible)
+{
+    struct application app = { .pid = getpid() };
+    uint32_t wid = angry_test_window();
+    struct window win = { .id = wid, .application = &app, .is_eligible = true };
+    win.frame = (CGRect) { { 0, 0 }, { 100, 100 } };
+
+    g_window_manager.enable_mff = true;
+    g_mock_cursor_location_active = true;
+    g_mock_cursor_location = (CGPoint) { 1000, 1000 };
+    g_window_manager.focused_window_id = 0;
+
+    g_mock_cursor_warp_count = 0;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
+    bool eligible_warped = g_mock_cursor_warp_count == 1 &&
+                           fabs(g_mock_cursor_warp_point.x - 50.0f) < 1.0f &&
+                           fabs(g_mock_cursor_warp_point.y - 50.0f) < 1.0f;
+
+    g_window_manager.focused_window_id = 0;
+    g_mock_cursor_warp_count = 0;
+    win.is_eligible = false;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
+    bool entering_ineligible_skipped = g_mock_cursor_warp_count == 0;
+
+    struct window prev = { .id = 5555, .application = &app, .is_eligible = false };
+    uint64_t sid = window_space(wid);
+    angry_place_window(prev.id, sid);
+    angry_place_window(wid, sid);
+    table_add(&g_window_manager.window, &prev.id, &prev);
+    g_window_manager.focused_window_id = prev.id;
+    win.is_eligible = true;
+    g_mock_cursor_warp_count = 0;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
+    bool leaving_ineligible_skipped = g_mock_cursor_warp_count == 0;
+    table_remove(&g_window_manager.window, &prev.id);
+
+    ANGRY_ASSERT_ALL("focus moves to or from ineligible windows must not warp the cursor",
+                     eligible_warped,
+                     entering_ineligible_skipped,
+                     leaving_ineligible_skipped);
+}
+
 ANGRY_TEST(initializesAndRunsEventLoopThreadProcessingEvents)
 {
     struct event_loop loop = {0};
@@ -612,6 +654,7 @@ ANGRY_TEST(retilesOrderedInWindowOnSlsWindowVisible)
 
     struct application app = { .pid = 4422 };
     struct window win = { .id = 94022, .application = &app, .is_root = true };
+    win.frame = (CGRect) { { 0, 0 }, { 100, 100 } };
     win.id_ptr = &win.id;
     window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
 

@@ -384,6 +384,27 @@ ANGRY_TEST(ignoresRealFullscreenWindowWhenManaging)
     ANGRY_ASSERT(!manage, "expected a real fullscreen window not to be managed");
 }
 
+ANGRY_TEST(ignoresZeroAreaWindowWhenManaging)
+{
+    struct application app = { .is_hidden = false, .name = "Test" };
+    uint32_t wid = angry_test_window();
+    struct window win = { .id = wid, .is_root = true, .application = &app };
+    win.frame = (CGRect) { { 0, 0 }, { 0, 0 } };
+    bool empty = !window_manager_should_manage_window(&win);
+    win.frame = (CGRect) { { 0, 0 }, { 0, 100 } };
+    bool zero_width = !window_manager_should_manage_window(&win);
+    win.frame = (CGRect) { { 0, 0 }, { 100, 0 } };
+    bool zero_height = !window_manager_should_manage_window(&win);
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+    win.frame = (CGRect) { { 0, 0 }, { 0, 0 } };
+    bool managed_zero = !window_manager_should_manage_window(&win);
+    ANGRY_ASSERT_ALL("zero-area windows must not be managed even when rule-managed",
+                     empty,
+                     zero_width,
+                     zero_height,
+                     managed_zero);
+}
+
 ANGRY_TEST(adjustsWindowRatioReturningErrorOnUnmanagedWindow)
 {
     struct window win = { .id = 9305 };
