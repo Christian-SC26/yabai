@@ -1257,9 +1257,11 @@ struct window *window_create(struct application *application, AXUIElementRef win
     return window;
 }
 
-// The inactive-space workaround can resolve a different AX element with the same window id.
-static bool window_refresh_pending_reference(struct window *window)
+// Find the live AX element for this window id again and take it over, keeping notifications on the tracked window.
+static bool window_refresh_reference(struct window *window, bool *replaced)
 {
+    if (replaced) *replaced = false;
+
     CFArrayRef list = application_window_list(window->application);
     if (!list) return true;
 
@@ -1286,6 +1288,7 @@ static bool window_refresh_pending_reference(struct window *window)
             window->role = NULL;
             window->subrole = NULL;
             window_clear_flag(window, WINDOW_MOVABLE | WINDOW_RESIZABLE);
+            if (replaced) *replaced = true;
         }
 
         window->frame = window_ax_frame(window);
@@ -1296,6 +1299,19 @@ static bool window_refresh_pending_reference(struct window *window)
 
     CFRelease(list);
     return success;
+}
+
+// The inactive-space workaround can resolve a different AX element with the same window id.
+static bool window_refresh_pending_reference(struct window *window)
+{
+    return window_refresh_reference(window, NULL);
+}
+
+bool window_refresh_ax_reference(struct window *window)
+{
+    bool replaced = false;
+    window_refresh_reference(window, &replaced);
+    return replaced;
 }
 
 void window_destroy(struct window *window)

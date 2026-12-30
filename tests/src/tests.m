@@ -349,15 +349,18 @@ CGError SLSDisableUpdate(int cid) { return kCGErrorSuccess; }
 CGError SLSReenableUpdate(int cid) { return kCGErrorSuccess; }
 CGError SLSTransactionCommit(CFTypeRef transaction, int synchronous) { return kCGErrorSuccess; }
 
+static AXUIElementRef g_mock_ax_window;
 static int g_mock_ax_write_count;
 static CGPoint g_mock_ax_position;
 static CGSize g_mock_ax_size;
 static char g_mock_ax_bool_attribute[64];
 static bool g_mock_ax_bool_value;
+static bool g_mock_ax_write_fail_stale;
 AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef value)
 {
     if (!element || CFGetTypeID(element) != AXUIElementGetTypeID()) return kAXErrorIllegalArgument;
     ++g_mock_ax_write_count;
+    if (g_mock_ax_write_fail_stale && element != g_mock_ax_window) return kAXErrorInvalidUIElement;
     if (value && CFGetTypeID(value) == AXValueGetTypeID()) {
         if (AXValueGetType(value) == kAXValueTypeCGPoint) AXValueGetValue(value, kAXValueTypeCGPoint, &g_mock_ax_position);
         if (AXValueGetType(value) == kAXValueTypeCGSize)  AXValueGetValue(value, kAXValueTypeCGSize, &g_mock_ax_size);
@@ -369,6 +372,7 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
 }
 
 static char g_mock_ax_action[64];
+static AXError g_mock_ax_action_result = kAXErrorSuccess;
 
 static bool g_mock_ax_untrusted;
 static int g_mock_ax_trusted_calls;
@@ -410,14 +414,13 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
     if (!element || CFGetTypeID(element) != AXUIElementGetTypeID()) return kAXErrorIllegalArgument;
     ++g_mock_ax_write_count;
     CFStringGetCString(action, g_mock_ax_action, sizeof(g_mock_ax_action), kCFStringEncodingUTF8);
-    return kAXErrorSuccess;
+    return g_mock_ax_action_result;
 }
 
 //
 // NOTE: reads go to the real accessibility API unless a test hands the window a frame
 // (and, if it asks, a fullscreen button) of its own.
 //
-static AXUIElementRef g_mock_ax_window;
 static void *g_mock_ax_observed_context;
 static int g_mock_ax_removed;
 
@@ -448,8 +451,10 @@ AXError AXUIElementIsAttributeSettable(AXUIElementRef element, CFStringRef attri
 static bool g_mock_ax_read;
 static CGRect g_mock_ax_frame;
 static bool g_mock_ax_fullscreen_button;
+static AXError g_mock_ax_copy_result = kAXErrorSuccess;
 AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
 {
+    if (g_mock_ax_copy_result != kAXErrorSuccess) return g_mock_ax_copy_result;
     if (g_mock_ax_window) {
         if (CFEqual(attribute, kAXWindowsAttribute)) {
             const void *refs[] = { element, g_mock_ax_window };
@@ -460,6 +465,7 @@ AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attrib
         if (CFEqual(attribute, kAXRoleAttribute))    { *value = CFRetain(kAXWindowRole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXSubroleAttribute)) { *value = CFRetain(kAXStandardWindowSubrole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXTitleAttribute))   { *value = CFRetain(CFSTR("Recovered")); return kAXErrorSuccess; }
+        if (CFEqual(attribute, kAXCloseButtonAttribute)) { *value = CFRetain(element); return kAXErrorSuccess; }
     }
     if (g_mock_ax_read) {
         if (CFEqual(attribute, kAXPositionAttribute)) { *value = AXValueCreate(kAXValueTypeCGPoint, &g_mock_ax_frame.origin); return kAXErrorSuccess; }
@@ -1776,6 +1782,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(appliesWindowLayerSafelyWhenAssociatedWindowsEmpty)             \
     ANGRY_ENTRY(appliesWindowLayerSafelyWhenQueryOrIteratorIsNull)              \
     ANGRY_ENTRY(appliesWindowLayerToNestedChildrenWithinRelationBounds)         \
+    ANGRY_ENTRY(replacesStaleWindowReferenceAndRetriesMove)                      \
+    ANGRY_ENTRY(keepsStaleWindowReferenceWhenNoLiveElementMatches)              \
+    ANGRY_ENTRY(reportsCloseActionFailures)                                     \
+    ANGRY_ENTRY(rejectsNullScratchpadMutationTargets)                           \
     ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)
 
 static struct test {
@@ -1836,6 +1846,9 @@ static void tests_reset_shared_state(void)
     g_mock_ax_bool_attribute[0] = '\0';
     g_mock_ax_bool_value = false;
     g_mock_ax_action[0] = '\0';
+    g_mock_ax_action_result = kAXErrorSuccess;
+    g_mock_ax_copy_result = kAXErrorSuccess;
+    g_mock_ax_write_fail_stale = false;
     g_mock_distributed_post_count = 0;
     g_mock_ax_untrusted = false;
     g_mock_ax_trusted_calls = 0;
