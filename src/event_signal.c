@@ -362,6 +362,36 @@ enum signal_type signal_type_from_string(const char *str)
     return SIGNAL_TYPE_UNKNOWN;
 }
 
+uint32_t event_signal_type_filters(enum signal_type type)
+{
+    switch (type) {
+    default: return 0;
+
+    case SIGNAL_APPLICATION_LAUNCHED:
+    case SIGNAL_APPLICATION_ACTIVATED:
+    case SIGNAL_APPLICATION_DEACTIVATED:
+    case SIGNAL_APPLICATION_VISIBLE:
+        return SIGNAL_FILTER_APP;
+
+    case SIGNAL_APPLICATION_TERMINATED:
+    case SIGNAL_APPLICATION_HIDDEN:
+    case SIGNAL_WINDOW_DESTROYED:
+        return SIGNAL_FILTER_APP | SIGNAL_FILTER_ACTIVE;
+
+    case SIGNAL_WINDOW_CREATED:
+    case SIGNAL_WINDOW_FOCUSED:
+    case SIGNAL_WINDOW_DEMINIMIZED:
+        return SIGNAL_FILTER_APP | SIGNAL_FILTER_TITLE;
+
+    case SIGNAL_WINDOW_MOVED:
+    case SIGNAL_WINDOW_RESIZED:
+    case SIGNAL_WINDOW_MINIMIZED:
+    case SIGNAL_WINDOW_TITLE_CHANGED:
+    case SIGNAL_WINDOW_SIZE_OVERFLOW:
+        return SIGNAL_FILTER_APP | SIGNAL_FILTER_TITLE | SIGNAL_FILTER_ACTIVE;
+    }
+}
+
 void event_signal_add(enum signal_type type, struct signal *signal)
 {
     if (signal->label) event_signal_remove(signal->label);

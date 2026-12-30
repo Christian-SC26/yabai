@@ -93,6 +93,10 @@ static const char *signal_type_str[] =
 #define SIGNAL_PROP_YES 1
 #define SIGNAL_PROP_NO  2
 
+#define SIGNAL_FILTER_APP    (1 << 0)
+#define SIGNAL_FILTER_TITLE  (1 << 1)
+#define SIGNAL_FILTER_ACTIVE (1 << 2)
+
 struct event_signal
 {
     enum signal_type type;
@@ -127,5 +131,6 @@ bool event_signal_remove_by_index(int index);
 bool event_signal_remove(char *label);
 void event_signal_list(FILE *rsp);
 enum signal_type signal_type_from_string(const char *str);
+uint32_t event_signal_type_filters(enum signal_type type);
 
 #endif

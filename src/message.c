@@ -3769,6 +3769,21 @@ static void handle_domain_signal(FILE *rsp, struct token domain, char *message)
         }
 
         if (did_parse) {
+            uint32_t supported_filters = event_signal_type_filters(signal_type);
+
+            if (signal.app && !(supported_filters & SIGNAL_FILTER_APP)) {
+                daemon_fail(rsp, "event '%s' does not support the '%s' filter\n", signal_type_str[signal_type], ARGUMENT_SIGNAL_KEY_APP);
+                did_parse = false;
+            } else if (signal.title && !(supported_filters & SIGNAL_FILTER_TITLE)) {
+                daemon_fail(rsp, "event '%s' does not support the '%s' filter\n", signal_type_str[signal_type], ARGUMENT_SIGNAL_KEY_TITLE);
+                did_parse = false;
+            } else if (signal.active != SIGNAL_PROP_UD && !(supported_filters & SIGNAL_FILTER_ACTIVE)) {
+                daemon_fail(rsp, "event '%s' does not support the '%s' filter\n", signal_type_str[signal_type], ARGUMENT_SIGNAL_KEY_ACTIVE);
+                did_parse = false;
+            }
+        }
+
+        if (did_parse) {
             event_signal_add(signal_type, &signal);
         } else {
             event_signal_destroy(&signal);

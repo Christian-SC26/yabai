@@ -1456,6 +1456,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesQueryDomainEmittingFormattedJson)                     \
     ANGRY_ENTRY(dispatchesRuleDomainListingActiveRules)                         \
     ANGRY_ENTRY(dispatchesSignalDomainListingRegisteredSignals)                 \
+    ANGRY_ENTRY(rejectsSignalFiltersUnsupportedByEventType)                     \
+    ANGRY_ENTRY(acceptsSignalFiltersSupportedByEventType)                       \
     ANGRY_ENTRY(dispatchesMessageHandlingForInvalidDomain)                      \
     ANGRY_ENTRY(formatsDaemonFailureMessageToJsonStream)                        \
     ANGRY_ENTRY(ignoresCommandsAfterAnUnknownOne)                        \
