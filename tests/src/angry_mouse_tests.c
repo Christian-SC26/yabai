@@ -452,6 +452,10 @@ ANGRY_TEST(avoidsDuplicateCapturesWhenWarpingInSameView)
     g_space_manager.window_size_constraints = saved_constraints;
 
     window_node_destroy(root);
+    table_remove(&g_window_manager.managed_window, &a.id);
+    table_remove(&g_window_manager.managed_window, &b.id);
+    table_remove(&g_window_manager.managed_window, &c.id);
+    table_remove(&g_window_manager.managed_window, &d.id);
     table_remove(&g_window_manager.window, &a.id);
     table_remove(&g_window_manager.window, &b.id);
     table_remove(&g_window_manager.window, &c.id);
