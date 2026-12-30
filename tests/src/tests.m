@@ -1061,6 +1061,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(readsOperatingSystemFrequency)                                  \
     ANGRY_ENTRY(convertsInt32ToCfString)                                        \
     ANGRY_ENTRY(resolvesConfigurationFileUnderXdgConfigHome)                    \
+    ANGRY_ENTRY(rejectsTruncatedConfigurationDiscoveryPaths)                    \
     ANGRY_ENTRY(executesConfigurationFileSafelyWhenMissing)                      \
     ANGRY_ENTRY(resolvesPidFromAccessibilityElement)                            \
     ANGRY_ENTRY(reportsNoEnhancedUserInterfaceForTestProcess)                   \

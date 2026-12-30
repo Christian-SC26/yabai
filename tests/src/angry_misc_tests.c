@@ -421,6 +421,93 @@ ANGRY_TEST(resolvesConfigurationFileUnderXdgConfigHome)
                      strcmp(found, file) == 0);
 }
 
+ANGRY_TEST(rejectsTruncatedConfigurationDiscoveryPaths)
+{
+    char root[] = "/tmp/yabai_config_discovery_XXXXXX";
+    bool made = mkdtemp(root) != NULL;
+    char *saved_home = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+    char *saved_xdg = getenv("XDG_CONFIG_HOME") ? strdup(getenv("XDG_CONFIG_HOME")) : NULL;
+
+    char xdg_root[MAXLEN], xdg_yabai[MAXLEN];
+    char home_config[MAXLEN], home_yabai[MAXLEN];
+    snprintf(xdg_root, sizeof(xdg_root), "%s/xdg", root);
+    snprintf(xdg_yabai, sizeof(xdg_yabai), "%s/xdg/yabai", root);
+    snprintf(home_config, sizeof(home_config), "%s/.config", root);
+    snprintf(home_yabai, sizeof(home_yabai), "%s/.config/yabai", root);
+
+    bool setup = made &&
+                 mkdir(xdg_root, 0700) == 0 &&
+                 mkdir(xdg_yabai, 0700) == 0 &&
+                 mkdir(home_config, 0700) == 0 &&
+                 mkdir(home_yabai, 0700) == 0 &&
+                 setenv("HOME", root, 1) == 0;
+    if (!setup) {
+        if (saved_home) { setenv("HOME", saved_home, 1); free(saved_home); } else unsetenv("HOME");
+        if (saved_xdg) { setenv("XDG_CONFIG_HOME", saved_xdg, 1); free(saved_xdg); } else unsetenv("XDG_CONFIG_HOME");
+        if (made) { rmdir(home_yabai); rmdir(home_config); rmdir(xdg_yabai); rmdir(xdg_root); rmdir(root); }
+        ANGRY_ASSERT(false, "could not create the configuration discovery fixture");
+    }
+
+    char paths[3][MAXLEN];
+    snprintf(paths[0], sizeof(paths[0]), "%s/xdg/yabai/config", root);
+    snprintf(paths[1], sizeof(paths[1]), "%s/.config/yabai/config", root);
+    snprintf(paths[2], sizeof(paths[2]), "%s/.settings", root);
+    const char *names[] = { "config", "config", "settings" };
+    const char *long_names[] = { "config-suffix", "config-suffix", "settings-suffix" };
+
+    bool truncated_rejected = true;
+    bool exact_found = true;
+    for (int i = 0; i < 3; ++i) {
+        if (i == 0) setenv("XDG_CONFIG_HOME", xdg_root, 1);
+        else unsetenv("XDG_CONFIG_HOME");
+
+        FILE *file = fopen(paths[i], "w");
+        if (file) fclose(file);
+
+        char buffer[MAXLEN];
+        int size = (int) strlen(paths[i]) + 1;
+        exact_found &= get_config_file(names[i], buffer, size) && strcmp(buffer, paths[i]) == 0;
+        truncated_rejected &= !get_config_file(long_names[i], buffer, size) && buffer[0] == '\0';
+        unlink(paths[i]);
+    }
+
+    FILE *fallback = fopen(paths[2], "w");
+    if (fallback) fclose(fallback);
+    setenv("XDG_CONFIG_HOME", xdg_root, 1);
+    char buffer[MAXLEN];
+    bool fallback_found = get_config_file("settings", buffer, (int) strlen(paths[2]) + 1) &&
+                          strcmp(buffer, paths[2]) == 0;
+    unlink(paths[2]);
+
+    unsetenv("HOME");
+    bool missing_xdg = !get_config_file("missing", buffer, sizeof(buffer)) && buffer[0] == '\0';
+    unsetenv("XDG_CONFIG_HOME");
+    bool missing_home = !get_config_file("missing", buffer, sizeof(buffer)) && buffer[0] == '\0';
+    char sentinel = 'x';
+    bool invalid_args = !get_config_file(NULL, buffer, sizeof(buffer)) &&
+                        !get_config_file("config", NULL, 1) &&
+                        !get_config_file("config", &sentinel, 0) &&
+                        !get_config_file("config", &sentinel, -1) &&
+                        sentinel == 'x';
+
+    if (saved_home) { setenv("HOME", saved_home, 1); free(saved_home); } else unsetenv("HOME");
+    if (saved_xdg) { setenv("XDG_CONFIG_HOME", saved_xdg, 1); free(saved_xdg); } else unsetenv("XDG_CONFIG_HOME");
+    rmdir(home_yabai);
+    rmdir(home_config);
+    rmdir(xdg_yabai);
+    rmdir(xdg_root);
+    rmdir(root);
+
+    ANGRY_ASSERT_ALL("truncated discovery candidates must be rejected and cleared",
+                     setup,
+                     exact_found,
+                     truncated_rejected,
+                     fallback_found,
+                     missing_xdg,
+                     missing_home,
+                     invalid_args);
+}
+
 ANGRY_TEST(executesConfigurationFileSafelyWhenMissing)
 {
     char missing[MAXLEN] = "/nonexistent/path/yabairc";
