@@ -3489,7 +3489,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
         return NULL;
     }
 
-    struct window_node *parent = window_node_detach_leaf(view, node);
+    window_node_detach_leaf(view, node);
 
     if (view_is_linear_layout(view)) {
         view_update(view);
