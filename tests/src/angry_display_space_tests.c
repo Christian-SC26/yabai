@@ -34,6 +34,49 @@ ANGRY_TEST(postsDisplayResizedEventCarryingDisplayId) {
                      (uint32_t)(intptr_t)e->context == 7004);
 }
 
+//
+// NOTE: CoreGraphics reports a display that starts or stops mirroring another
+// one with flags of its own, along with the ones for a move.
+//
+static CGDirectDisplayID test_display_mirrors;
+
+CGDirectDisplayID CGDisplayMirrorsDisplay(CGDirectDisplayID display)
+{
+    return test_display_mirrors;
+}
+
+static int test_display_change(CGDisplayChangeSummaryFlags flags, CGDirectDisplayID mirrors)
+{
+    struct event *before = g_event_loop.tail;
+    test_display_mirrors = mirrors;
+    display_handler(7005, flags, NULL);
+    test_display_mirrors = 0;
+
+    if (g_event_loop.tail == before) return -1;
+    struct event *e = g_event_loop.tail;
+    return (uint32_t)(intptr_t)e->context == 7005 ? (int)e->type : -2;
+}
+
+ANGRY_TEST(postsMirrorChangesAsDisplayRemovedAndAdded) {
+    int idle = test_display_change(kCGDisplayBeginConfigurationFlag, 0);
+    int added = test_display_change(kCGDisplayAddFlag, 0);
+    int removed = test_display_change(kCGDisplayRemoveFlag, 0);
+    int moved = test_display_change(kCGDisplayMovedFlag | kCGDisplaySetModeFlag, 0);
+    int resized = test_display_change(kCGDisplayDesktopShapeChangedFlag, 0);
+    int mirrors = test_display_change((CGDisplayChangeSummaryFlags)0x140a, 1);
+    int unmirrors = test_display_change((CGDisplayChangeSummaryFlags)0x180a, 0);
+    int source = test_display_change(kCGDisplayMirrorFlag | kCGDisplayDesktopShapeChangedFlag, 0);
+    ANGRY_ASSERT_ALL("expected display mirroring changes to signal display removal and addition",
+                     idle == -1,
+                     added == DISPLAY_ADDED,
+                     removed == DISPLAY_REMOVED,
+                     moved == DISPLAY_MOVED,
+                     resized == DISPLAY_RESIZED,
+                     mirrors == DISPLAY_REMOVED,
+                     unmirrors == DISPLAY_ADDED,
+                     source == DISPLAY_RESIZED);
+}
+
 ANGRY_TEST(serializesDisplayPropertiesToJsonStream) {
     char buf[4096] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

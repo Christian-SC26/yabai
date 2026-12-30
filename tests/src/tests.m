@@ -1240,6 +1240,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(postsDisplayRemovedEventCarryingDisplayId)                      \
     ANGRY_ENTRY(postsDisplayMovedEventCarryingDisplayId)                        \
     ANGRY_ENTRY(postsDisplayResizedEventCarryingDisplayId)                      \
+    ANGRY_ENTRY(postsMirrorChangesAsDisplayRemovedAndAdded)                     \
     ANGRY_ENTRY(serializesDisplayPropertiesToJsonStream)                        \
     ANGRY_ENTRY(serializesIndividualDisplayPropertyFields)                      \
     ANGRY_ENTRY(countsSpacesForActiveDisplay)                                   \
