@@ -1057,6 +1057,49 @@ ANGRY_TEST(onlyOneChildZoomsToParentNode)
     ANGRY_ASSERT(only_second, "expected zooming one child to the parent to clear its sibling zoom");
 }
 
+ANGRY_TEST(preservesSiblingFullscreenZoomWhenZoomingToParent)
+{
+    uint64_t sid = 0x7E575009ULL;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = 4402, .name = "zoom_app" };
+    struct window wins[3] = {
+        { .id = 94011, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")), .frame = {{0,0},{400,400}} },
+        { .id = 94012, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")), .frame = {{0,0},{400,400}} },
+        { .id = 94013, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")), .frame = {{0,0},{400,400}} }
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        table_add(&g_window_manager.window, &wins[i].id, &wins[i]);
+        space_manager_tile_window_on_space(&g_space_manager, &wins[i], sid);
+        window_manager_add_managed_window(&g_window_manager, &wins[i], view);
+    }
+
+    struct window_node *internal = window_node_is_leaf(view->root->left) ? view->root->right : view->root->left;
+    struct window_node *child = internal->left;
+    struct window_node *sibling = internal->right;
+    struct window *child_window = window_manager_find_window(&g_window_manager, child->window_list[0]);
+    struct window *sibling_window = window_manager_find_window(&g_window_manager, sibling->window_list[0]);
+
+    window_manager_toggle_window_zoom_fullscreen(&g_window_manager, sibling_window);
+    bool fullscreen_set = sibling->zoom == view->root;
+    window_manager_toggle_window_zoom_parent(&g_window_manager, child_window);
+    bool parent_zoomed = child->zoom == internal;
+    bool fullscreen_kept = sibling->zoom == view->root;
+
+    for (int i = 0; i < 3; ++i) {
+        window_manager_remove_managed_window(&g_window_manager, wins[i].id);
+        space_manager_untile_window(view, &wins[i]);
+        table_remove(&g_window_manager.window, &wins[i].id);
+        CFRelease(wins[i].ref);
+    }
+
+    ANGRY_ASSERT_ALL("expected zooming a child to its parent to preserve an unrelated sibling fullscreen zoom",
+                     fullscreen_set,
+                     parent_zoomed,
+                     fullscreen_kept);
+}
+
 ANGRY_TEST(zoomsWindowToWholeSpace)
 {
     struct angry_managed_pair pair;

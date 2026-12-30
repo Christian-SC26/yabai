@@ -1736,6 +1736,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(findsScratchpadWindowByLabel)                                   \
     ANGRY_ENTRY(zoomsWindowToItsParentNode)                                     \
     ANGRY_ENTRY(onlyOneChildZoomsToParentNode)                                  \
+    ANGRY_ENTRY(preservesSiblingFullscreenZoomWhenZoomingToParent)              \
     ANGRY_ENTRY(unzoomsWindowFromParentNodeOnSecondToggle)                      \
     ANGRY_ENTRY(zoomsWindowToWholeSpace)                                        \
     ANGRY_ENTRY(unzoomsWindowFromWholeSpaceOnSecondToggle)                      \
