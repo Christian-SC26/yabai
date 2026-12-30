@@ -330,6 +330,37 @@ ANGRY_TEST(setsFloatLayerToFocused) {
     ANGRY_ASSERT(mode == FLOAT_LAYER_FOCUSED, "handle_domain_config failed setting float_layer to focused");
 }
 
+ANGRY_TEST(configuresNotchReservationAndRejectsUnknownValue) {
+    bool saved = g_display_manager.notch;
+    g_display_manager.notch = true;
+
+    char query_on[64] = {0}, query_off[64] = {0}, err[256] = {0}, sink[64] = {0};
+    char query[] = "notch\0\0";
+    char set_off[] = "notch\0" "off\0\0";
+    char set_on[]  = "notch\0" "on\0\0";
+    char set_bad[] = "notch\0" "sideways\0\0";
+    struct token dom = { .text = "config", .length = 6 };
+
+    FILE *f;
+    f = fmemopen(query_on, sizeof(query_on), "w"); handle_domain_config(f, dom, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_domain_config(f, dom, set_off); fclose(f);
+    bool off = !g_display_manager.notch;
+    f = fmemopen(query_off, sizeof(query_off), "w"); handle_domain_config(f, dom, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_domain_config(f, dom, set_on); fclose(f);
+    bool on = g_display_manager.notch;
+    f = fmemopen(err, sizeof(err), "w"); handle_domain_config(f, dom, set_bad); fclose(f);
+    bool kept = g_display_manager.notch;
+
+    g_display_manager.notch = saved;
+    ANGRY_ASSERT_ALL("expected notch config to query, toggle and refuse unknown values",
+                     strstr(query_on, "on") != NULL,
+                     off,
+                     strstr(query_off, "off") != NULL,
+                     on,
+                     strstr(err, "unknown value 'sideways'") != NULL,
+                     kept);
+}
+
 ANGRY_TEST(rejectsUnknownFloatLayerValue) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");

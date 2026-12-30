@@ -156,6 +156,10 @@ Global Settings
     'all':  Apply the given padding to all spaces regardless of their display. +
     'off':  Do not apply any special padding.
 
+*notch* ['<BOOL_SEL>']::
+    Reserve the camera-notch row when the menu bar is hidden, so tiled windows stay below it. Turn it off to let windows use that row while the menu bar is hidden. +
+    Default: 'on'.
+
 *menubar_opacity* ['<FLOAT_SEL>']::
     Changes the transparency of the macOS menubar. +
     If the value is 0.0, the menubar will no longer respond to mouse-events, effectively hiding the menubar permanently. +

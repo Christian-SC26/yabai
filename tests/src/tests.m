@@ -1727,6 +1727,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(updatesFloatFrontWhenExplicitSubLayerChanges)                   \
     ANGRY_ENTRY(clearsFloatFrontWhenWindowIsRemoved)                            \
     ANGRY_ENTRY(setsFloatLayerToFocused)                                        \
+    ANGRY_ENTRY(configuresNotchReservationAndRejectsUnknownValue)              \
     ANGRY_ENTRY(rejectsUnknownFloatLayerValue)                                  \
     ANGRY_ENTRY(findsHomeSpaceFromLastMatchingRuleWithSpace)                    \
     ANGRY_ENTRY(skipsExcludeRuleWhenFindingHomeSpace)                           \

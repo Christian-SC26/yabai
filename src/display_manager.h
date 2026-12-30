@@ -49,6 +49,7 @@ struct display_manager
 
     enum display_arrangement_order order;
     enum external_bar_mode mode;
+    bool notch;
 
     struct display_label *labels;
 };
