@@ -283,7 +283,7 @@ Specify which display a newly created window should be managed in.
 .sp
 \fBwindow_placement\fP [\fIfirst_child|second_child\fP]
 .RS 4
-Specify whether managed windows should become the first or second leaf\-node.
+Specify whether managed windows should become the first or second leaf\-node. In master layout, splits inside the stack follow this setting; the master split always keeps the master pane and puts the new window in the stack.
 .RE
 .sp
 \fBfloat_layer\fP [\fIabove|focused\fP]
@@ -301,7 +301,7 @@ System Integrity Protection must be partially disabled.
 .sp
 \fBwindow_insertion_point\fP [\fIfocused|first|last\fP]
 .RS 4
-Specify where new managed windows will be inserted.
+Specify where new managed windows will be inserted. In master layout, the focused window is used only when it is in the stack; otherwise the first or last stack leaf is used.
 .RE
 .sp
 \fBwindow_zoom_persist\fP [\fI<BOOL_SEL>\fP]
@@ -449,7 +449,7 @@ Specify the size distribution when a window is split. Defaults to 0.5 and must b
 .br
 \fIgolden\fP uses 0.618 instead.
 .br
-A ratio resized by the mouse or \fB\-\-ratio\fP is kept until \fBspace \-\-equalize\fP, \fBspace \-\-balance\fP, or a split algorithm change.
+A ratio resized by the mouse or \fB\-\-ratio\fP is kept until \fBspace \-\-equalize\fP, \fBspace \-\-balance\fP, or a split algorithm change. Balance resets non\-master ratios; the master pane keeps its ratio.
 .RE
 .sp
 \fBmouse_modifier\fP [\fIcmd|alt|shift|ctrl|fn\fP]
@@ -507,7 +507,7 @@ Set the layout of the selected space.
 \fIaccordion\fP: Give the focused window the full height and collapse the other windows into \fBaccordion_ribbon_width\fP ribbons.
 .RE
 .sp
-\fBsplit_algorithm\fP [\fIvertical|horizontal|longest_side|shortest_side|alternate_axis|spiral|dwindle|golden\fP]
+\fBsplit_algorithm\fP [\fIvertical|horizontal|longest_side|shortest_side|alternate_axis|spiral|dwindle|golden|master\fP]
 .RS 4
 Specify how a tree chooses its split axis and layout.
 .br
@@ -527,7 +527,20 @@ Specify how a tree chooses its split axis and layout.
 .br
 \fIgolden\fP: Split the longer side using the golden ratio (0.618); a square area splits horizontally.
 .br
+\fImaster\fP: Keep the first window as the master pane and tile new windows in the remaining area according to \fBmaster_side\fP. Left and right sides use a vertical slave column; top and bottom use a horizontal slave row; center places the master in the middle with slaves in left and right columns. Mirror and rotate act on the slave stacks while the master pane stays in place.
+.br
 Changing the split algorithm of an existing BSP space recomputes its split axes and ratios, clearing resized ratios and per\-node split overrides. Changing \fBsplit_ratio\fP only affects new splits until \fBspace \-\-equalize\fP or an algorithm change.
+.RE
+.sp
+\fBmaster_side\fP [\fIleft|right|top|bottom|center\fP]
+.RS 4
+Position of the master pane when using the \fImaster\fP split algorithm.
+.br
+\fIleft\fP (default), \fIright\fP, \fItop\fP, and \fIbottom\fP place the master on that side and tile the other windows in the opposite column or row. \fIcenter\fP centers the master with slaves split into left and right columns that alternate windows; it falls back to \fIleft\fP until at least three panes are tiled. The master pane keeps \fBsplit_ratio\fP of the available width or height; in center mode the master keeps \fBsplit_ratio\fP of the width and the remaining width is split evenly between the left and right slave columns.
+.br
+In center mode, \fBwindow_insertion_point\fP \fIfirst\fP targets the left slave stack and \fIlast\fP targets the right slave stack.
+.br
+Can be set globally or per space.
 .RE
 .sp
 \fBsplit_type\fP [\fIvertical|horizontal|auto\fP]
@@ -633,7 +646,7 @@ Size of the gap that separates windows for the selected space.
 .sp
 \fBauto_balance\fP [\fI<BOOL_SEL>|x\-axis|y\-axis\fP]
 .RS 4
-Balance the window tree upon change, so that all windows occupy an equally sized area. This overrides algorithm ratios such as \fIgolden\fP.
+Balance the window tree upon change, so that all windows occupy an equally sized area. This overrides algorithm ratios such as \fIgolden\fP; in master layout the master pane keeps its ratio.
 .RE
 .SS "Display"
 .SS "General Syntax"
@@ -742,6 +755,8 @@ If no axis is specified, use both.
 Adjust the split ratios on the selected space so that all windows along the given axis occupy the same area.
 .br
 If no axis is specified, use both.
+.br
+In master layout, the master pane keeps its ratio while the stack is balanced.
 .br
 In the scroll layout, give all columns the width of \fBscroll_column_width\fP again.
 .RE

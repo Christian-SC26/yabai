@@ -468,7 +468,7 @@ ANGRY_TEST(balancesBspTreeLeafRatiosEquallyForTwoLeaves)
     struct window_node root = { .split = SPLIT_Y, .left = &left, .right = &right };
     left.parent = &root;
     right.parent = &root;
-    window_node_balance(&root, SPLIT_Y);
+    window_node_balance_internal(&root, SPLIT_Y, NULL);
     ANGRY_ASSERT(fabs(root.ratio - 0.5f) < 0.001f, "balanced tree with two leaves must assign ratio 0.5");
 }
 
@@ -479,7 +479,7 @@ ANGRY_TEST(balancesBspTreeLeafRatiosProportionallyForAsymmetricSubtrees)
     struct window_node root = { .split = SPLIT_Y, .left = &left_branch, .right = &r };
     l1.parent = &left_branch; l2.parent = &left_branch;
     left_branch.parent = &root; r.parent = &root;
-    window_node_balance(&root, SPLIT_Y);
+    window_node_balance_internal(&root, SPLIT_Y, NULL);
     ANGRY_ASSERT(fabs(root.ratio - (2.0f / 3.0f)) < 0.001f, "asymmetric tree with 2-to-1 leaves must assign ratio 2/3");
 }
 

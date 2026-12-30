@@ -168,8 +168,101 @@ static inline enum split_algorithm view_effective_split_algorithm(struct view *v
     return view_check_flag(view, VIEW_SPLIT_ALGO) ? view->split_algorithm : g_space_manager.split_algorithm;
 }
 
+bool view_is_master_layout(struct view *view)
+{
+    return view->layout == VIEW_BSP && view_effective_split_algorithm(view) == SPLIT_ALGO_MASTER;
+}
+
+static inline bool window_node_is_leaf(struct window_node *node);
+
+static void view_clear_pending_insertion(struct view *view, struct window_node *node)
+{
+    if (!node) return;
+    insert_feedback_destroy(node);
+    node->insert_dir = 0;
+    node->split = SPLIT_NONE;
+    node->split_override = false;
+    node->child = CHILD_NONE;
+    if (view && view->insertion_point) {
+        for (int i = 0; i < node->window_count; ++i) {
+            if (node->window_list[i] == view->insertion_point) {
+                view->insertion_point = 0;
+                break;
+            }
+        }
+    }
+}
+
+static int view_master_leaf_count(struct window_node *node)
+{
+    if (!node) return 0;
+    if (window_node_is_leaf(node)) return 1;
+    return view_master_leaf_count(node->left) + view_master_leaf_count(node->right);
+}
+
+enum master_side view_effective_master_side(struct view *view)
+{
+    return (view && view_check_flag(view, VIEW_MASTER_SIDE)) ? view->master_side : g_space_manager.master_side;
+}
+
+static bool view_master_center_active(struct view *view)
+{
+    if (!view_is_master_layout(view) || view_effective_master_side(view) != MASTER_SIDE_CENTER) return false;
+    struct window_node *root = view->root;
+    if (!root || window_node_is_leaf(root)) return false;
+    return view_master_leaf_count(root) >= 3;
+}
+
+static enum master_side view_master_shape_side(struct view *view)
+{
+    enum master_side side = view_effective_master_side(view);
+    if (side == MASTER_SIDE_CENTER) return view_master_center_active(view) ? MASTER_SIDE_CENTER : MASTER_SIDE_LEFT;
+    return side;
+}
+
+bool view_master_is_structural_node(struct view *view, struct window_node *node)
+{
+    if (!view_is_master_layout(view) || !view->root || !node) return false;
+    if (node == view->root) return true;
+    if (view_master_center_active(view) && node == view->root->right) return true;
+    return false;
+}
+
+struct window_node *view_master_leaf_node(struct view *view)
+{
+    if (!view_is_master_layout(view) || !view->root) return NULL;
+    struct window_node *root = view->root;
+    if (window_node_is_leaf(root)) return root;
+    enum master_side side = view_master_shape_side(view);
+    if (side == MASTER_SIDE_CENTER) {
+        if (root->right && !window_node_is_leaf(root->right) && root->right->left &&
+            window_node_is_leaf(root->right->left)) {
+            return root->right->left;
+        }
+        return (root->left && window_node_is_leaf(root->left)) ? root->left : NULL;
+    }
+    if (side == MASTER_SIDE_RIGHT || side == MASTER_SIDE_BOTTOM) {
+        return (root->right && window_node_is_leaf(root->right)) ? root->right : NULL;
+    }
+    return (root->left && window_node_is_leaf(root->left)) ? root->left : NULL;
+}
+
+static void view_ensure_master_layout_internal(struct view *view, uint32_t master_wid);
+static struct window_node *view_master_leaf_for_old_side(struct view *view, enum master_side old_side);
+static bool view_tree_contains_pointer(struct window_node *root, struct window_node *target);
+static struct window_node *view_expand_center_master_layout(struct view *view, struct window *window);
+
 static inline enum window_node_split window_node_get_split(struct view *view, struct window_node *node)
 {
+    if (view_is_master_layout(view)) {
+        enum master_side side = view_effective_master_side(view);
+        if (node == view->root) {
+            return (side == MASTER_SIDE_TOP || side == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+        }
+        if (view_master_center_active(view) && view->root && node == view->root->right) {
+            return SPLIT_Y;
+        }
+    }
     if (node->split_override && node->split != SPLIT_NONE) return node->split;
     if (view_effective_split_algorithm(view) == SPLIT_ALGO_DWINDLE) {
         return node->area.w > node->area.h ? SPLIT_Y : SPLIT_X;
@@ -188,6 +281,10 @@ static inline enum window_node_split window_node_get_split(struct view *view, st
             return node->parent->split == SPLIT_Y ? SPLIT_X : SPLIT_Y;
         }
         return node->area.w > node->area.h ? SPLIT_Y : SPLIT_X;
+    case SPLIT_ALGO_MASTER: {
+        enum master_side side = view_effective_master_side(view);
+        return (side == MASTER_SIDE_TOP || side == MASTER_SIDE_BOTTOM) ? SPLIT_Y : SPLIT_X;
+    }
     case SPLIT_ALGO_DWINDLE:
     case SPLIT_ALGO_SPIRAL:
     case SPLIT_ALGO_GOLDEN:
@@ -201,6 +298,17 @@ static inline float window_node_get_ratio(struct view *view, struct window_node 
 {
     if (in_range_ii(node->ratio, 0.1f, 0.9f)) return node->ratio;
 
+    if (view_is_master_layout(view)) {
+        enum master_side side = view_effective_master_side(view);
+        if (view_master_center_active(view)) {
+            float m = g_space_manager.split_ratio;
+            if (node == view->root) return (1.0f - m) * 0.5f;
+            if (view->root && node == view->root->right) return m / (m + (1.0f - m) * 0.5f);
+        } else if (node == view->root && (side == MASTER_SIDE_RIGHT || side == MASTER_SIDE_BOTTOM)) {
+            return 1.0f - g_space_manager.split_ratio;
+        }
+        return g_space_manager.split_ratio;
+    }
     if (view_effective_split_algorithm(view) == SPLIT_ALGO_GOLDEN) return 0.618f;
     return g_space_manager.split_ratio;
 }
@@ -971,7 +1079,7 @@ static inline struct balance_node balance_node_add(struct balance_node a, struct
     return (struct balance_node) { a.y_count + b.y_count, a.x_count + b.x_count, };
 }
 
-static struct balance_node window_node_balance(struct window_node *node, uint32_t axis_flag)
+static struct balance_node window_node_balance_internal(struct window_node *node, uint32_t axis_flag, struct window_node *locked)
 {
     if (window_node_is_leaf(node)) {
         return (struct balance_node) {
@@ -980,19 +1088,19 @@ static struct balance_node window_node_balance(struct window_node *node, uint32_
         };
     }
 
-    struct balance_node left_leafs  = window_node_balance(node->left, axis_flag);
-    struct balance_node right_leafs = window_node_balance(node->right, axis_flag);
+    struct balance_node left_leafs  = window_node_balance_internal(node->left, axis_flag, locked);
+    struct balance_node right_leafs = window_node_balance_internal(node->right, axis_flag, locked);
     struct balance_node total_leafs = balance_node_add(left_leafs, right_leafs);
 
     if (axis_flag & SPLIT_Y) {
-        if (node->split == SPLIT_Y) {
+        if (node->split == SPLIT_Y && node != locked) {
             node->ratio = (float) left_leafs.y_count / total_leafs.y_count;
             --total_leafs.y_count;
         }
     }
 
     if (axis_flag & SPLIT_X) {
-        if (node->split == SPLIT_X) {
+        if (node->split == SPLIT_X && node != locked) {
             node->ratio = (float) left_leafs.x_count / total_leafs.x_count;
             --total_leafs.x_count;
         }
@@ -1008,7 +1116,11 @@ static struct balance_node window_node_balance(struct window_node *node, uint32_
 
 void view_balance_window_tree(struct view *view, uint32_t axis_flag)
 {
-    window_node_balance(view->root, axis_flag);
+    struct window_node *locked = view_is_master_layout(view) ? view->root : NULL;
+    struct window_node *center_inner = (view_is_master_layout(view) && view_master_center_active(view)) ? view->root->right : NULL;
+    float saved_inner_ratio = center_inner ? center_inner->ratio : 0.0f;
+    window_node_balance_internal(view->root, axis_flag, locked);
+    if (center_inner) center_inner->ratio = saved_inner_ratio;
 }
 
 void view_set_split_algorithm_override(struct view *view, enum split_algorithm algorithm)
@@ -1016,7 +1128,11 @@ void view_set_split_algorithm_override(struct view *view, enum split_algorithm a
     bool changed = view_effective_split_algorithm(view) != algorithm;
     view_set_flag(view, VIEW_SPLIT_ALGO);
     view->split_algorithm = algorithm;
-    if (changed) view_reset_split_cache(view);
+    if (changed) {
+        view->master_layout_valid = false;
+        view_reset_split_cache(view);
+    }
+    view_ensure_master_layout(view);
     view_update(view);
     if (changed && view->auto_balance != SPLIT_NONE) {
         view_balance_window_tree(view, view->auto_balance);
@@ -1042,6 +1158,10 @@ static void window_node_split(struct view *view, struct window_node *node, struc
                              : view->root;
 
     bool place_new_right = window_node_get_child(node) == CHILD_SECOND;
+    if (view_is_master_layout(view) && node == view->root) {
+        enum master_side side = view_master_shape_side(view);
+        place_new_right = (side != MASTER_SIDE_RIGHT && side != MASTER_SIDE_BOTTOM);
+    }
 
     if (place_new_right) {
         memcpy(left->window_list, node->window_list, sizeof(uint32_t) * node->window_count);
@@ -3483,6 +3603,14 @@ static void window_node_remap_zoom(struct window_node *node, struct window_node 
     }
 }
 
+static bool view_tree_contains_pointer(struct window_node *root, struct window_node *target)
+{
+    if (!root || !target) return false;
+    if (root == target) return true;
+    if (window_node_is_leaf(root)) return false;
+    return view_tree_contains_pointer(root->left, target) || view_tree_contains_pointer(root->right, target);
+}
+
 struct window_node *view_remove_window_node(struct view *view, struct window *window)
 {
     struct window_node *node = view_find_window_node(view, window->id);
@@ -3517,8 +3645,66 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
         insert_feedback_destroy(node);
         stack_indicator_destroy(node);
         memset(node, 0, sizeof(struct window_node));
+        view->master_layout_valid = false;
         view_update(view);
         return NULL;
+    }
+
+    struct window_node *master = view_master_leaf_node(view);
+    bool removing_master = master && node == master;
+    uint32_t master_wid = (master && master->window_count > 0) ? master->window_order[0] : 0;
+
+    if (view_is_master_layout(view) && removing_master) {
+        enum master_side side = view_effective_master_side(view);
+        if (side == MASTER_SIDE_CENTER && view_master_center_active(view)) {
+            struct window_node *left_stack = view->root->left;
+            struct window_node *right_stack = view->root->right ? view->root->right->right : NULL;
+            struct window_node *promoted = left_stack ? window_node_find_first_leaf(left_stack) : NULL;
+            if (!promoted && right_stack) promoted = window_node_find_first_leaf(right_stack);
+            uint32_t promoted_wid = (promoted && promoted->window_count > 0) ? promoted->window_order[0] : 0;
+            if (window_node_contains_window(node, view->insertion_point)) view->insertion_point = 0;
+            view_clear_pending_insertion(view, promoted);
+            window_node_detach_leaf(view, node);
+            view->master_layout_valid = false;
+            view_ensure_master_layout_internal(view, promoted_wid);
+            if (view->auto_balance != SPLIT_NONE) {
+                view_balance_window_tree(view, view->auto_balance);
+                view_update(view);
+                return view->root;
+            }
+            view_update(view);
+            return view->root;
+        }
+        struct window_node *stack = view_master_stack_root(view);
+        if (side != MASTER_SIDE_CENTER && stack && stack != view->root && !window_node_is_leaf(stack)) {
+            struct window_node *promoted = window_node_find_first_leaf(stack);
+            uint32_t window_list[NODE_MAX_WINDOW_COUNT];
+            uint32_t window_order[NODE_MAX_WINDOW_COUNT];
+            int window_count = promoted->window_count;
+            memcpy(window_list, promoted->window_list, sizeof(uint32_t) * window_count);
+            memcpy(window_order, promoted->window_order, sizeof(uint32_t) * window_count);
+            bool promoted_was_zoomed = g_space_manager.window_zoom_persist && promoted->zoom != NULL;
+            if (window_node_contains_window(node, view->insertion_point)) view->insertion_point = 0;
+            view_clear_pending_insertion(view, promoted);
+            node->insert_dir = 0;
+            node->split = SPLIT_NONE;
+            node->split_override = false;
+            node->child = CHILD_NONE;
+            insert_feedback_destroy(node);
+            stack_indicator_destroy(node);
+            if (g_mouse_state.feedback_node == node) g_mouse_state.feedback_node = NULL;
+            window_node_detach_leaf(view, promoted);
+            memcpy(node->window_list, window_list, sizeof(uint32_t) * window_count);
+            memcpy(node->window_order, window_order, sizeof(uint32_t) * window_count);
+            node->window_count = window_count;
+            node->ratio = 0;
+            node->zoom = promoted_was_zoomed ? view->root : NULL;
+            if (view->auto_balance != SPLIT_NONE) view_balance_window_tree(view, view->auto_balance);
+            view_update(view);
+            stack_indicator_update(view, node);
+            view->master_layout_valid = true;
+            return node;
+        }
     }
 
     bool removed_left = node->parent->left == node;
@@ -3529,18 +3715,477 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
         window_node_update(view, parent);
     }
 
+    if (view_is_master_layout(view)) {
+        view_ensure_master_layout_internal(view, removing_master ? 0 : master_wid);
+        view_update(view);
+        if (!view_tree_contains_pointer(view->root, parent)) {
+            struct window_node *new_master = view_master_leaf_node(view);
+            parent = new_master ? new_master : view->root;
+        }
+    }
+
     if (view_is_linear_layout(view)) {
         view_update(view);
         return view->root;
     }
 
     if (view->auto_balance != SPLIT_NONE) {
-        window_node_balance(view->root, view->auto_balance);
+        view_balance_window_tree(view, view->auto_balance);
         view_update(view);
         return view->root;
     }
 
     return parent;
+}
+
+struct window_node *view_master_stack_root(struct view *view)
+{
+    if (!view_is_master_layout(view)) return view->root;
+    struct window_node *root = view->root;
+    if (!root || window_node_is_leaf(root)) return root;
+    if (view_master_center_active(view)) return NULL;
+    enum master_side side = view_effective_master_side(view);
+    if (side == MASTER_SIDE_RIGHT || side == MASTER_SIDE_BOTTOM) {
+        return root->left ? root->left : root;
+    }
+    return root->right ? root->right : root;
+}
+
+void view_rotate_master_stack(struct view *view, int degrees)
+{
+    if (!view_is_master_layout(view)) {
+        window_node_rotate(view->root, degrees);
+        return;
+    }
+    if (view_master_center_active(view)) {
+        if (view->root && view->root->left) window_node_rotate(view->root->left, degrees);
+        if (view->root && view->root->right && view->root->right->right) {
+            window_node_rotate(view->root->right->right, degrees);
+        }
+        return;
+    }
+    window_node_rotate(view_master_stack_root(view), degrees);
+}
+
+void view_mirror_master_stack(struct view *view, enum window_node_split axis)
+{
+    if (!view_is_master_layout(view)) {
+        window_node_mirror(view->root, axis);
+        return;
+    }
+    if (view_master_center_active(view)) {
+        if (view->root && view->root->left) window_node_mirror(view->root->left, axis);
+        if (view->root && view->root->right && view->root->right->right) {
+            window_node_mirror(view->root->right->right, axis);
+        }
+        return;
+    }
+    window_node_mirror(view_master_stack_root(view), axis);
+}
+
+static void window_node_collect_master_leaves(struct window_node *node, struct window_node **leaves, bool *zoomed, int *index)
+{
+    if (!node) return;
+    if (window_node_is_leaf(node)) {
+        leaves[*index] = node;
+        zoomed[*index] = node->zoom != NULL;
+        node->parent = NULL;
+        (*index)++;
+        return;
+    }
+    struct window_node *left = node->left;
+    struct window_node *right = node->right;
+    window_node_collect_master_leaves(left, leaves, zoomed, index);
+    window_node_collect_master_leaves(right, leaves, zoomed, index);
+    insert_feedback_destroy(node);
+    stack_indicator_destroy(node);
+    free(node);
+}
+
+static struct window_node *window_node_build_master_stack(struct window_node **leaves, int start, int count, enum window_node_split split)
+{
+    if (count <= 0) return NULL;
+    if (count == 1) {
+        leaves[start]->parent = NULL;
+        return leaves[start];
+    }
+    struct window_node *node = calloc(1, sizeof(struct window_node));
+    node->split = split;
+    node->ratio = 0.0f;
+    node->split_override = false;
+    int left_count = count / 2;
+    node->left = window_node_build_master_stack(leaves, start, left_count, split);
+    node->right = window_node_build_master_stack(leaves, start + left_count, count - left_count, split);
+    node->left->parent = node;
+    node->right->parent = node;
+    return node;
+}
+
+static void view_rebuild_master_layout(struct view *view, uint32_t master_wid)
+{
+    struct window_node *old_root = view->root;
+    if (!old_root) return;
+    struct area area = old_root->area;
+    int count = view_master_leaf_count(old_root);
+    if (count <= 1) {
+        old_root->parent = NULL;
+        view->master_layout_valid = true;
+        return;
+    }
+
+    struct window_node **leaves = calloc(count, sizeof(struct window_node *));
+    bool *zoomed = calloc(count, sizeof(bool));
+    int index = 0;
+    window_node_collect_master_leaves(old_root, leaves, zoomed, &index);
+
+    if (g_mouse_state.feedback_node) {
+        bool found = false;
+        for (int i = 0; i < count; ++i) {
+            if (g_mouse_state.feedback_node == leaves[i]) { found = true; break; }
+        }
+        if (!found) g_mouse_state.feedback_node = NULL;
+    }
+
+    int master_idx = 0;
+    if (master_wid) {
+        for (int i = 0; i < count; ++i) {
+            if (window_node_contains_window(leaves[i], master_wid)) { master_idx = i; break; }
+        }
+    }
+    struct window_node *master_leaf = leaves[master_idx];
+    view_clear_pending_insertion(view, master_leaf);
+    int slave_count = count - 1;
+    struct window_node **slaves = calloc(slave_count, sizeof(struct window_node *));
+    int si = 0;
+    for (int i = 0; i < count; ++i) {
+        if (i != master_idx) slaves[si++] = leaves[i];
+    }
+
+    enum master_side side = view_effective_master_side(view);
+    struct window_node *new_root = NULL;
+    if (side == MASTER_SIDE_CENTER && slave_count >= 2) {
+        struct window_node **left_slaves = calloc(slave_count, sizeof(struct window_node *));
+        struct window_node **right_slaves = calloc(slave_count, sizeof(struct window_node *));
+        int lc = 0, rc = 0;
+        for (int i = 0; i < slave_count; ++i) {
+            if ((i % 2) == 0) left_slaves[lc++] = slaves[i];
+            else right_slaves[rc++] = slaves[i];
+        }
+        struct window_node *left_stack = window_node_build_master_stack(left_slaves, 0, lc, SPLIT_X);
+        struct window_node *right_stack = window_node_build_master_stack(right_slaves, 0, rc, SPLIT_X);
+        free(left_slaves);
+        free(right_slaves);
+
+        struct window_node *inner = calloc(1, sizeof(struct window_node));
+        inner->split = SPLIT_Y;
+        inner->ratio = 0.0f;
+        inner->split_override = false;
+        inner->left = master_leaf;
+        inner->right = right_stack;
+        if (master_leaf) master_leaf->parent = inner;
+        if (right_stack) right_stack->parent = inner;
+
+        new_root = calloc(1, sizeof(struct window_node));
+        new_root->split = SPLIT_Y;
+        new_root->ratio = 0.0f;
+        new_root->split_override = false;
+        new_root->left = left_stack;
+        new_root->right = inner;
+        if (left_stack) left_stack->parent = new_root;
+        inner->parent = new_root;
+    } else {
+        enum master_side shape_side = side == MASTER_SIDE_CENTER ? MASTER_SIDE_LEFT : side;
+        enum window_node_split root_axis = (shape_side == MASTER_SIDE_TOP || shape_side == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+        enum window_node_split stack_axis = root_axis == SPLIT_Y ? SPLIT_X : SPLIT_Y;
+        struct window_node *stack = window_node_build_master_stack(slaves, 0, slave_count, stack_axis);
+        new_root = calloc(1, sizeof(struct window_node));
+        new_root->split = root_axis;
+        new_root->ratio = 0.0f;
+        new_root->split_override = false;
+        if (shape_side == MASTER_SIDE_LEFT || shape_side == MASTER_SIDE_TOP) {
+            new_root->left = master_leaf;
+            new_root->right = stack;
+        } else {
+            new_root->left = stack;
+            new_root->right = master_leaf;
+        }
+        if (master_leaf) master_leaf->parent = new_root;
+        if (stack) stack->parent = new_root;
+    }
+
+    new_root->area = area;
+    new_root->parent = NULL;
+    view->root = new_root;
+    for (int i = 0; i < count; ++i) {
+        leaves[i]->zoom = (zoomed[i] && g_space_manager.window_zoom_persist) ? new_root : NULL;
+    }
+    free(slaves);
+    free(zoomed);
+    free(leaves);
+    view->master_layout_valid = true;
+    window_node_update(view, new_root);
+}
+
+static void view_ensure_master_layout_internal(struct view *view, uint32_t master_wid)
+{
+    if (!view_is_master_layout(view)) return;
+    struct window_node *root = view->root;
+    if (!root) return;
+    if (window_node_is_leaf(root)) {
+        view->master_layout_valid = false;
+        return;
+    }
+    enum master_side side = view_effective_master_side(view);
+    if (master_wid == 0 && view->master_layout_valid) {
+        struct window_node *existing = view_master_leaf_for_old_side(view, side);
+        if (existing && existing->window_count > 0) master_wid = existing->window_order[0];
+    }
+    int leaves = view_master_leaf_count(root);
+    if (side == MASTER_SIDE_CENTER && leaves >= 3) {
+        bool shape = root->left && root->right && !window_node_is_leaf(root->right) &&
+                     root->right->left && root->right->right &&
+                     window_node_is_leaf(root->right->left) &&
+                     root->right->left->parent == root->right;
+        if (shape && view->master_layout_valid) {
+            bool wid_ok = !master_wid || window_node_contains_window(root->right->left, master_wid);
+            if (wid_ok) {
+                root->split = SPLIT_Y;
+                root->split_override = false;
+                root->right->split = SPLIT_Y;
+                root->right->split_override = false;
+                return;
+            }
+        }
+        view_rebuild_master_layout(view, master_wid);
+        return;
+    }
+    enum master_side shape_side = side == MASTER_SIDE_CENTER ? MASTER_SIDE_LEFT : side;
+    enum window_node_split axis = (shape_side == MASTER_SIDE_TOP || shape_side == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+    struct window_node *master_child = (shape_side == MASTER_SIDE_RIGHT || shape_side == MASTER_SIDE_BOTTOM) ? root->right : root->left;
+    bool shape = root->left && root->right && master_child && window_node_is_leaf(master_child) &&
+                 master_child->parent == root && root->left != root->right;
+    if (shape && view->master_layout_valid) {
+        bool wid_ok = !master_wid || window_node_contains_window(master_child, master_wid);
+        if (wid_ok) {
+            root->split = axis;
+            root->split_override = false;
+            if (side == MASTER_SIDE_CENTER) root->ratio = 0.0f;
+            return;
+        }
+    }
+    view_rebuild_master_layout(view, master_wid);
+}
+
+void view_ensure_master_layout(struct view *view)
+{
+    view_ensure_master_layout_internal(view, 0);
+}
+
+static struct window_node *view_master_leaf_for_old_side(struct view *view, enum master_side old_side)
+{
+    struct window_node *root = view ? view->root : NULL;
+    if (!root) return NULL;
+    if (window_node_is_leaf(root)) return root;
+    if (old_side == MASTER_SIDE_CENTER) {
+        if (root->right && !window_node_is_leaf(root->right) && root->right->left &&
+            window_node_is_leaf(root->right->left)) return root->right->left;
+        if (root->left && window_node_is_leaf(root->left)) return root->left;
+    } else if (old_side == MASTER_SIDE_RIGHT || old_side == MASTER_SIDE_BOTTOM) {
+        if (root->right && window_node_is_leaf(root->right)) return root->right;
+    } else {
+        if (root->left && window_node_is_leaf(root->left)) return root->left;
+    }
+    return window_node_find_first_leaf(root);
+}
+
+void view_refresh_master_layout_for_side_change(struct view *view, enum master_side old_side)
+{
+    if (!view_is_master_layout(view)) return;
+    struct window_node *root = view->root;
+    if (!root || window_node_is_leaf(root)) {
+        view->master_layout_valid = false;
+        return;
+    }
+
+    int leaves = view_master_leaf_count(root);
+    enum master_side target_side = view_effective_master_side(view);
+    enum master_side old_shape = old_side == MASTER_SIDE_CENTER && leaves < 3 ? MASTER_SIDE_LEFT : old_side;
+    enum master_side target_shape = target_side == MASTER_SIDE_CENTER && leaves < 3 ? MASTER_SIDE_LEFT : target_side;
+    struct window_node *master = NULL;
+    struct window_node *stack = NULL;
+    float master_share = g_space_manager.split_ratio;
+
+    if (old_shape != MASTER_SIDE_CENTER) {
+        bool master_second = (old_shape == MASTER_SIDE_RIGHT || old_shape == MASTER_SIDE_BOTTOM);
+        struct window_node *master_child = master_second ? root->right : root->left;
+        struct window_node *stack_child = master_second ? root->left : root->right;
+        if (master_child && window_node_is_leaf(master_child) && stack_child &&
+            master_child->parent == root && stack_child->parent == root) {
+            master = master_child;
+            stack = stack_child;
+            float root_ratio = in_range_ii(root->ratio, 0.1f, 0.9f) ? root->ratio : g_space_manager.split_ratio;
+            master_share = master_second ? 1.0f - root_ratio : root_ratio;
+        }
+    } else if (root->right && !window_node_is_leaf(root->right) &&
+               root->right->left && window_node_is_leaf(root->right->left) &&
+               root->right->left->parent == root->right &&
+               root->left && root->right->right) {
+        struct window_node *inner = root->right;
+        master = inner->left;
+        struct window_node *left_stack = root->left;
+        struct window_node *right_stack = inner->right;
+        float inner_ratio = in_range_ii(inner->ratio, 0.1f, 0.9f) ? inner->ratio : g_space_manager.split_ratio;
+        master_share = inner_ratio / (2.0f - inner_ratio);
+        if (master_share < 0.1f || master_share > 0.9f) master_share = g_space_manager.split_ratio;
+
+        if (target_shape != MASTER_SIDE_CENTER) {
+            enum window_node_split target_root_axis = (target_shape == MASTER_SIDE_TOP || target_shape == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+            enum window_node_split target_stack_axis = target_root_axis == SPLIT_Y ? SPLIT_X : SPLIT_Y;
+            struct window_node *combined = calloc(1, sizeof(struct window_node));
+            int lc = view_master_leaf_count(left_stack);
+            int rc = view_master_leaf_count(right_stack);
+            combined->split = target_stack_axis;
+            combined->ratio = lc + rc > 0 ? (float)lc / (float)(lc + rc) : 0.0f;
+            combined->left = left_stack;
+            combined->right = right_stack;
+            left_stack->parent = combined;
+            right_stack->parent = combined;
+            if (!window_node_is_leaf(left_stack) && !left_stack->split_override) left_stack->split = target_stack_axis;
+            if (!window_node_is_leaf(right_stack) && !right_stack->split_override) right_stack->split = target_stack_axis;
+
+            window_node_remap_zoom(root, inner, root);
+            insert_feedback_destroy(inner);
+            stack_indicator_destroy(inner);
+            free(inner);
+
+            root->split = target_root_axis;
+            root->ratio = (target_shape == MASTER_SIDE_RIGHT || target_shape == MASTER_SIDE_BOTTOM) ? 1.0f - master_share : master_share;
+            root->split_override = false;
+            root->child = CHILD_NONE;
+            root->insert_dir = 0;
+            if (target_shape == MASTER_SIDE_LEFT || target_shape == MASTER_SIDE_TOP) {
+                root->left = master;
+                root->right = combined;
+            } else {
+                root->left = combined;
+                root->right = master;
+            }
+            master->parent = root;
+            combined->parent = root;
+            root->parent = NULL;
+            view->root = root;
+            view->master_layout_valid = true;
+            return;
+        }
+    }
+
+    if (!master) {
+        uint32_t master_wid = 0;
+        struct window_node *old_master = view_master_leaf_for_old_side(view, old_side);
+        if (old_master && old_master->window_count > 0) master_wid = old_master->window_order[0];
+        view->master_layout_valid = false;
+        view_ensure_master_layout_internal(view, master_wid);
+        return;
+    }
+
+    if (target_shape != MASTER_SIDE_CENTER && old_shape != MASTER_SIDE_CENTER) {
+        enum window_node_split target_root_axis = (target_shape == MASTER_SIDE_TOP || target_shape == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+        enum window_node_split target_stack_axis = target_root_axis == SPLIT_Y ? SPLIT_X : SPLIT_Y;
+        root->split = target_root_axis;
+        root->ratio = (target_shape == MASTER_SIDE_RIGHT || target_shape == MASTER_SIDE_BOTTOM) ? 1.0f - master_share : master_share;
+        root->split_override = false;
+        root->child = CHILD_NONE;
+        root->insert_dir = 0;
+        if (!window_node_is_leaf(stack) && !stack->split_override) stack->split = target_stack_axis;
+        if (target_shape == MASTER_SIDE_LEFT || target_shape == MASTER_SIDE_TOP) {
+            root->left = master;
+            root->right = stack;
+        } else {
+            root->left = stack;
+            root->right = master;
+        }
+        master->parent = root;
+        stack->parent = root;
+        root->parent = NULL;
+        view->root = root;
+        view->master_layout_valid = true;
+        return;
+    }
+
+    uint32_t master_wid = master->window_count > 0 ? master->window_order[0] : 0;
+    view->master_layout_valid = false;
+    view_ensure_master_layout_internal(view, master_wid);
+    if (view_master_center_active(view) && view->root && !window_node_is_leaf(view->root) &&
+        view->root->right && !window_node_is_leaf(view->root->right)) {
+        float m = master_share;
+        view->root->ratio = (1.0f - m) * 0.5f;
+        view->root->right->ratio = m / (m + (1.0f - m) * 0.5f);
+    } else if (view->root && !window_node_is_leaf(view->root)) {
+        enum master_side shape = target_side == MASTER_SIDE_CENTER ? MASTER_SIDE_LEFT : target_side;
+        view->root->ratio = (shape == MASTER_SIDE_RIGHT || shape == MASTER_SIDE_BOTTOM) ? 1.0f - master_share : master_share;
+    }
+}
+
+void view_set_master_side_override(struct view *view, enum master_side master_side)
+{
+    enum master_side old_side = view_effective_master_side(view);
+    bool changed = old_side != master_side;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    view->master_side = master_side;
+    if (changed && view->layout == VIEW_BSP && view_effective_split_algorithm(view) == SPLIT_ALGO_MASTER) {
+        view_refresh_master_layout_for_side_change(view, old_side);
+    }
+    view_update(view);
+    view_flush(view);
+}
+
+static bool window_node_is_descendant_of(struct window_node *node, struct window_node *ancestor)
+{
+    for (struct window_node *parent = node; parent; parent = parent->parent) {
+        if (parent == ancestor) return true;
+    }
+    return false;
+}
+
+struct window_node *view_find_master_stack_leaf(struct view *view)
+{
+    if (!view_is_master_layout(view) || !view->root) return NULL;
+    if (window_node_is_leaf(view->root)) return view->root;
+    if (view_master_center_active(view)) {
+        struct window_node *left_stack = view->root->left;
+        struct window_node *right_stack = view->root->right ? view->root->right->right : NULL;
+        struct window_node *leaf = NULL;
+        if (g_space_manager.window_insertion_point == INSERT_FIRST) {
+            struct window_node *stack = left_stack ? left_stack : right_stack;
+            leaf = stack ? window_node_find_first_leaf(stack) : NULL;
+        } else if (g_space_manager.window_insertion_point == INSERT_LAST) {
+            struct window_node *stack = right_stack ? right_stack : left_stack;
+            leaf = stack ? window_node_find_last_leaf(stack) : NULL;
+        } else if (g_space_manager.window_insertion_point == INSERT_FOCUSED) {
+            leaf = view_find_window_node(view, g_window_manager.focused_window_id);
+            if (leaf && !(window_node_is_descendant_of(leaf, left_stack) || window_node_is_descendant_of(leaf, right_stack))) {
+                leaf = NULL;
+            }
+        }
+        if (!leaf) {
+            struct window_node *stack = left_stack ? left_stack : right_stack;
+            if (!stack) stack = right_stack;
+            if (stack) leaf = window_node_find_first_leaf(stack);
+        }
+        return leaf;
+    }
+    struct window_node *stack = view_master_stack_root(view);
+    struct window_node *leaf = NULL;
+    if (g_space_manager.window_insertion_point == INSERT_FOCUSED) {
+        leaf = view_find_window_node(view, g_window_manager.focused_window_id);
+        if (leaf && !window_node_is_descendant_of(leaf, stack)) leaf = NULL;
+    } else if (g_space_manager.window_insertion_point == INSERT_FIRST) {
+        leaf = window_node_find_first_leaf(stack);
+    } else if (g_space_manager.window_insertion_point == INSERT_LAST) {
+        leaf = window_node_find_last_leaf(stack);
+    }
+    if (!leaf) leaf = window_node_find_first_leaf(stack);
+    return leaf;
 }
 
 void view_stack_window_node(struct window_node *node, struct window *window)
@@ -3569,6 +4214,45 @@ void view_stack_window_node(struct window_node *node, struct window *window)
     stack_indicator_update(NULL, node);
 }
 
+
+static struct window_node *view_expand_center_master_layout(struct view *view, struct window *window)
+{
+    struct window_node *root = view->root;
+    if (!root || window_node_is_leaf(root) || !root->left || !root->right ||
+        !window_node_is_leaf(root->left) || !window_node_is_leaf(root->right)) return NULL;
+    struct window_node *master = root->left;
+    struct window_node *left_slave = root->right;
+    struct window_node *new_leaf = calloc(1, sizeof(struct window_node));
+    new_leaf->window_list[0] = window->id;
+    new_leaf->window_order[0] = window->id;
+    new_leaf->window_count = 1;
+
+    root->split = SPLIT_Y;
+    root->ratio = 0.0f;
+    root->split_override = false;
+    root->child = CHILD_NONE;
+    root->insert_dir = 0;
+    root->left = master;
+    root->right = new_leaf;
+    master->parent = root;
+    new_leaf->parent = root;
+
+    struct window_node *outer = calloc(1, sizeof(struct window_node));
+    outer->area = root->area;
+    outer->split = SPLIT_Y;
+    outer->ratio = 0.0f;
+    outer->split_override = false;
+    outer->left = left_slave;
+    outer->right = root;
+    left_slave->parent = outer;
+    root->parent = outer;
+    view->root = outer;
+    if (g_space_manager.window_zoom_persist) window_node_remap_zoom(outer, root, outer);
+    else window_node_clear_zoom(outer);
+    window_node_update(view, outer);
+    view->master_layout_valid = true;
+    return outer;
+}
 
 static struct window_node *window_node_wrap_spiral(struct view *view, struct window_node *leaf, struct window *window)
 {
@@ -3621,6 +4305,8 @@ static struct window_node *window_node_wrap_spiral(struct view *view, struct win
 
 struct window_node *view_add_window_node_with_insertion_point(struct view *view, struct window *window, uint32_t insertion_point)
 {
+    if (view_is_master_layout(view)) view_ensure_master_layout(view);
+
     if (!window_node_is_occupied(view->root) &&
         window_node_is_leaf(view->root)) {
         view->root->window_list[0] = window->id;
@@ -3665,6 +4351,19 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
             }
         }
 
+        if (view_is_master_layout(view)) {
+            struct window_node *master_leaf = view_master_leaf_node(view);
+            if (leaf && master_leaf && leaf == master_leaf && leaf != view->root) {
+                leaf->insert_dir = 0;
+                leaf->split = SPLIT_NONE;
+                leaf->split_override = false;
+                leaf->child = CHILD_NONE;
+                insert_feedback_destroy(leaf);
+                leaf = NULL;
+            }
+            if (!leaf) leaf = view_find_master_stack_leaf(view);
+        }
+
         if (!leaf) {
             if (g_space_manager.window_insertion_point == INSERT_FOCUSED) {
                 leaf = view_find_window_node(view, g_window_manager.focused_window_id);
@@ -3684,18 +4383,30 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
         }
 
         struct window_node *new_node = leaf;
-        if (view->layout == VIEW_BSP &&
-            view_effective_split_algorithm(view) == SPLIT_ALGO_SPIRAL &&
-            leaf->parent &&
-            !leaf->split_override) {
-            new_node = window_node_wrap_spiral(view, leaf, window);
-        } else {
-            window_node_split(view, leaf, window);
+        bool center_expanded = false;
+        if (view_is_master_layout(view) &&
+            view_effective_master_side(view) == MASTER_SIDE_CENTER &&
+            view->root && !window_node_is_leaf(view->root) &&
+            window_node_is_leaf(view->root->left) &&
+            window_node_is_leaf(view->root->right)) {
+            new_node = view_expand_center_master_layout(view, window);
+            center_expanded = new_node != NULL;
         }
+        if (!center_expanded) {
+            if (view->layout == VIEW_BSP &&
+                view_effective_split_algorithm(view) == SPLIT_ALGO_SPIRAL &&
+                leaf->parent &&
+                !leaf->split_override) {
+                new_node = window_node_wrap_spiral(view, leaf, window);
+            } else {
+                window_node_split(view, leaf, window);
+            }
+        }
+        if (view_is_master_layout(view) && !window_node_is_leaf(view->root)) view->master_layout_valid = true;
         if (view_is_linear_layout(view)) {
             view_update(view);
         } else if (view->auto_balance != SPLIT_NONE) {
-            window_node_balance(view->root, view->auto_balance);
+            view_balance_window_tree(view, view->auto_balance);
             view_update(view);
             return view->root;
         }
@@ -3921,6 +4632,7 @@ struct view *view_create(uint64_t sid)
         if (!view_check_flag(view, VIEW_WINDOW_GAP))     view->window_gap     = g_space_manager.window_gap;
         if (!view_check_flag(view, VIEW_AUTO_BALANCE))   view->auto_balance   = g_space_manager.auto_balance;
         if (!view_check_flag(view, VIEW_SPLIT_ALGO))     view->split_algorithm = g_space_manager.split_algorithm;
+        if (!view_check_flag(view, VIEW_MASTER_SIDE))    view->master_side = g_space_manager.master_side;
         view->scroll_offset = 0;
         view->linear_window_id = 0;
         view->linear_index = 0;
@@ -3947,6 +4659,7 @@ void view_clear(struct view *view)
         insert_feedback_destroy(view->root);
         stack_indicator_destroy(view->root);
         memset(view->root, 0, sizeof(struct window_node));
+        view->master_layout_valid = false;
         view->scroll_offset = 0;
         view->linear_window_id = 0;
         view->linear_index = 0;

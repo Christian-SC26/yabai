@@ -206,6 +206,7 @@ enum split_algorithm
     SPLIT_ALGO_SPIRAL,
     SPLIT_ALGO_DWINDLE,
     SPLIT_ALGO_GOLDEN,
+    SPLIT_ALGO_MASTER,
     SPLIT_ALGO_VERTICAL,
     SPLIT_ALGO_HORIZONTAL
 };
@@ -218,9 +219,21 @@ static const char *split_algorithm_str[] =
     "spiral",
     "dwindle",
     "golden",
+    "master",
     "vertical",
     "horizontal"
 };
+
+enum master_side {
+    MASTER_SIDE_LEFT,
+    MASTER_SIDE_RIGHT,
+    MASTER_SIDE_TOP,
+    MASTER_SIDE_BOTTOM,
+    MASTER_SIDE_CENTER
+};
+
+static const char *master_side_str[] = { "left", "right", "top", "bottom", "center" };
+
 
 struct feedback_window
 {
@@ -301,6 +314,7 @@ enum view_flag
     VIEW_IS_VALID       = 0x200,
     VIEW_IS_DIRTY       = 0x400,
     VIEW_SPLIT_ALGO     = 0x1000,
+    VIEW_MASTER_SIDE    = 0x2000,
 };
 
 #define SCROLL_MAX_COLUMNS_IN_VIEW 32
@@ -335,6 +349,8 @@ struct view
     uint32_t uncovered_window_id;
     uint32_t ordered_window_id;
     enum split_algorithm split_algorithm;
+    enum master_side master_side;
+    bool master_layout_valid;
     uint64_t flags;
 };
 
@@ -408,8 +424,19 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
 struct window_node *view_add_window_node(struct view *view, struct window *window);
 struct window_node *view_remove_window_node(struct view *view, struct window *window);
 uint32_t *view_find_window_list(struct view *view, int *window_count);
+bool view_is_master_layout(struct view *view);
+struct window_node *view_master_stack_root(struct view *view);
+void view_ensure_master_layout(struct view *view);
 void view_reset_split_cache(struct view *view);
 void view_set_split_algorithm_override(struct view *view, enum split_algorithm algorithm);
+enum master_side view_effective_master_side(struct view *view);
+void view_set_master_side_override(struct view *view, enum master_side master_side);
+struct window_node *view_master_leaf_node(struct view *view);
+bool view_master_is_structural_node(struct view *view, struct window_node *node);
+struct window_node *view_find_master_stack_leaf(struct view *view);
+void view_rotate_master_stack(struct view *view, int degrees);
+void view_mirror_master_stack(struct view *view, enum window_node_split axis);
+void view_refresh_master_layout_for_side_change(struct view *view, enum master_side old_side);
 void view_balance_window_tree(struct view *view, uint32_t axis_flag);
 
 void view_serialize(FILE *rsp, struct view *view, uint64_t flags);

@@ -1762,6 +1762,171 @@ ANGRY_TEST(dwindleConstraintLimitsUseProspectiveChildArea)
     ANGRY_ASSERT(used_prospective_width, "dwindle constraint limits must use the child's prospective area, not its stale cached area");
 }
 
+ANGRY_TEST(keepsFirstWindowAsMasterAndTilesNewWindowsInRemainingArea)
+{
+    struct view *view = angry_split_view(998, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8161 }, second = { .id = 8162 }, third = { .id = 8163 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+
+    struct window_node *master = view_find_window_node(view, first.id);
+    struct window_node *second_node = view_find_window_node(view, second.id);
+    struct window_node *third_node = view_find_window_node(view, third.id);
+    bool master_is_left_leaf = master == view->root->left;
+    bool stacked = second_node != master && third_node != master && second_node != third_node;
+    enum window_node_split root_split = view->root->split;
+    struct window_node *stack = view->root->right;
+    bool stack_splits_vertically = stack && stack->split == SPLIT_X;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("master must keep the first window in the left pane and tile later windows in the stack",
+                     master_is_left_leaf,
+                     stacked,
+                     root_split == SPLIT_Y,
+                     stack_splits_vertically);
+}
+
+ANGRY_TEST(promotesStackWindowWhenMasterWindowIsRemoved)
+{
+    struct view *view = angry_split_view(999, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8171 }, second = { .id = 8172 }, third = { .id = 8173 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+
+    view_remove_window_node(view, &first);
+
+    struct window_node *master = view_find_window_node(view, second.id);
+    struct window_node *other = view_find_window_node(view, third.id);
+    bool second_is_master = master == view->root->left;
+    bool third_remains = other != NULL && other != master;
+    bool first_gone = view_find_window_node(view, first.id) == NULL;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("removing the master window must promote a window from the stack",
+                     second_is_master,
+                     third_remains,
+                     first_gone);
+}
+
+ANGRY_TEST(movesFirstWindowToMasterSlotWhenSwitchingToMasterLayout)
+{
+    struct view *view = angry_split_view(1000, SPLIT_ALGO_LONGEST_SIDE);
+    struct window first = { .id = 8181 }, second = { .id = 8182 }, third = { .id = 8183 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node_with_insertion_point(view, &third, first.id);
+    view->split_algorithm = SPLIT_ALGO_MASTER;
+    view_ensure_master_layout(view);
+
+    bool first_is_master = view_find_window_node(view, first.id) == view->root->left;
+    bool others_stay = view_find_window_node(view, second.id) != NULL && view_find_window_node(view, third.id) != NULL;
+    bool master_is_leaf = view->root->left->left == NULL && view->root->left->right == NULL;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("switching an existing view to master must move the first window into a master leaf",
+                     first_is_master,
+                     others_stay,
+                     master_is_leaf);
+}
+
+ANGRY_TEST(keepsMasterLeafWhenInsertionTargetsItOrSplitIsCached)
+{
+    struct view *view = angry_split_view(1001, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8201 }, second = { .id = 8202 };
+    struct window third = { .id = 8203 }, fourth = { .id = 8204 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view_add_window_node_with_insertion_point(view, &fourth, first.id);
+
+    struct window_node *master = view_find_window_node(view, first.id);
+    struct window_node *fourth_node = view_find_window_node(view, fourth.id);
+    bool master_kept = master == view->root->left;
+    bool fourth_in_stack = fourth_node != NULL && fourth_node != master;
+
+    view->root->split = SPLIT_X;
+    view_update(view);
+    bool root_vertical = view->root->split == SPLIT_Y;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("master must reject explicit insertion into the master leaf and force a vertical root split",
+                     master_kept,
+                     fourth_in_stack,
+                     root_vertical);
+}
+
+ANGRY_TEST(preservesMasterRatioWhenBalancing)
+{
+    struct view *view = angry_split_view(1002, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8211 }, second = { .id = 8212 }, third = { .id = 8213 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view->root->ratio = 0.7f;
+    view_update(view);
+    view_balance_window_tree(view, SPLIT_X | SPLIT_Y);
+    view_update(view);
+    float ratio = view->root->ratio;
+    view_destroy(view);
+
+    ANGRY_ASSERT(ratio == 0.7f, "balancing must keep the master pane ratio instead of shrinking it by leaf count");
+}
+
+ANGRY_TEST(remapsZoomPointersWhenSwitchingToMasterLayout)
+{
+    struct view *view = angry_split_view(1003, SPLIT_ALGO_LONGEST_SIDE);
+    struct window first = { .id = 8221 }, second = { .id = 8222 }, third = { .id = 8223 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node_with_insertion_point(view, &third, first.id);
+    struct window_node *old_root = view->root;
+    view_find_window_node(view, first.id)->zoom = old_root;
+    view_find_window_node(view, second.id)->zoom = old_root;
+
+    view->split_algorithm = SPLIT_ALGO_MASTER;
+    view_ensure_master_layout(view);
+
+    bool master_zoom = view_find_window_node(view, first.id)->zoom == view->root;
+    bool other_zoom = view_find_window_node(view, second.id)->zoom == view->root;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("switching to master must remap zoom pointers to the new root",
+                     master_zoom,
+                     other_zoom);
+}
+
+ANGRY_TEST(remapsPromotedZoomWhenMasterWindowIsRemoved)
+{
+    struct view *view = angry_split_view(1004, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8231 }, second = { .id = 8232 }, third = { .id = 8233 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    struct window_node *promoted = view_find_window_node(view, second.id);
+    promoted->zoom = view->root;
+    view_remove_window_node(view, &first);
+
+    struct window_node *master = view_find_window_node(view, second.id);
+    bool master_kept = master == view->root->left;
+    bool zoom_kept = master && master->zoom == view->root;
+    bool insert_cleared = master && master->insert_dir == 0 && master->split == SPLIT_NONE && master->child == CHILD_NONE;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("promoting a window must preserve its zoom and clear stale insertion state",
+                     master_kept,
+                     zoom_kept,
+                     insert_cleared);
+}
+
 ANGRY_TEST(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)
 {
     float saved_ratio = g_space_manager.split_ratio;
@@ -1851,6 +2016,44 @@ ANGRY_TEST(preservesPromotedSubtreeOrientationWhenLeafIsRemoved)
                      ratio_kept);
 }
 
+ANGRY_TEST(preservesStackOrientationWhenMasterWindowIsRemoved)
+{
+    struct view *view = angry_split_view(1008, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8271 }, second = { .id = 8272 }, third = { .id = 8273 }, fourth = { .id = 8274 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node_with_insertion_point(view, &third, second.id);
+    view_add_window_node_with_insertion_point(view, &fourth, second.id);
+
+    struct window_node *stack = view->root->right;
+    stack->left->parent = stack;
+    stack->right->parent = stack;
+    struct window_node *temp = stack->left;
+    stack->left = stack->right;
+    stack->right = temp;
+    stack->split = SPLIT_X;
+    stack->ratio = 0.4f;
+    stack->right->split = SPLIT_Y;
+    stack->right->ratio = 0.65f;
+    view_update(view);
+
+    enum window_node_split inner_split = stack->right->split;
+    float inner_ratio = stack->right->ratio;
+
+    view_remove_window_node(view, &first);
+
+    bool promoted_to_master = window_node_contains_window(view->root->left, third.id);
+    bool split_kept = view->root->right->split == inner_split;
+    bool ratio_kept = fabs(view->root->right->ratio - inner_ratio) < 0.001f;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("master promotion must keep the promoted stack subtree orientation",
+                     promoted_to_master,
+                     split_kept,
+                     ratio_kept);
+}
+
 ANGRY_TEST(clearsStaleLeafStateWhenStacking)
 {
     struct view *view = angry_split_view(1009, SPLIT_ALGO_LONGEST_SIDE);
@@ -1874,6 +2077,424 @@ ANGRY_TEST(clearsStaleLeafStateWhenStacking)
                      cleared_split,
                      cleared_child,
                      cleared_insert);
+}
+
+ANGRY_TEST(orientsMasterPaneForLeftRightTopBottom)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.3f;
+    bool ok = true;
+    for (int i = 0; i < 4; ++i) {
+        enum master_side side = (enum master_side)i;
+        struct view *view = angry_split_view(1100 + i, SPLIT_ALGO_MASTER);
+        view->master_side = side;
+        view_set_flag(view, VIEW_MASTER_SIDE);
+        struct window first = { .id = 8400 + i * 10 }, second = { .id = 8401 + i * 10 }, third = { .id = 8402 + i * 10 };
+        view_add_window_node(view, &first);
+        view_add_window_node(view, &second);
+        view_add_window_node(view, &third);
+        struct window_node *master = view_master_leaf_node(view);
+        struct window_node *stack = view_master_stack_root(view);
+        enum window_node_split root_expected = (side == MASTER_SIDE_TOP || side == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+        enum window_node_split stack_expected = (side == MASTER_SIDE_TOP || side == MASTER_SIDE_BOTTOM) ? SPLIT_Y : SPLIT_X;
+        bool master_ok = master && window_node_contains_window(master, first.id);
+        bool root_ok = view->root->split == root_expected;
+        bool stack_ok = stack && stack->split == stack_expected;
+        bool area_ok = false;
+        if (master) {
+            struct area a = master->area;
+            if (side == MASTER_SIDE_LEFT)   area_ok = fabsf(a.x) < 0.1f && fabsf(a.w - 300.0f) < 0.1f;
+            if (side == MASTER_SIDE_RIGHT)  area_ok = fabsf(a.x - 700.0f) < 0.1f && fabsf(a.w - 300.0f) < 0.1f;
+            if (side == MASTER_SIDE_TOP)    area_ok = fabsf(a.y) < 0.1f && fabsf(a.h - 180.0f) < 0.1f;
+            if (side == MASTER_SIDE_BOTTOM) area_ok = fabsf(a.y - 420.0f) < 0.1f && fabsf(a.h - 180.0f) < 0.1f;
+        }
+        ok = ok && master_ok && root_ok && stack_ok && area_ok;
+        view_destroy(view);
+    }
+    g_space_manager.split_ratio = saved_ratio;
+    ANGRY_ASSERT(ok, "master_side must place the master pane and stack on the requested side");
+}
+
+ANGRY_TEST(centersMasterPaneWhenThreeOrMoreWindows)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.5f;
+    struct view *view = angry_split_view(1110, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8440 }, second = { .id = 8441 }, third = { .id = 8442 }, fourth = { .id = 8443 }, fifth = { .id = 8444 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    struct window_node *master = view_master_leaf_node(view);
+    bool fallback_left = master && master == view->root->left && window_node_contains_window(master, first.id) &&
+                         view->root->split == SPLIT_Y && fabsf(master->area.w - 500.0f) < 0.1f;
+
+    struct window_node *third_result = view_add_window_node(view, &third);
+    bool flush_covers_root = third_result == view->root;
+    master = view_master_leaf_node(view);
+    bool center_shape = view->root->split == SPLIT_Y && view->root->right && !window_node_is_leaf(view->root->right) &&
+                        view->root->right->split == SPLIT_Y;
+    bool master_inner = master && master == view->root->right->left && window_node_contains_window(master, first.id);
+    bool centered = master && fabsf(master->area.x - 250.0f) < 0.1f && fabsf(master->area.w - 500.0f) < 0.1f;
+    bool slaves_sides = window_node_contains_window(view->root->left, second.id) &&
+                        window_node_contains_window(view->root->right->right, third.id);
+
+    view_add_window_node_with_insertion_point(view, &fourth, second.id);
+    view_add_window_node_with_insertion_point(view, &fifth, third.id);
+    bool stacks_split = view->root->left->split == SPLIT_X && view->root->right->right->split == SPLIT_X;
+
+    struct window_node *removed_result = view_remove_window_node(view, &first);
+    master = view_master_leaf_node(view);
+    bool promoted = master && window_node_contains_window(master, second.id);
+    bool still_centered = view->root->split == SPLIT_Y && view->root->right && !window_node_is_leaf(view->root->right) &&
+                          view->root->right->left == master;
+    bool returns_root_for_capture = removed_result == view->root;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT(flush_covers_root, "center expansion must flush the whole layout subtree");
+    ANGRY_ASSERT(returns_root_for_capture, "center rebuild on removal must return the root so all moved leaves are captured");
+    ANGRY_ASSERT_ALL("center master must fall back left for two windows, center itself with slave columns, and promote on removal",
+                     fallback_left,
+                     center_shape,
+                     master_inner,
+                     centered,
+                     slaves_sides,
+                     stacks_split,
+                     promoted,
+                     still_centered);
+}
+
+ANGRY_TEST(refreshesMasterSideLayoutOnOverride)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.4f;
+    struct view *view = angry_split_view(1111, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8450 }, second = { .id = 8451 }, third = { .id = 8452 }, fourth = { .id = 8453 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view_add_window_node(view, &fourth);
+
+    struct window_node *master = view_master_leaf_node(view);
+    bool initial_left = master == view->root->left && window_node_contains_window(master, first.id) && view->root->split == SPLIT_Y;
+
+    view_set_master_side_override(view, MASTER_SIDE_RIGHT);
+    master = view_master_leaf_node(view);
+    bool right = view->root->split == SPLIT_Y && master == view->root->right && window_node_contains_window(master, first.id) &&
+                 view_master_stack_root(view) == view->root->left && !window_node_is_leaf(view->root->left) && view->root->left->split == SPLIT_X;
+
+    view_set_master_side_override(view, MASTER_SIDE_TOP);
+    master = view_master_leaf_node(view);
+    bool top = view->root->split == SPLIT_X && master == view->root->left && window_node_contains_window(master, first.id) &&
+               view_master_stack_root(view) == view->root->right && !window_node_is_leaf(view->root->right) && view->root->right->split == SPLIT_Y;
+
+    view_set_master_side_override(view, MASTER_SIDE_CENTER);
+    master = view_master_leaf_node(view);
+    bool center = view->root->split == SPLIT_Y && view->root->right && !window_node_is_leaf(view->root->right) &&
+                  view->root->right->split == SPLIT_Y && master == view->root->right->left && window_node_contains_window(master, first.id);
+
+    view_set_master_side_override(view, MASTER_SIDE_LEFT);
+    master = view_master_leaf_node(view);
+    bool back_left = view->root->split == SPLIT_Y && master == view->root->left && window_node_contains_window(master, first.id) &&
+                     view_master_stack_root(view) == view->root->right && !window_node_is_leaf(view->root->right) && view->root->right->split == SPLIT_X;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("changing master_side must rebuild the master layout and preserve the master window",
+                     initial_left, right, top, center, back_left);
+}
+
+ANGRY_TEST(preservesMasterStackOnRotateAndMirrorAcrossSides)
+{
+    bool ok = true;
+    for (int i = 0; i < 5; ++i) {
+        enum master_side side = (enum master_side)i;
+        struct view *view = angry_split_view(1120 + i, SPLIT_ALGO_MASTER);
+        view->master_side = side;
+        view_set_flag(view, VIEW_MASTER_SIDE);
+        struct window first = { .id = 8460 + i * 10 }, second = { .id = 8461 + i * 10 }, third = { .id = 8462 + i * 10 }, fourth = { .id = 8463 + i * 10 };
+        view_add_window_node(view, &first);
+        view_add_window_node(view, &second);
+        view_add_window_node(view, &third);
+        view_add_window_node(view, &fourth);
+        view_rotate_master_stack(view, 90);
+        view_mirror_master_stack(view, SPLIT_X);
+        view_update(view);
+        struct window_node *master = view_master_leaf_node(view);
+        enum window_node_split expected = (side == MASTER_SIDE_TOP || side == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+        bool center = side == MASTER_SIDE_CENTER;
+        bool side_ok = master && window_node_contains_window(master, first.id) && view->root->split == expected;
+        if (center) side_ok = side_ok && view->root->right && !window_node_is_leaf(view->root->right) && view->root->right->split == SPLIT_Y && view->root->right->left == master;
+        ok = ok && side_ok;
+        view_destroy(view);
+    }
+    ANGRY_ASSERT(ok, "rotating and mirroring must transform only the master stacks and leave the master pane in place");
+}
+
+ANGRY_TEST(redirectsMasterInsertionTargetsForSidesAndCenter)
+{
+    bool ok = true;
+    for (int i = 0; i < 5; ++i) {
+        enum master_side side = (enum master_side)i;
+        struct view *view = angry_split_view(1130 + i, SPLIT_ALGO_MASTER);
+        view->master_side = side;
+        view_set_flag(view, VIEW_MASTER_SIDE);
+        struct window first = { .id = 8480 + i * 10 }, second = { .id = 8481 + i * 10 }, third = { .id = 8482 + i * 10 }, fourth = { .id = 8483 + i * 10 };
+        view_add_window_node(view, &first);
+        view_add_window_node(view, &second);
+        view_add_window_node(view, &third);
+        view_add_window_node_with_insertion_point(view, &fourth, first.id);
+        struct window_node *master = view_master_leaf_node(view);
+        struct window_node *fourth_node = view_find_window_node(view, fourth.id);
+        enum window_node_split expected = (side == MASTER_SIDE_TOP || side == MASTER_SIDE_BOTTOM) ? SPLIT_X : SPLIT_Y;
+        bool side_ok = master && window_node_contains_window(master, first.id) && fourth_node && fourth_node != master &&
+                       view->root->split == expected;
+        ok = ok && side_ok;
+        view_destroy(view);
+    }
+    ANGRY_ASSERT(ok, "insertion targeting the master must redirect into the stack for every master side");
+}
+
+ANGRY_TEST(clearsPendingInsertionStateWhenPromotingStackWindow)
+{
+    struct view *view = angry_split_view(1140, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8500 }, second = { .id = 8501 }, third = { .id = 8502 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    struct window_node *promoted = window_node_find_first_leaf(view_master_stack_root(view));
+    promoted->insert_dir = DIR_EAST;
+    promoted->split = SPLIT_Y;
+    promoted->split_override = true;
+    promoted->child = CHILD_SECOND;
+    view->insertion_point = second.id;
+
+    view_remove_window_node(view, &first);
+    struct window_node *master = view_master_leaf_node(view);
+    bool promoted_ok = master && window_node_contains_window(master, second.id);
+    bool cleared = master && master->insert_dir == 0 && master->split == SPLIT_NONE && !master->split_override && master->child == CHILD_NONE;
+    bool point_cleared = view->insertion_point == 0;
+    view_destroy(view);
+    ANGRY_ASSERT_ALL("promoting a stack window must clear its pending insertion state and insertion point",
+                     promoted_ok, cleared, point_cleared);
+}
+
+ANGRY_TEST(preservesPendingInsertionStateAcrossMasterSideChange)
+{
+    struct view *view = angry_split_view(1141, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8510 }, second = { .id = 8511 }, third = { .id = 8512 }, fourth = { .id = 8513 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    struct window_node *second_node = view_find_window_node(view, second.id);
+    second_node->insert_dir = STACK;
+    view->insertion_point = second.id;
+
+    view->master_side = MASTER_SIDE_RIGHT;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    view_refresh_master_layout_for_side_change(view, MASTER_SIDE_LEFT);
+    second_node = view_find_window_node(view, second.id);
+    struct window_node *master = view_master_leaf_node(view);
+    bool side_changed = master && master == view->root->right && window_node_contains_window(master, first.id);
+    bool preserved = second_node && second_node->insert_dir == STACK && view->insertion_point == second.id;
+
+    view_add_window_node(view, &fourth);
+    second_node = view_find_window_node(view, second.id);
+    bool stacked = second_node && second_node->window_count == 2 && window_node_contains_window(second_node, fourth.id);
+    bool cleared = second_node && second_node->insert_dir == 0 && second_node->split == SPLIT_NONE &&
+                   !second_node->split_override && second_node->child == CHILD_NONE && view->insertion_point == 0;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("changing master_side must preserve pending stack insertion on slave leaves",
+                     side_changed, preserved, stacked, cleared);
+}
+
+ANGRY_TEST(preservesMasterRatiosWhenBalancingCenterLayout)
+{
+    struct view *view = angry_split_view(1142, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8520 }, second = { .id = 8521 }, third = { .id = 8522 }, fourth = { .id = 8523 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view_add_window_node(view, &fourth);
+    view->root->ratio = 0.3f;
+    view->root->right->ratio = 0.7f;
+    view_balance_window_tree(view, SPLIT_X | SPLIT_Y);
+    bool root_kept = fabsf(view->root->ratio - 0.3f) < 0.001f;
+    bool inner_kept = fabsf(view->root->right->ratio - 0.7f) < 0.001f;
+    view_destroy(view);
+    ANGRY_ASSERT_ALL("balancing center master must preserve master and inner ratios", root_kept, inner_kept);
+}
+
+ANGRY_TEST(resetsCenterFallbackRatioWhenSlaveIsRemoved)
+{
+    struct view *view = angry_split_view(1200, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8501 }, second = { .id = 8502 }, third = { .id = 8503 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view_remove_window_node(view, &second);
+    bool fallback = view->root->split == SPLIT_Y && window_node_contains_window(view->root->left, first.id) &&
+                    window_node_contains_window(view->root->right, third.id) &&
+                    fabsf(view->root->ratio - g_space_manager.split_ratio) < 0.001f;
+    view_destroy(view);
+    ANGRY_ASSERT(fallback, "center falling back to two panes must reset the copied inner ratio to the master default");
+}
+
+ANGRY_TEST(preservesMasterRatioWhenThirdWindowIsAdded)
+{
+    struct view *view = angry_split_view(1201, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8511 }, second = { .id = 8512 }, third = { .id = 8513 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view->root->ratio = 0.7f;
+    view->root->area = (struct area) { 0, 0, 1000, 600 };
+    window_node_update(view, view->root);
+    struct window_node *root_before = view->root;
+    struct window_node *master_before = view_find_window_node(view, first.id);
+    view_add_window_node(view, &third);
+    bool preserved = view->root == root_before &&
+                     view_find_window_node(view, first.id) == master_before &&
+                     fabsf(view->root->ratio - 0.7f) < 0.001f &&
+                     fabsf(master_before->area.w - 700.0f) < 0.1f;
+    view_destroy(view);
+    ANGRY_ASSERT(preserved, "adding the third master window must keep the resized master ratio and tree root");
+}
+
+ANGRY_TEST(treatsCenterFirstAndLastInsertionAsRequestedStacks)
+{
+    enum window_insertion_point saved_point = g_space_manager.window_insertion_point;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 0;
+    struct view *view = angry_split_view(1202, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8521 }, second = { .id = 8522 }, third = { .id = 8523 };
+    struct window fourth = { .id = 8524 }, fifth = { .id = 8525 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+
+    g_space_manager.window_insertion_point = INSERT_LAST;
+    view_add_window_node(view, &fourth);
+    struct window_node *right_stack = view->root->right->right;
+    bool last_on_right = right_stack && !window_node_is_leaf(right_stack) &&
+                         view_find_window_node(view, third.id)->parent == right_stack &&
+                         view_find_window_node(view, fourth.id)->parent == right_stack &&
+                         window_node_is_leaf(view->root->left);
+
+    g_space_manager.window_insertion_point = INSERT_FIRST;
+    view_add_window_node(view, &fifth);
+    struct window_node *left_stack = view->root->left;
+    bool first_on_left = left_stack && !window_node_is_leaf(left_stack) &&
+                         view_find_window_node(view, second.id)->parent == left_stack &&
+                         view_find_window_node(view, fifth.id)->parent == left_stack;
+    view_destroy(view);
+    g_space_manager.window_insertion_point = saved_point;
+    g_window_manager.focused_window_id = saved_focus;
+    ANGRY_ASSERT_ALL("center insertion_point must target left stack for first and right stack for last",
+                     last_on_right,
+                     first_on_left);
+}
+
+ANGRY_TEST(selectsFirstWindowWhenSwitchingToMasterFromOtherAlgorithms)
+{
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = 0;
+    enum master_side sides[3] = { MASTER_SIDE_RIGHT, MASTER_SIDE_BOTTOM, MASTER_SIDE_CENTER };
+    bool ok = true;
+    for (int i = 0; i < 3; ++i) {
+        struct view *view = angry_split_view(1210 + i, SPLIT_ALGO_LONGEST_SIDE);
+        struct window first = { .id = 8540 + i * 10 }, second = { .id = 8541 + i * 10 }, third = { .id = 8542 + i * 10 };
+        view_add_window_node(view, &first);
+        view_add_window_node(view, &second);
+        view_add_window_node(view, &third);
+        view->master_side = sides[i];
+        view_set_flag(view, VIEW_MASTER_SIDE);
+        view_set_split_algorithm_override(view, SPLIT_ALGO_MASTER);
+        struct window_node *master = view_master_leaf_node(view);
+        ok = ok && master && window_node_contains_window(master, first.id);
+        view_destroy(view);
+    }
+    g_window_manager.focused_window_id = saved_focus;
+    ANGRY_ASSERT(ok, "switching an existing tree to master must choose the first leaf, not a new-side leaf");
+}
+
+ANGRY_TEST(preservesRatioAndStackOverrideAcrossMasterSideChange)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.5f;
+    struct view *view = angry_split_view(1220, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8560 }, second = { .id = 8561 }, third = { .id = 8562 }, fourth = { .id = 8563 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view_add_window_node(view, &fourth);
+    view->root->ratio = 0.7f;
+    struct window_node *stack = view->root->right;
+    window_node_rotate(stack, 90);
+    view_update(view);
+
+    view_set_master_side_override(view, MASTER_SIDE_RIGHT);
+    bool master_right = view_master_leaf_node(view) == view->root->right &&
+                        window_node_contains_window(view_master_leaf_node(view), first.id);
+    bool ratio_kept = fabsf(view->root->ratio - 0.3f) < 0.001f;
+    bool stack_kept = view->root->left == stack && stack->split == SPLIT_Y && stack->split_override;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+    ANGRY_ASSERT_ALL("changing master_side must keep the resized master share and stack override",
+                     master_right,
+                     ratio_kept,
+                     stack_kept);
+}
+
+ANGRY_TEST(clearsZoomWhenCenterExpansionWithPersistenceDisabled)
+{
+    bool saved_persist = g_space_manager.window_zoom_persist;
+    g_space_manager.window_zoom_persist = false;
+    struct view *view = angry_split_view(1221, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8570 }, second = { .id = 8571 }, third = { .id = 8572 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_find_window_node(view, first.id)->zoom = view->root;
+    view_find_window_node(view, second.id)->zoom = view->root;
+    view_add_window_node(view, &third);
+    bool zoom_cleared = view_find_window_node(view, first.id)->zoom == NULL &&
+                        view_find_window_node(view, second.id)->zoom == NULL &&
+                        view_find_window_node(view, third.id)->zoom == NULL;
+    view_destroy(view);
+    g_space_manager.window_zoom_persist = saved_persist;
+    ANGRY_ASSERT(zoom_cleared, "center expansion must clear zoom state when zoom persistence is disabled");
+}
+
+ANGRY_TEST(keepsMasterPaneLeftWhenRotatingOrMirroringStack)
+{
+    struct view *view = angry_split_view(1005, SPLIT_ALGO_MASTER);
+    struct window first = { .id = 8241 }, second = { .id = 8242 }, third = { .id = 8243 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    window_node_rotate(view_master_stack_root(view), 90);
+    view_update(view);
+    window_node_mirror(view_master_stack_root(view), SPLIT_X);
+    view_update(view);
+
+    bool master_kept = view_find_window_node(view, first.id) == view->root->left;
+    bool root_vertical = view->root->split == SPLIT_Y;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("rotating and mirroring a master view must only transform the stack subtree",
+                     master_kept,
+                     root_vertical);
 }
 
 ANGRY_TEST(keepsWholeWindowListOfFullStackOutOfNextTemporaryAllocation) {

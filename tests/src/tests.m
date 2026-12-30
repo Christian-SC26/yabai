@@ -1347,9 +1347,32 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(equalizesInternalNodeRatioOnlyForRequestedAxis)             \
     ANGRY_ENTRY(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)        \
     ANGRY_ENTRY(dwindleConstraintLimitsUseProspectiveChildArea)           \
-    ANGRY_ENTRY(resetsStaleLeafCacheWhenAlgorithmChanges)   \
-    ANGRY_ENTRY(preservesPromotedSubtreeOrientationWhenLeafIsRemoved) \
-    ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)           \
+    ANGRY_ENTRY(resetsStaleLeafCacheWhenAlgorithmChanges)                 \
+    ANGRY_ENTRY(preservesPromotedSubtreeOrientationWhenLeafIsRemoved)     \
+    ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)                         \
+    ANGRY_ENTRY(keepsFirstWindowAsMasterAndTilesNewWindowsInRemainingArea) \
+    ANGRY_ENTRY(promotesStackWindowWhenMasterWindowIsRemoved)             \
+    ANGRY_ENTRY(movesFirstWindowToMasterSlotWhenSwitchingToMasterLayout)  \
+    ANGRY_ENTRY(keepsMasterLeafWhenInsertionTargetsItOrSplitIsCached)     \
+    ANGRY_ENTRY(preservesMasterRatioWhenBalancing)                        \
+    ANGRY_ENTRY(remapsZoomPointersWhenSwitchingToMasterLayout)            \
+    ANGRY_ENTRY(remapsPromotedZoomWhenMasterWindowIsRemoved)              \
+    ANGRY_ENTRY(keepsMasterPaneLeftWhenRotatingOrMirroringStack)          \
+    ANGRY_ENTRY(resetsCenterFallbackRatioWhenSlaveIsRemoved)              \
+    ANGRY_ENTRY(preservesMasterRatioWhenThirdWindowIsAdded)               \
+    ANGRY_ENTRY(treatsCenterFirstAndLastInsertionAsRequestedStacks)       \
+    ANGRY_ENTRY(selectsFirstWindowWhenSwitchingToMasterFromOtherAlgorithms) \
+    ANGRY_ENTRY(preservesRatioAndStackOverrideAcrossMasterSideChange)     \
+    ANGRY_ENTRY(clearsZoomWhenCenterExpansionWithPersistenceDisabled)     \
+    ANGRY_ENTRY(preservesStackOrientationWhenMasterWindowIsRemoved)       \
+    ANGRY_ENTRY(orientsMasterPaneForLeftRightTopBottom)                   \
+    ANGRY_ENTRY(centersMasterPaneWhenThreeOrMoreWindows)                  \
+    ANGRY_ENTRY(refreshesMasterSideLayoutOnOverride)                      \
+    ANGRY_ENTRY(preservesMasterStackOnRotateAndMirrorAcrossSides)         \
+    ANGRY_ENTRY(redirectsMasterInsertionTargetsForSidesAndCenter)         \
+    ANGRY_ENTRY(clearsPendingInsertionStateWhenPromotingStackWindow)      \
+    ANGRY_ENTRY(preservesPendingInsertionStateAcrossMasterSideChange)     \
+    ANGRY_ENTRY(preservesMasterRatiosWhenBalancingCenterLayout)           \
     ANGRY_ENTRY(resolvesDisplayOfTestWindow)                                    \
     ANGRY_ENTRY(resolvesSpaceOfTestWindow)                                      \
     ANGRY_ENTRY(reportsNormalLevelOfTestWindow)                                 \
@@ -1450,6 +1473,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(parsesSignedIntegerTokensAndRejectsOverflowOrJunk)              \
     ANGRY_ENTRY(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)              \
     ANGRY_ENTRY(unifiesSplitAlgorithmWithLegacySplitTypeAlias) \
+    ANGRY_ENTRY(mapsMasterSideTokensAndConfig) \
     ANGRY_ENTRY(rejectsFocusOfMissingDisplay)                                   \
     ANGRY_ENTRY(rejectsLayoutChangeOfMissingSpace)                              \
     ANGRY_ENTRY(rejectsToggleOfMissingWindow)                                   \
@@ -1470,10 +1494,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(serializesLeafAndBranchWindowNodesToDictionary)                 \
     ANGRY_ENTRY(collectsAppNamesRecursivelyFromSerializedNodeDictionary)        \
     ANGRY_ENTRY(reconstructsWindowNodeHierarchyFromSerializedDictionary)        \
-    ANGRY_ENTRY(reconstructsWindowNodeFromDictionaryWithWrongValueTypes) \
-    ANGRY_ENTRY(collapsesSingleChildBranchWithoutStaleLeafChild)                \
+    ANGRY_ENTRY(reconstructsWindowNodeFromDictionaryWithWrongValueTypes)  \
+    ANGRY_ENTRY(collapsesSingleChildBranchWithoutStaleLeafChild)          \
     ANGRY_ENTRY(reconstructsBranchWithExplicitSplitOverride)              \
-    ANGRY_ENTRY(reconstructsLeafWithoutCachedLayoutState)        \
+    ANGRY_ENTRY(preparesRestoredMasterLayoutFromSavedMetadata)            \
+    ANGRY_ENTRY(reconstructsLeafWithoutCachedLayoutState)                 \
     ANGRY_ENTRY(buildsSessionDictionaryCapturingDisplaysAndSpaces)              \
     ANGRY_ENTRY(refusesToSaveLayoutOfFloatingSpace)                             \
     ANGRY_ENTRY(refusesToDumpLayoutOfFloatingSpace)                             \

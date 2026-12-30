@@ -62,6 +62,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_SPLIT_RATIO           "split_ratio"
 #define COMMAND_CONFIG_SPLIT_TYPE            "split_type"
 #define COMMAND_CONFIG_SPLIT_ALGO            "split_algorithm"
+#define COMMAND_CONFIG_MASTER_SIDE            "master_side"
 #define COMMAND_CONFIG_SCROLL_COLUMN_WIDTH   "scroll_column_width"
 #define COMMAND_CONFIG_SCROLL_PEEK_WIDTH     "scroll_peek_width"
 #define COMMAND_CONFIG_LAYOUT_ANIMATION_DURATION "layout_animation_duration"
@@ -123,6 +124,12 @@ extern bool g_verbose;
 #define ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL     "spiral"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE    "dwindle"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN     "golden"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_MASTER     "master"
+#define ARGUMENT_CONFIG_MASTER_SIDE_LEFT      "left"
+#define ARGUMENT_CONFIG_MASTER_SIDE_RIGHT     "right"
+#define ARGUMENT_CONFIG_MASTER_SIDE_TOP       "top"
+#define ARGUMENT_CONFIG_MASTER_SIDE_BOTTOM    "bottom"
+#define ARGUMENT_CONFIG_MASTER_SIDE_CENTER    "center"
 #define ARGUMENT_CONFIG_MOUSE_MOD_NONE        "none"
 #define ARGUMENT_CONFIG_MOUSE_MOD_ALT         "alt"
 #define ARGUMENT_CONFIG_MOUSE_MOD_SHIFT       "shift"
@@ -533,6 +540,8 @@ static bool token_to_split_algorithm(struct token value, enum split_algorithm *a
         *algorithm = SPLIT_ALGO_DWINDLE;
     } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN)) {
         *algorithm = SPLIT_ALGO_GOLDEN;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_MASTER)) {
+        *algorithm = SPLIT_ALGO_MASTER;
     } else {
         return false;
     }
@@ -540,11 +549,37 @@ static bool token_to_split_algorithm(struct token value, enum split_algorithm *a
     return true;
 }
 
+static bool token_to_master_side(struct token value, enum master_side *master_side)
+{
+    if (token_equals(value, ARGUMENT_CONFIG_MASTER_SIDE_LEFT)) {
+        *master_side = MASTER_SIDE_LEFT;
+    } else if (token_equals(value, ARGUMENT_CONFIG_MASTER_SIDE_RIGHT)) {
+        *master_side = MASTER_SIDE_RIGHT;
+    } else if (token_equals(value, ARGUMENT_CONFIG_MASTER_SIDE_TOP)) {
+        *master_side = MASTER_SIDE_TOP;
+    } else if (token_equals(value, ARGUMENT_CONFIG_MASTER_SIDE_BOTTOM)) {
+        *master_side = MASTER_SIDE_BOTTOM;
+    } else if (token_equals(value, ARGUMENT_CONFIG_MASTER_SIDE_CENTER)) {
+        *master_side = MASTER_SIDE_CENTER;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+
 static enum split_algorithm current_split_algorithm(struct view *view)
 {
     if (view && view_check_flag(view, VIEW_SPLIT_ALGO)) return view->split_algorithm;
     return g_space_manager.split_algorithm;
 }
+
+static enum master_side current_master_side(struct view *view)
+{
+    if (view && view_check_flag(view, VIEW_MASTER_SIDE)) return view->master_side;
+    return g_space_manager.master_side;
+}
+
 
 static const char *split_algorithm_to_split_type(enum split_algorithm algorithm)
 {
@@ -1980,6 +2015,21 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             } else if (token_to_split_algorithm(value, &algorithm)) {
                 if (view) view_set_split_algorithm_override(view, algorithm);
                 else space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, algorithm);
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_MASTER_SIDE)) {
+            struct token value = get_token(&message);
+            struct view *view = sel_sid ? space_manager_find_view(&g_space_manager, sel_sid) : NULL;
+            enum master_side master_side;
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", master_side_str[current_master_side(view)]);
+            } else if (token_to_master_side(value, &master_side)) {
+                if (view) {
+                    view_set_master_side_override(view, master_side);
+                } else {
+                    space_manager_set_master_side_for_all_spaces(&g_space_manager, master_side);
+                }
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

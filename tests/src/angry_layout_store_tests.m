@@ -96,6 +96,41 @@ ANGRY_TEST(reconstructsBranchWithExplicitSplitOverride)
     ANGRY_ASSERT(ok, "restored branch must mark its saved split as an explicit override");
 }
 
+ANGRY_TEST(preparesRestoredMasterLayoutFromSavedMetadata)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.5f;
+    struct view *view = view_create(1230);
+    view->layout = VIEW_BSP;
+    view->split_algorithm = SPLIT_ALGO_MASTER;
+    view_set_flag(view, VIEW_SPLIT_ALGO);
+    view->root->area = (struct area) { 0, 0, 1000, 600 };
+    struct window first = { .id = 8580 }, second = { .id = 8581 }, third = { .id = 8582 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view->root->ratio = 0.7f;
+    view_update(view);
+    view->master_layout_valid = false;
+
+    NSDictionary *same_side = @{ @"master_layout": @YES, @"master_side": @"left" };
+    layout_store_prepare_restored_master(view, same_side);
+    bool kept = view_master_leaf_node(view) && window_node_contains_window(view_master_leaf_node(view), first.id) &&
+                fabsf(view->root->ratio - 0.7f) < 0.001f;
+
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    view->master_layout_valid = false;
+    layout_store_prepare_restored_master(view, same_side);
+    bool converted = view_master_leaf_node(view) && window_node_contains_window(view_master_leaf_node(view), first.id) &&
+                     view_master_center_active(view);
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+    ANGRY_ASSERT_ALL("restored master layout must preserve ratios for the same side and convert using the saved master",
+                     kept,
+                     converted);
+}
+
 ANGRY_TEST(collapsesSingleChildBranchWithoutStaleLeafChild)
 {
     NSDictionary *d = @{
