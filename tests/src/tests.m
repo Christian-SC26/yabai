@@ -1339,6 +1339,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(wrapsSpiralInsertionAndRotatesParentSubtree)                \
     ANGRY_ENTRY(wrapsSpiralInsertionAtRightChildAndSwapsRatio)              \
     ANGRY_ENTRY(rotatesSpiralParentWhenWindowIsRemoved)                     \
+    ANGRY_ENTRY(doesNotRotateLinearLayoutsUnderSpiralAlgorithm)             \
     ANGRY_ENTRY(reflowsDwindleSplitAxisFromLiveArea)                        \
     ANGRY_ENTRY(preservesExplicitSplitOverrideInDwindle)                    \
     ANGRY_ENTRY(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)    \

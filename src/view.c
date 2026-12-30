@@ -3524,7 +3524,7 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     bool removed_left = node->parent->left == node;
     struct window_node *parent = window_node_detach_leaf(view, node);
 
-    if (view_effective_split_algorithm(view) == SPLIT_ALGO_SPIRAL) {
+    if (view->layout == VIEW_BSP && view_effective_split_algorithm(view) == SPLIT_ALGO_SPIRAL) {
         window_node_rotate(parent, removed_left ? 90 : 270);
         window_node_update(view, parent);
     }

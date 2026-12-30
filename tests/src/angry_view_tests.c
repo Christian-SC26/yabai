@@ -1574,6 +1574,86 @@ ANGRY_TEST(rotatesSpiralParentWhenWindowIsRemoved)
                      remaining);
 }
 
+ANGRY_TEST(doesNotRotateLinearLayoutsUnderSpiralAlgorithm)
+{
+    enum split_algorithm saved_algorithm = g_space_manager.split_algorithm;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    float saved_width = g_window_manager.scroll_column_width;
+    bool saved_reversed = g_window_manager.scroll_reversed;
+    int saved_ribbon = g_window_manager.accordion_ribbon_width;
+
+    g_space_manager.split_algorithm = SPLIT_ALGO_SPIRAL;
+    g_window_manager.focused_window_id = 8101;
+    g_window_manager.scroll_column_width = 0.5f;
+    g_window_manager.scroll_reversed = false;
+    g_window_manager.accordion_ribbon_width = 24;
+
+    bool linear_ok[2] = { false, false };
+    enum view_type layouts[2] = { VIEW_SCROLL, VIEW_ACCORDION };
+    for (int i = 0; i < 2; ++i) {
+        struct window_node *root   = calloc(1, sizeof(struct window_node));
+        struct window_node *branch = calloc(1, sizeof(struct window_node));
+        struct window_node *first  = calloc(1, sizeof(struct window_node));
+        struct window_node *second = calloc(1, sizeof(struct window_node));
+        struct window_node *third  = calloc(1, sizeof(struct window_node));
+        root->left = branch;
+        root->right = third;
+        branch->parent = root;
+        branch->split = SPLIT_X;
+        branch->split_override = true;
+        branch->ratio = 0.25f;
+        branch->left = first;
+        branch->right = second;
+        first->parent = branch;
+        second->parent = branch;
+        third->parent = root;
+        first->window_count = second->window_count = third->window_count = 1;
+        first->window_list[0] = first->window_order[0] = 8101;
+        second->window_list[0] = second->window_order[0] = 8102;
+        third->window_list[0] = third->window_order[0] = 8103;
+
+        struct view view = { .sid = space_manager_active_space(), .layout = layouts[i], .root = root, .window_gap = 10, .flags = VIEW_ENABLE_GAP };
+        struct window third_window = { .id = 8103 };
+        view_remove_window_node(&view, &third_window);
+
+        bool split_kept = root->split == SPLIT_X;
+        bool ratio_kept = fabsf(root->ratio - 0.25f) < 0.001f;
+        bool order_kept = root->left == first && root->right == second;
+        bool placed_in_order = layouts[i] == VIEW_SCROLL ? first->area.x < second->area.x : first->area.y < second->area.y;
+        linear_ok[i] = split_kept && ratio_kept && order_kept && placed_in_order;
+
+        free(root);
+        free(first);
+        free(second);
+    }
+
+    struct view *bsp = angry_split_view(998, SPLIT_ALGO_SPIRAL);
+    view_clear_flag(bsp, VIEW_SPLIT_ALGO);
+    bsp->root->area = (struct area) { 0, 0, 3000, 1000 };
+    struct window b1 = { .id = 8157 }, b2 = { .id = 8158 }, b3 = { .id = 8159 }, b4 = { .id = 8160 };
+    view_add_window_node(bsp, &b1);
+    view_add_window_node(bsp, &b2);
+    view_add_window_node_with_insertion_point(bsp, &b3, b1.id);
+    view_add_window_node_with_insertion_point(bsp, &b4, b2.id);
+    struct window_node *spiral_root = bsp->root;
+    view_remove_window_node(bsp, &b3);
+    bool bsp_rotated = bsp->root == spiral_root &&
+                       bsp->root->split == SPLIT_Y &&
+                       fabs(bsp->root->ratio - g_space_manager.split_ratio) < 0.001f;
+    view_destroy(bsp);
+
+    g_space_manager.split_algorithm = saved_algorithm;
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_column_width = saved_width;
+    g_window_manager.scroll_reversed = saved_reversed;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+
+    ANGRY_ASSERT_ALL("spiral global algorithm must not rotate linear layouts on removal but must still rotate BSP",
+                     linear_ok[0],
+                     linear_ok[1],
+                     bsp_rotated);
+}
+
 ANGRY_TEST(reflowsDwindleSplitAxisFromLiveArea)
 {
     struct view *view = angry_split_view(996, SPLIT_ALGO_DWINDLE);
