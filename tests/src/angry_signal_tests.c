@@ -390,3 +390,16 @@ ANGRY_TEST(flushesSignalStorageImmediatelyWhenEmpty) {
     event_signal_flush();
     ANGRY_ASSERT(g_signal_storage.used == 0, "event_signal_flush should do nothing when storage is empty");
 }
+
+ANGRY_TEST(spawnsSignalActionWithEnvironmentOverrides) {
+    g_mock_system_log[0] = '\0';
+    struct event_signal event = {
+        .arg_name = { "YABAI_WINDOW_ID", NULL, NULL, NULL },
+        .arg_value = { "42", NULL, NULL, NULL }
+    };
+    int status = event_signal_spawn(&event, "echo hi");
+    bool spawned = status == 0 && strstr(g_mock_system_log, "/usr/bin/env YABAI_WINDOW_ID=42 sh -c echo hi") != NULL;
+    bool rejected = event_signal_spawn(&event, NULL) == EINVAL;
+    ANGRY_ASSERT_ALL("event_signal_spawn must pass environment overrides and reject a missing command",
+                     spawned, rejected);
+}

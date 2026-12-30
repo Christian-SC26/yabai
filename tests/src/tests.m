@@ -1160,6 +1160,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(pushesDisplayRemovedAndChangedSignalsIntoStorage)               \
     ANGRY_ENTRY(pushesMissionControlExitSignalIntoStorage)                      \
     ANGRY_ENTRY(flushesSignalStorageImmediatelyWhenEmpty)                       \
+    ANGRY_ENTRY(spawnsSignalActionWithEnvironmentOverrides)                     \
     ANGRY_ENTRY(createsApplicationInstanceFromCurrentProcess)                   \
     ANGRY_ENTRY(reportsTestProcessAsNotFrontmost)                               \
     ANGRY_ENTRY(reportsTestProcessAsNotHidden)                                  \
