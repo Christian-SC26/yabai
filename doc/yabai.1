@@ -2,12 +2,12 @@
 .\"     Title: yabai
 .\"    Author: [see the "AUTHOR(S)" section]
 .\" Generator: Asciidoctor 2.0.26
-.\"      Date: 2026-12-25
+.\"      Date: 2026-12-30
 .\"    Manual: Yabai Manual
 .\"    Source: Yabai
 .\"  Language: English
 .\"
-.TH "YABAI" "1" "2026-12-25" "Yabai" "Yabai Manual"
+.TH "YABAI" "1" "2026-12-30" "Yabai" "Yabai Manual"
 .ie \n(.g .ds Aq \(aq
 .el       .ds Aq '
 .ss \n[.ss] 0
@@ -472,9 +472,7 @@ How the \fBstack_indicator\fP draws each window in the stack: \fBbar\fP shows th
 .RS 4
 Specify the size distribution when a window is split. Defaults to 0.5 and must be between 0.1 and 0.9.
 .br
-\fIspiral\fP uses 0.5 and \fIgolden\fP uses 0.618 instead.
-.br
-A ratio resized by the mouse or \fB\-\-ratio\fP is kept until \fBspace \-\-equalize\fP, \fBspace \-\-balance\fP, or a split algorithm change.
+\fIspiral\fP uses 0.5 and \fIgolden\fP uses 0.618 instead. A ratio resized by the mouse or \fB\-\-ratio\fP is kept until \fBspace \-\-equalize\fP, \fBspace \-\-balance\fP, or a split algorithm change.
 .RE
 .sp
 \fBmouse_modifier\fP [\fIcmd|alt|shift|ctrl|fn\fP]
@@ -540,15 +538,15 @@ Specify how a tree chooses its split axis and layout.
 .br
 \fIhorizontal\fP: Always split along the x\-axis (top and bottom).
 .br
-\fIlongest_side\fP: Split the longer side (default; \fIauto\fP is an alias). A square area splits horizontally.
+\fIlongest_side\fP: Split the longer side (default; \fIauto\fP is an alias). Square areas choose horizontal.
 .br
-\fIshortest_side\fP: Split the shorter side; a square area splits vertically.
+\fIshortest_side\fP: Split the shorter side; square areas choose vertical.
 .br
-\fIalternate_axis\fP: Alternate the axis from the parent split; the root splits along its longer side.
+\fIalternate_axis\fP: Alternate the axis from the parent; root uses longest side.
 .br
 \fIspiral\fP/\fIdwindle\fP: Alternate vertical and horizontal splits by depth.
 .br
-\fIgolden\fP: Split the longer side using the golden ratio (0.618); a square area splits horizontally.
+\fIgolden\fP: Split the longer side using the golden ratio (0.618); square areas choose horizontal.
 .br
 Changing the split algorithm of an existing BSP space recomputes its split axes and ratios, clearing resized ratios and per\-node split overrides. Changing \fBsplit_ratio\fP only affects new splits until \fBspace \-\-equalize\fP or an algorithm change.
 .RE
@@ -755,7 +753,7 @@ System Integrity Protection must be partially disabled.
 .sp
 \fB\-\-equalize\fP [\fIx\-axis|y\-axis\fP]
 .RS 4
-Reset the split ratios on the selected space to the active split algorithm's defaults along the given axis.
+Reset the split ratios on the selected space to the active split algorithm\(cqs defaults along the given axis.
 .br
 If no axis is specified, use both.
 .RE
@@ -889,7 +887,7 @@ If none specified, minimize the selected window instead.
 Only works on windows that provide a minimize button in its titlebar.
 .RE
 .sp
-\fB\-\-deminimize\fP \fI<WINDOW_SEL>|last\fP
+\fB\-\-deminimize\fP \fI<WINDOW_SEL>\fP|last
 .RS 4
 Restore the given window if it is minimized.
 .br
@@ -961,7 +959,7 @@ If type is \fIabs\fP \fIdx\fP and \fIdy\fP will become the new position.
 .RS 4
 Resize the selected window by moving the given handle \fIdx\fP pixels horizontally and \fIdy\fP pixels vertically.
 .br
-If \fIdx\fP or \fIdy\fP ends with \fI%\fP it is a percentage of the display's width or height.
+If \fIdx\fP or \fIdy\fP ends with \fI%\fP it is a percentage of the display\(cqs width or height.
 .br
 If handle is \fIabs\fP the new size will be \fIdx\fP width and \fIdy\fP height and cannot be used on managed windows, except in the scroll layout.
 .br
