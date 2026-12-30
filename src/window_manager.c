@@ -3334,7 +3334,14 @@ void window_manager_send_window_to_space(struct space_manager *sm, struct window
     uint64_t src_sid = window_space(window->id);
     if (src_sid == dst_sid) return;
 
-    if ((space_is_visible(src_sid) && (moved_by_rule || wm->focused_window_id == window->id))) {
+    //
+    // NOTE: a window that a rule moves away has not taken the focus yet, so its source takes it back only
+    // when the source is the focused space. Otherwise a helper window opened on another display would pull
+    // the focus to that display.
+    //
+
+    if (space_is_visible(src_sid) &&
+        (wm->focused_window_id == window->id || (moved_by_rule && src_sid == sm->current_space_id))) {
         struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, src_sid, 1, window->id);
         if (next) {
             window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
