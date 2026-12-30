@@ -1131,6 +1131,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(rejectsUnsupportedEventDataVersionNumber)                       \
     ANGRY_ENTRY(rejectsTruncatedFieldHeaderInEventData)                         \
     ANGRY_ENTRY(clampsExtremePositiveAndNegativeFixedPointValues)               \
+    ANGRY_ENTRY(convertsNonFiniteFixedPointValuesSafely)                        \
     ANGRY_ENTRY(resolvesSignalTypeFromStringAccurately)                         \
     ANGRY_ENTRY(resolvesSignalTypeForDockDidChangePref)                         \
     ANGRY_ENTRY(returnsUnknownSignalTypeForInvalidString)                       \

@@ -88,3 +88,15 @@ ANGRY_TEST(clampsExtremePositiveAndNegativeFixedPointValues) {
                      hi == INT32_MAX,
                      lo == INT32_MIN);
 }
+
+ANGRY_TEST(convertsNonFiniteFixedPointValuesSafely) {
+    int32_t nan = iss_double_to_fixed1616(NAN);
+    int32_t inf = iss_double_to_fixed1616(INFINITY);
+    int32_t ninf = iss_double_to_fixed1616(-INFINITY);
+    int32_t half = iss_double_to_fixed1616(0.5);
+    ANGRY_ASSERT_ALL("iss_double_to_fixed1616 failed to convert non-finite and finite values",
+                     nan == 0,
+                     inf == INT32_MAX,
+                     ninf == INT32_MIN,
+                     half == 32768);
+}
