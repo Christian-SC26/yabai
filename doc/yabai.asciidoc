@@ -23,7 +23,7 @@ yabai - window manager
 Synopsis
 --------
 
-*yabai* [*--load-sa*|*--uninstall-sa*|*--install-service*|*--uninstall-service*|*--start-service*|*--restart-service*|*--stop-service*|*--message*,*-m* 'msg'|*--config*,*-c* 'config_file'|*--verbose*,*-V*|*--version*,*-v*|*--help*,*-h*]
+*yabai* [*--load-sa*|*--check-sa*|*--uninstall-sa*|*--install-service*|*--uninstall-service*|*--start-service*|*--restart-service*|*--stop-service*|*--message*,*-m* 'msg'|*--config*,*-c* 'config_file'|*--verbose*,*-V*|*--version*,*-v*|*--help*,*-h*]
 
 Description
 -----------
@@ -37,6 +37,10 @@ Options
     Installs and updates the scripting-addition when necessary. +
     Path is /Library/ScriptingAdditions/yabai.osax. +
     System Integrity Protection must be partially disabled.
+
+*--check-sa*::
+    Report whether the scripting-addition is loaded and healthy. +
+    Exits 0 when the installed payload matches the expected version and supports this macOS version, and 1 otherwise.
 
 *--load-rfs* '<pid>'::
     Load real-fullscreen into the app with the given pid. Must be run as root, for an app of the user that ran sudo. +
@@ -562,9 +566,10 @@ COMMAND
     If none specified, minimize the selected window instead. +
     Only works on windows that provide a minimize button in its titlebar.
 
-*--deminimize* '<WINDOW_SEL>'::
+*--deminimize* '<WINDOW_SEL>'|last::
     Restore the given window if it is minimized. +
-    The window will only get focus if the owning application has focus. +
+    'last' restores the most recently minimized window and focuses it. +
+    Otherwise the window will only get focus if the owning application has focus. +
     Note that you can also '--focus' a minimized window to restore it as the focused window.
 
 *--display* '<DISPLAY_SEL>'::
@@ -602,6 +607,7 @@ COMMAND
 
 *--resize* 'top|left|bottom|right|top_left|top_right|bottom_right|bottom_left|abs:<dx>:<dy>'::
     Resize the selected window by moving the given handle 'dx' pixels horizontally and 'dy' pixels vertically. +
+    If 'dx' or 'dy' ends with '%' it is a percentage of the display's width or height. +
     If handle is 'abs' the new size will be 'dx' width and 'dy' height and cannot be used on managed windows, except in the scroll layout. +
     In the scroll layout this changes the width of the column and moves the other columns over. The height can only be changed in a column of several windows.
 
@@ -785,7 +791,8 @@ WINDOW
     "is-hidden": bool,
     "is-floating": bool,
     "is-sticky": bool,
-    "is-grabbed": bool
+    "is-grabbed": bool,
+    "is-pip": bool
 }
 ----
 

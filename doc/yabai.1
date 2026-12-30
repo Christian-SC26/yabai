@@ -31,7 +31,7 @@
 yabai \- window manager
 .SH "SYNOPSIS"
 .sp
-\fByabai\fP [\fB\-\-load\-sa\fP|\fB\-\-uninstall\-sa\fP|\fB\-\-install\-service\fP|\fB\-\-uninstall\-service\fP|\fB\-\-start\-service\fP|\fB\-\-restart\-service\fP|\fB\-\-stop\-service\fP|\fB\-\-message\fP,\fB\-m\fP \fImsg\fP|\fB\-\-config\fP,\fB\-c\fP \fIconfig_file\fP|\fB\-\-verbose\fP,\fB\-V\fP|\fB\-\-version\fP,\fB\-v\fP|\fB\-\-help\fP,\fB\-h\fP]
+\fByabai\fP [\fB\-\-load\-sa\fP|\fB\-\-check\-sa\fP|\fB\-\-uninstall\-sa\fP|\fB\-\-install\-service\fP|\fB\-\-uninstall\-service\fP|\fB\-\-start\-service\fP|\fB\-\-restart\-service\fP|\fB\-\-stop\-service\fP|\fB\-\-message\fP,\fB\-m\fP \fImsg\fP|\fB\-\-config\fP,\fB\-c\fP \fIconfig_file\fP|\fB\-\-verbose\fP,\fB\-V\fP|\fB\-\-version\fP,\fB\-v\fP|\fB\-\-help\fP,\fB\-h\fP]
 .SH "DESCRIPTION"
 .sp
 \fByabai\fP is a tiling window manager for macOS based on binary space partitioning.
@@ -46,6 +46,13 @@ Installs and updates the scripting\-addition when necessary.
 Path is /Library/ScriptingAdditions/yabai.osax.
 .br
 System Integrity Protection must be partially disabled.
+.RE
+.sp
+\fB\-\-check\-sa\fP
+.RS 4
+Report whether the scripting\-addition is loaded and healthy.
+.br
+Exits 0 when the installed payload matches the expected version and supports this macOS version, and 1 otherwise.
 .RE
 .sp
 \fB\-\-load\-rfs\fP \fI<pid>\fP
@@ -355,6 +362,15 @@ You should only enable this if you do NOT use the scripting addition.
 The scripting addition implements the same functionality in a more robust way.
 .RE
 .sp
+\fBfocus_restore\fP [\fI<BOOL_SEL>\fP]
+.RS 4
+When the focused window leaves the active space, focus the previously focused window on that space, or its frontmost remaining window if that one is gone.
+.br
+Applies when the focused window is closed, minimized, hidden (with its application), sent to another space or display, or hidden as a scratchpad, and when the frontmost application quits.
+.br
+Also makes \fBspace \-\-focus\fP focus the window that was last focused on the target space, or focus a window when the target space is already active but nothing has focus.
+.RE
+.sp
 \fBspace_gesture_natural_scrolling\fP [\fIauto|on|off\fP]
 .RS 4
 Specify the trackpad swipe scroll direction when synthesizing space switching gestures without the scripting\-addition.
@@ -362,6 +378,15 @@ Specify the trackpad swipe scroll direction when synthesizing space switching ge
 When set to \fIauto\fP, yabai automatically detects whether macOS Natural Scrolling is enabled in system preferences.
 .br
 When set to \fIoff\fP, swipe velocity direction is inverted to match classic non\-natural scrolling.
+.RE
+.sp
+\fBwindow_hidden_float_follows_space\fP [\fI<BOOL_SEL>\fP]
+.RS 4
+Floating windows that are hidden (their application is hidden, or the window was hidden instead of closed) follow the visible space of their display.
+.br
+Showing such a window again makes it appear on the current space, instead of switching to the space it was hidden on.
+.br
+Requires the scripting addition.
 .RE
 .sp
 \fBwindow_shadow\fP [\fI<BOOL_SEL>|float\fP]
@@ -864,11 +889,13 @@ If none specified, minimize the selected window instead.
 Only works on windows that provide a minimize button in its titlebar.
 .RE
 .sp
-\fB\-\-deminimize\fP \fI<WINDOW_SEL>\fP
+\fB\-\-deminimize\fP \fI<WINDOW_SEL>|last\fP
 .RS 4
 Restore the given window if it is minimized.
 .br
-The window will only get focus if the owning application has focus.
+\fIlast\fP restores the most recently minimized window and focuses it.
+.br
+Otherwise the window will only get focus if the owning application has focus.
 .br
 Note that you can also \fI\-\-focus\fP a minimized window to restore it as the focused window.
 .RE
@@ -933,6 +960,8 @@ If type is \fIabs\fP \fIdx\fP and \fIdy\fP will become the new position.
 \fB\-\-resize\fP \fItop|left|bottom|right|top_left|top_right|bottom_right|bottom_left|abs:<dx>:<dy>\fP
 .RS 4
 Resize the selected window by moving the given handle \fIdx\fP pixels horizontally and \fIdy\fP pixels vertically.
+.br
+If \fIdx\fP or \fIdy\fP ends with \fI%\fP it is a percentage of the display's width or height.
 .br
 If handle is \fIabs\fP the new size will be \fIdx\fP width and \fIdy\fP height and cannot be used on managed windows, except in the scroll layout.
 .br
@@ -1172,7 +1201,8 @@ WINDOW
     "is\-hidden": bool,
     "is\-floating": bool,
     "is\-sticky": bool,
-    "is\-grabbed": bool
+    "is\-grabbed": bool,
+    "is\-pip": bool
 }
 .fam
 .fi
