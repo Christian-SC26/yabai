@@ -531,6 +531,7 @@ CGError SLSWindowIsOrderedIn(int cid, uint32_t wid, uint8_t *value)
 
 static struct { uint32_t wid; uint64_t sid; } g_mock_window_space[8];
 static int g_mock_window_space_count;
+static bool g_mock_spaces_for_windows_malformed;
 
 static void angry_place_window(uint32_t wid, uint64_t sid)
 {
@@ -539,6 +540,15 @@ static void angry_place_window(uint32_t wid, uint64_t sid)
 
 CFArrayRef SLSCopySpacesForWindows(int cid, int selector, CFArrayRef window_list)
 {
+    if (g_mock_spaces_for_windows_malformed) {
+        CFStringRef bogus = CFSTR("not-a-space-id");
+        int64_t sid = 0x7E5700A1ULL;
+        CFNumberRef valid = CFNumberCreate(NULL, kCFNumberSInt64Type, &sid);
+        CFTypeRef values[] = { bogus, valid };
+        CFArrayRef arr = CFArrayCreate(NULL, values, 2, &kCFTypeArrayCallBacks);
+        CFRelease(valid);
+        return arr;
+    }
     if (CFArrayGetCount(window_list) == 1) {
         uint32_t wid = 0;
         CFNumberGetValue(CFArrayGetValueAtIndex(window_list, 0), kCFNumberSInt32Type, &wid);
@@ -1499,6 +1509,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)           \
     ANGRY_ENTRY(resolvesDisplayOfTestWindow)                                    \
     ANGRY_ENTRY(resolvesSpaceOfTestWindow)                                      \
+    ANGRY_ENTRY(rejectsMalformedWindowSpaceIds)                                 \
     ANGRY_ENTRY(reportsNormalLevelOfTestWindow)                                 \
     ANGRY_ENTRY(readsTitleOfTestWindow)                                         \
     ANGRY_ENTRY(serializesIdAndPidOfTestWindow)                                 \
@@ -1989,6 +2000,7 @@ static void tests_reset_shared_state(void)
     g_mock_current_space_set = 0;
     g_mock_window_ordered_in_count = 0;
     g_mock_window_space_count = 0;
+    g_mock_spaces_for_windows_malformed = false;
     g_mock_mouse_event_count = 0;
     g_mock_no_displays = false;
     g_mock_set_active_display_calls = 0;
