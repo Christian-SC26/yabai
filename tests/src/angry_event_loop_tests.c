@@ -8,14 +8,35 @@ ANGRY_TEST(updatesApplicationOpenMenusCounterAndAdjustsFfm)
 
 ANGRY_TEST(processesWindowDidReceiveFocusUpdatingWindowManagerState)
 {
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    uint32_t saved_unseen = g_window_manager.unseen_focused_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    uint32_t saved_ffm = g_mouse_state.ffm_window_id;
     struct application app = { .pid = getpid() };
     struct window win = { .id = 5555, .application = &app };
     window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
-    ANGRY_ASSERT(g_window_manager.focused_window_id == 5555, "expected window focus to update focused_window_id");
+    bool focused = g_window_manager.focused_window_id == 5555;
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.unseen_focused_window_id = saved_unseen;
+    g_window_manager.focused_window_psn = saved_psn;
+    g_mouse_state.ffm_window_id = saved_ffm;
+    ANGRY_ASSERT(focused, "expected window focus to update focused_window_id");
 }
 
 ANGRY_TEST(skipsCursorWarpWhenEitherWindowIsIneligible)
 {
+    bool saved_mff = g_window_manager.enable_mff;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    uint32_t saved_unseen = g_window_manager.unseen_focused_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    uint32_t saved_ffm = g_mouse_state.ffm_window_id;
+
     struct application app = { .pid = getpid() };
     uint32_t wid = angry_test_window();
     struct window win = { .id = wid, .application = &app, .is_eligible = true };
@@ -25,6 +46,7 @@ ANGRY_TEST(skipsCursorWarpWhenEitherWindowIsIneligible)
     g_mock_cursor_location_active = true;
     g_mock_cursor_location = (CGPoint) { 1000, 1000 };
     g_window_manager.focused_window_id = 0;
+    g_mouse_state.ffm_window_id = 0;
 
     g_mock_cursor_warp_count = 0;
     window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
@@ -48,12 +70,28 @@ ANGRY_TEST(skipsCursorWarpWhenEitherWindowIsIneligible)
     g_mock_cursor_warp_count = 0;
     window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
     bool leaving_ineligible_skipped = g_mock_cursor_warp_count == 0;
+
+    prev.is_eligible = true;
+    win.is_eligible = true;
+    g_window_manager.focused_window_id = prev.id;
+    g_mock_cursor_warp_count = 0;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
+    bool eligible_to_eligible_warped = g_mock_cursor_warp_count == 1;
     table_remove(&g_window_manager.window, &prev.id);
+
+    g_window_manager.enable_mff = saved_mff;
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.unseen_focused_window_id = saved_unseen;
+    g_window_manager.focused_window_psn = saved_psn;
+    g_mouse_state.ffm_window_id = saved_ffm;
 
     ANGRY_ASSERT_ALL("focus moves to or from ineligible windows must not warp the cursor",
                      eligible_warped,
                      entering_ineligible_skipped,
-                     leaving_ineligible_skipped);
+                     leaving_ineligible_skipped,
+                     eligible_to_eligible_warped);
 }
 
 ANGRY_TEST(initializesAndRunsEventLoopThreadProcessingEvents)
@@ -673,6 +711,83 @@ ANGRY_TEST(retilesOrderedInWindowOnSlsWindowVisible)
     ANGRY_ASSERT_ALL("expected SLS_WINDOW_VISIBLE for an unmanaged ordered-in window to tile it again",
                      managed_on_view,
                      in_tree);
+}
+
+ANGRY_TEST(tilesUnmanagedWindowWhenResizeGrowsFromZeroArea)
+{
+    uint64_t sid = 0x7E578014ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    view_clear(view);
+
+    struct application app = { .pid = 4423, .name = "Test", .is_hidden = false };
+    struct window win = { .id = 94024, .application = &app, .is_root = true,
+                          .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.frame = (CGRect) { { 0, 0 }, { 0, 0 } };
+    win.id_ptr = &win.id;
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, sid);
+    g_mock_ax_read = true;
+    g_mock_ax_frame = (CGRect) { { 50, 30 }, { 400, 300 } };
+
+    EVENT_HANDLER_WINDOW_RESIZED((void *)(intptr_t) win.id, 0);
+
+    bool managed_on_view = window_manager_find_managed_window(&g_window_manager, &win) == view;
+    bool in_tree = view_find_window_node(view, win.id) != NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    view_clear(view);
+    g_mock_ax_read = false;
+    g_mock_ax_frame = CGRectZero;
+
+    ANGRY_ASSERT_ALL("expected a resize that grows a zero-area window to tile it",
+                     managed_on_view,
+                     in_tree);
+}
+
+ANGRY_TEST(doesNotReplayLostFocusSupersededByNewerFocus)
+{
+    struct application app = { .pid = getpid() };
+    struct window win = { .id = 94060, .application = &app };
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    uint32_t saved_unseen = g_window_manager.unseen_focused_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    uint32_t saved_ffm = g_mouse_state.ffm_window_id;
+    g_window_manager.focused_window_id = 0;
+    g_window_manager.focused_window_request_id = 0;
+    g_window_manager.last_window_id = 0;
+    g_window_manager.unseen_focused_window_id = 0;
+    g_window_manager.focused_window_psn = (ProcessSerialNumber) { 0, 0 };
+    g_mouse_state.ffm_window_id = 0;
+
+    window_manager_add_lost_focused_event(&g_window_manager, 94061);
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
+    struct event *before = g_event_loop.tail;
+    window_manager_replay_lost_focused_event(&g_window_manager, 94061);
+    bool stale_skipped = g_event_loop.tail == before &&
+                         !window_manager_find_lost_focused_event(&g_window_manager, 94061);
+
+    window_manager_add_lost_focused_event(&g_window_manager, 94062);
+    window_manager_replay_lost_focused_event(&g_window_manager, 94062);
+    bool current_replayed = g_event_loop.tail != before &&
+                            g_event_loop.tail->type == WINDOW_FOCUSED &&
+                            g_event_loop.tail->context == (void *)(intptr_t) 94062;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.unseen_focused_window_id = saved_unseen;
+    g_window_manager.focused_window_psn = saved_psn;
+    g_mouse_state.ffm_window_id = saved_ffm;
+
+    ANGRY_ASSERT_ALL("lost focus superseded by newer focus must not replay",
+                     stale_skipped,
+                     current_replayed);
 }
 
 ANGRY_TEST(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)

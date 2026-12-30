@@ -633,21 +633,6 @@ void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block
     if (real_fn) real_fn(when, queue, block);
 }
 
-static bool g_mock_dispatch_async = false;
-static int g_mock_dispatch_async_count = 0;
-void dispatch_async(dispatch_queue_t queue, dispatch_block_t block)
-{
-    if (g_mock_dispatch_async) {
-        ++g_mock_dispatch_async_count;
-        block();
-        return;
-    }
-    typedef void (*real_dispatch_async_fn)(dispatch_queue_t, dispatch_block_t);
-    static real_dispatch_async_fn real_fn = NULL;
-    if (!real_fn) real_fn = (real_dispatch_async_fn)dlsym(RTLD_NEXT, "dispatch_async");
-    if (real_fn) real_fn(queue, block);
-}
-
 static bool g_mock_window_at_point_active = false;
 static uint32_t g_mock_window_at_point_wid = 0;
 OSStatus SLSFindWindowAndOwner(int cid, int zero, int one, int zero_again, CGPoint *screen_point, CGPoint *window_point, uint32_t *wid, int *wcid)
@@ -1185,6 +1170,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(observesEveryNotificationOfApplication)                         \
     ANGRY_ENTRY(stopsObservingApplicationOnUnobserve)                           \
     ANGRY_ENTRY(postsWindowCreatedEventForCreatedNotification)                  \
+    ANGRY_ENTRY(postsWindowCreatedBeforeLaterNotificationsForSameWindow)       \
     ANGRY_ENTRY(ignoresCreatedNotificationWithoutWindowID)                      \
     ANGRY_ENTRY(postsWindowFocusedEventForFocusedWindowChange)                  \
     ANGRY_ENTRY(postsWindowMovedEventForMovedNotification)                      \
@@ -1552,6 +1538,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)  \
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
+    ANGRY_ENTRY(doesNotReplayLostFocusSupersededByNewerFocus)                   \
     ANGRY_ENTRY(dropsViewOfDestroyedSpace)                                      \
     ANGRY_ENTRY(removesWindowDestroyedJustBeforeItsApplication)                 \
     ANGRY_ENTRY(keepsResizeGestureMovedAfterDragReturnsNearOrigin)              \
@@ -1742,6 +1729,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(ignoresSlsWindowHiddenForHiddenTab)                         \
     ANGRY_ENTRY(ignoresSlsWindowHiddenWhileWindowIsStillOrderedIn)              \
     ANGRY_ENTRY(retilesOrderedInWindowOnSlsWindowVisible)                       \
+    ANGRY_ENTRY(tilesUnmanagedWindowWhenResizeGrowsFromZeroArea)                \
     ANGRY_ENTRY(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)    \
     ANGRY_ENTRY(keepsUnfocusedFloatAboveInDefaultMode)                          \
     ANGRY_ENTRY(dropsUnfocusedFloatBelowInFocusedMode)                          \
@@ -1883,8 +1871,6 @@ static void tests_reset_shared_state(void)
     g_mock_active_space = 0;
     g_mock_dispatch_after = false;
     g_mock_dispatch_after_count = 0;
-    g_mock_dispatch_async = false;
-    g_mock_dispatch_async_count = 0;
     g_mock_window_at_point_active = false;
     g_mock_window_at_point_wid = 0;
     g_mock_cursor_location_active = false;

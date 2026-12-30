@@ -111,6 +111,7 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     }
 
     wm->focused_window_id = window->id;
+    wm->focused_window_request_id = window->id;
     wm->unseen_focused_window_id = 0;
     wm->focused_window_psn = window->application->psn;
     ms->ffm_window_id = 0;
@@ -635,6 +636,7 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
                 g_process_manager.front_pid = restore_win->application->pid;
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = restore_win->id;
+                g_window_manager.focused_window_request_id = restore_win->id;
                 g_window_manager.focused_window_psn = restore_win->application->psn;
                 window_manager_relayer_on_focus(&g_window_manager, restore_win);
             } else {
@@ -794,6 +796,7 @@ allow:
                 g_process_manager.front_pid = curr_win->application->pid;
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = curr_win->id;
+                g_window_manager.focused_window_request_id = curr_win->id;
                 g_window_manager.focused_window_psn = curr_win->application->psn;
                 window_manager_relayer_on_focus(&g_window_manager, curr_win);
                 return;
@@ -810,6 +813,7 @@ allow:
 
         g_window_manager.last_window_id = g_window_manager.focused_window_id;
         g_window_manager.focused_window_id = 0;
+        g_window_manager.focused_window_request_id = 0;
         g_window_manager.focused_window_psn = application->psn;
         g_mouse_state.ffm_window_id = 0;
         event_loop_cancel_ffm_delay();
@@ -1057,6 +1061,7 @@ static void tabbed_window_hand_over_focus(struct window *from, struct window *to
 {
     if (g_window_manager.focused_window_id == from->id) {
         g_window_manager.focused_window_id = to->id;
+        g_window_manager.focused_window_request_id = to->id;
     }
 
     tabbed_window_sync_opacity(to);
@@ -1306,6 +1311,8 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
         window_manager_add_lost_focused_event(&g_window_manager, window_id);
         return;
     }
+
+    window_manager_remove_lost_focused_event(&g_window_manager, window->id);
 
     if (!__sync_bool_compare_and_swap(&window->id_ptr, &window->id, &window->id)) {
         debug("%s: %d has been marked invalid by the system, ignoring event..\n", __FUNCTION__, window_id);
@@ -1602,6 +1609,17 @@ static EVENT_HANDLER(WINDOW_RESIZED)
         bool windowed_fullscreen = CGRectEqualToRect(window->windowed_frame, window->frame);
         window->frame = new_frame;
 
+        if (!window_manager_find_managed_window(&g_window_manager, window) &&
+            !window_check_flag(window, WINDOW_TAB_MEMBER) &&
+            window_manager_should_manage_window(window)) {
+            uint64_t sid = window_space(window->id);
+            if (!sid || !space_is_user(sid)) sid = space_manager_active_space();
+            if (sid) {
+                struct view *view = space_manager_tile_window_on_space(&g_space_manager, window, sid);
+                window_manager_add_managed_window(&g_window_manager, window, view);
+            }
+        }
+
         if (g_mouse_state.current_action == MOUSE_MODE_MOVE && g_mouse_state.window == window) {
             g_mouse_state.window_frame.size = g_mouse_state.window->frame.size;
         }
@@ -1744,9 +1762,10 @@ static EVENT_HANDLER(WINDOW_DEMINIMIZED)
         debug("%s: window %s %d is deminimized on inactive space\n", __FUNCTION__, window->application->name, window->id);
     }
 
-    if (window_manager_find_lost_focused_event(&g_window_manager, window->id)) {
+    bool lost_focused = window_manager_find_lost_focused_event(&g_window_manager, window->id);
+    window_manager_remove_lost_focused_event(&g_window_manager, window->id);
+    if (lost_focused) {
         event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window->id, 0);
-        window_manager_remove_lost_focused_event(&g_window_manager, window->id);
     }
 
     event_signal_push(SIGNAL_WINDOW_DEMINIMIZED, window);
@@ -3130,6 +3149,7 @@ static EVENT_HANDLER(MISSION_CONTROL_RESTORE_FOCUS)
             g_process_manager.front_pid = restore_window->application->pid;
             g_window_manager.last_window_id = g_window_manager.focused_window_id;
             g_window_manager.focused_window_id = restore_window->id;
+            g_window_manager.focused_window_request_id = restore_window->id;
             g_window_manager.focused_window_psn = restore_window->application->psn;
             window_manager_relayer_on_focus(&g_window_manager, restore_window);
             event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
