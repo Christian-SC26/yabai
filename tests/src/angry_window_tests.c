@@ -134,3 +134,30 @@ ANGRY_TEST(manipulatesWindowFlagsAndRuleFlagsBitmasks) {
                      cleared);
 }
 
+ANGRY_TEST(formatsWindowIdentifierUsingTemporaryStorage) {
+    struct window win = { .identifier = CFSTR("com_apple_SwiftUI_Settings_window") };
+    char *id = window_identifier_ts(&win);
+    ANGRY_ASSERT(string_equals(id, "com_apple_SwiftUI_Settings_window"), "window_identifier_ts returned mismatched identifier");
+}
+
+ANGRY_TEST(readsAccessibilityIdentifierFromWindowElement) {
+    g_mock_ax_window = (AXUIElementRef) CFSTR("mock-window-element");
+    struct window win = { .ref = g_mock_ax_window };
+    CFStringRef id = window_ax_identifier(&win);
+    bool read = id && CFEqual(id, CFSTR("mock-window-identifier"));
+    if (id) CFRelease(id);
+    g_mock_ax_window = NULL;
+    ANGRY_ASSERT(read, "window_ax_identifier returned mismatched accessibility identifier");
+}
+
+ANGRY_TEST(serializesWindowIdentifierInQueryOutput) {
+    struct application app = { .pid = 1234, .name = "test_app" };
+    struct window win = { .id = 201, .application = &app, .identifier = CFSTR("com_apple_SwiftUI_Settings_window") };
+    char buf[1024] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    window_serialize(f, &win, WINDOW_PROPERTY_ID | WINDOW_PROPERTY_IDENTIFIER);
+    fclose(f);
+    ANGRY_ASSERT_ALL("window_serialize failed to emit the accessibility identifier",
+                     strstr(buf, "\"id\":201"),
+                     strstr(buf, "\"identifier\":\"com_apple_SwiftUI_Settings_window\""));
+}

@@ -685,3 +685,19 @@ ANGRY_TEST(configuresHiddenFloatFollowsSpaceOnOffAndReportsIt)
                      strcmp(q2, "off\n") == 0,
                      strstr(err, "unknown value") != NULL);
 }
+
+ANGRY_TEST(parsesRuleSpecifyingIdentifierFilter)
+{
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "identifier=Settings\0manage=off\0\0";
+    char *p = msg;
+    struct token tok = get_token(&p);
+    struct rule r = {0};
+    bool ok = parse_rule(f, &p, &r, tok);
+    bool flagged = rule_check_flag(&r, RULE_IDENTIFIER_VALID) && rule_check_flag(&r, RULE_IDENTIFIER_EXCLUDE) == false;
+    bool stored = r.identifier && strcmp(r.identifier, "Settings") == 0;
+    rule_destroy(&r);
+    fclose(f);
+    ANGRY_ASSERT_ALL("parse_rule failed to parse an identifier matcher", ok, flagged, stored);
+}

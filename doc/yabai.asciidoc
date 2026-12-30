@@ -651,7 +651,7 @@ COMMAND
 *--summon* '<APP>'::
     Bring the window of application '<APP>' to the active space and focus it. If it is already on the active space, send it back to its home space instead. +
     '<APP>' is the application name, matched exactly but ignoring case. The window is the application's focused window, else its previously focused window, else any other; hidden native tabs, sticky, minimized and native fullscreen windows are skipped. +
-    The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role' or 'subrole' filter).
+    The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role', 'subrole' or 'identifier' filter).
 
 *--return* '<APP>'::
     Send the window of application '<APP>' to its home space (see *--summon*) and focus that space. If the application has no window, only the space is focused; the name is then matched against the rules as given, so its case matters. Fails if no rule gives the application a home space.
@@ -752,6 +752,7 @@ WINDOW
     },
     "role": string,
     "subrole": string,
+    "identifier": string,
     "root-window": bool,
     "display": number,
     "space": number,
@@ -807,6 +808,7 @@ The properties that contain incorrect information for windows with `has-ax-refer
 {
     "role": string,
     "subrole": string,
+    "identifier": string,
     "can-move": bool,
     "can-resize": bool
 }
@@ -862,6 +864,9 @@ ARGUMENT
 
 *subrole[!]='<REGEX>'*::
     https://developer.apple.com/documentation/applicationservices/carbon_accessibility/subroles?language=objc[Accessibility subrole of window]. If '!' is present, invert the match.
+
+*identifier[!]='<REGEX>'*::
+    Accessibility identifier of window. If '!' is present, invert the match.
 
 *display='[^]<DISPLAY_SEL>'*::
     Send window to display. If '^' is present, follow focus.
@@ -934,6 +939,7 @@ DATAFORMAT
     "title": string,
     "role": string,
     "subrole": string,
+    "identifier": string,
     "display": number,
     "space": number,
     "follow_space": bool,

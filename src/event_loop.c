@@ -1610,6 +1610,9 @@ static EVENT_HANDLER(WINDOW_RESIZED)
         if (window->subrole) CFRelease(window->subrole);
         window->subrole = window_ax_subrole(window);
 
+        if (window->identifier) CFRelease(window->identifier);
+        window->identifier = window_ax_identifier(window);
+
         window->frame = new_frame;
 
         struct view *view = window_manager_find_managed_window(&g_window_manager, window);
@@ -1643,6 +1646,9 @@ static EVENT_HANDLER(WINDOW_RESIZED)
 
         if (window->subrole) CFRelease(window->subrole);
         window->subrole = window_ax_subrole(window);
+
+        if (window->identifier) CFRelease(window->identifier);
+        window->identifier = window_ax_identifier(window);
 
         window->frame = window_ax_frame(window);
 
@@ -1756,6 +1762,9 @@ static EVENT_HANDLER(WINDOW_MINIMIZED)
     if (window->subrole) CFRelease(window->subrole);
     window->subrole = window_ax_subrole(window);
 
+    if (window->identifier) CFRelease(window->identifier);
+    window->identifier = window_ax_identifier(window);
+
     if (window->id == g_window_manager.last_window_id) {
         g_window_manager.last_window_id = g_window_manager.focused_window_id;
     }
@@ -1803,6 +1812,9 @@ static EVENT_HANDLER(WINDOW_DEMINIMIZED)
 
     if (window->subrole) CFRelease(window->subrole);
     window->subrole = window_ax_subrole(window);
+
+    if (window->identifier) CFRelease(window->identifier);
+    window->identifier = window_ax_identifier(window);
 
     uint64_t sid = space_manager_active_space();
     if (space_manager_is_window_on_space(sid, window)) {

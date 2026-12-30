@@ -460,6 +460,7 @@ AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attrib
         if (CFEqual(attribute, kAXRoleAttribute))    { *value = CFRetain(kAXWindowRole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXSubroleAttribute)) { *value = CFRetain(kAXStandardWindowSubrole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXTitleAttribute))   { *value = CFRetain(CFSTR("Recovered")); return kAXErrorSuccess; }
+        if (CFEqual(attribute, kAXIdentifierAttribute)) { *value = CFRetain(CFSTR("mock-window-identifier")); return kAXErrorSuccess; }
     }
     if (g_mock_ax_read) {
         if (CFEqual(attribute, kAXPositionAttribute)) { *value = AXValueCreate(kAXValueTypeCGPoint, &g_mock_ax_frame.origin); return kAXErrorSuccess; }
@@ -1790,7 +1791,14 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(movesParentZoomToNewParentWhenDeeperNodeSplits)                  \
     ANGRY_ENTRY(keepsWindowWaitingForMouseUpOutOfManagement)                    \
     ANGRY_ENTRY(clearsTileOnMouseUpFlagWhenDragFinishes)                        \
-    ANGRY_ENTRY(detectsActiveMessageLoopSocket)
+    ANGRY_ENTRY(detectsActiveMessageLoopSocket)                                 \
+    ANGRY_ENTRY(parsesRuleSpecifyingIdentifierFilter)                            \
+    ANGRY_ENTRY(serializesRuleIdentifierMatcher)                                \
+    ANGRY_ENTRY(skipsIdentifierRuleWhenFindingHomeSpace)                        \
+    ANGRY_ENTRY(matchesWindowByCachedAccessibilityIdentifier)                   \
+    ANGRY_ENTRY(formatsWindowIdentifierUsingTemporaryStorage)                   \
+    ANGRY_ENTRY(readsAccessibilityIdentifierFromWindowElement)                  \
+    ANGRY_ENTRY(serializesWindowIdentifierInQueryOutput)
 
 static struct test {
     char *name;

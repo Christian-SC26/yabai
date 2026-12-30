@@ -1024,7 +1024,7 @@ Bring the window of application \fI<APP>\fP to the active space and focus it. If
 .br
 \fI<APP>\fP is the application name, matched exactly but ignoring case. The window is the application\(cqs focused window, else its previously focused window, else any other; hidden native tabs, sticky, minimized and native fullscreen windows are skipped.
 .br
-The home space is where rules place the application: the \fIspace\fP of the last matching rule that selects windows by \fIapp\fP alone (no \fItitle\fP, \fIrole\fP or \fIsubrole\fP filter).
+The home space is where rules place the application: the \fIspace\fP of the last matching rule that selects windows by \fIapp\fP alone (no \fItitle\fP, \fIrole\fP, \fIsubrole\fP or \fIidentifier\fP filter).
 .RE
 .sp
 \fB\-\-return\fP \fI<APP>\fP
@@ -1139,6 +1139,7 @@ WINDOW
     },
     "role": string,
     "subrole": string,
+    "identifier": string,
     "root\-window": bool,
     "display": number,
     "space": number,
@@ -1210,6 +1211,7 @@ The properties that contain incorrect information for windows with \f(CRhas\-ax\
 {
     "role": string,
     "subrole": string,
+    "identifier": string,
     "can\-move": bool,
     "can\-resize": bool
 }
@@ -1286,6 +1288,11 @@ If \fI!\fP is present, invert the match.
 .RS 4
 .URL "https://developer.apple.com/documentation/applicationservices/carbon_accessibility/subroles?language=objc" "Accessibility subrole of window" "."
 If \fI!\fP is present, invert the match.
+.RE
+.sp
+\fBidentifier[!]=\fI<REGEX>\fP\fP
+.RS 4
+Accessibility identifier of window. If \fI!\fP is present, invert the match.
 .RE
 .sp
 \fBdisplay=\fI[^]<DISPLAY_SEL>\fP\fP
@@ -1402,6 +1409,7 @@ System Integrity Protection must be partially disabled.
     "title": string,
     "role": string,
     "subrole": string,
+    "identifier": string,
     "display": number,
     "space": number,
     "follow_space": bool,

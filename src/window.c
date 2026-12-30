@@ -229,6 +229,13 @@ void window_nonax_serialize(FILE *rsp, uint32_t wid, uint64_t flags)
         did_output = true;
     }
 
+    if (flags & WINDOW_PROPERTY_IDENTIFIER) {
+        if (did_output) fprintf(rsp, ",\n");
+
+        fprintf(rsp, "\t\"identifier\":\"%s\"", "");
+        did_output = true;
+    }
+
     if (flags & WINDOW_PROPERTY_ROOT_WINDOW) {
         if (did_output) fprintf(rsp, ",\n");
 
@@ -532,6 +539,14 @@ void window_serialize(FILE *rsp, struct window *window, uint64_t flags)
 
         char *subrole = window_subrole_ts(window);
         fprintf(rsp, "\t\"subrole\":\"%s\"", subrole);
+        did_output = true;
+    }
+
+    if (flags & WINDOW_PROPERTY_IDENTIFIER) {
+        if (did_output) fprintf(rsp, ",\n");
+
+        char *identifier = window_identifier_ts(window);
+        fprintf(rsp, "\t\"identifier\":\"%s\"", ts_json_string(identifier));
         did_output = true;
     }
 
@@ -1179,6 +1194,26 @@ char *window_subrole_ts(struct window *window)
     return result;
 }
 
+CFStringRef window_ax_identifier(struct window *window)
+{
+    const void *identifier = NULL;
+    AXUIElementCopyAttributeValue(window->ref, kAXIdentifierAttribute, &identifier);
+    return identifier;
+}
+
+CFStringRef window_identifier(struct window *window)
+{
+    return window->identifier;
+}
+
+char *window_identifier_ts(struct window *window)
+{
+    CFStringRef identifier = window_identifier(window);
+    if (!identifier) return ts_string_copy("");
+
+    return ts_cfstring_copy(identifier);
+}
+
 static bool window_is_root(struct window *window)
 {
     bool result = false;
@@ -1253,6 +1288,7 @@ struct window *window_create(struct application *application, AXUIElementRef win
     window->frame = window_ax_frame(window);
     window->role = window_ax_role(window);
     window->subrole = window_ax_subrole(window);
+    window->identifier = window_ax_identifier(window);
     window->title = window_title(window);
     window->is_root = !window_parent(window->id) || window_is_root(window);
 
@@ -1310,12 +1346,16 @@ static bool window_refresh_pending_reference(struct window *window)
             window->ref = CFRetain(ref);
             if (window->role) CFRelease(window->role);
             if (window->subrole) CFRelease(window->subrole);
+            if (window->identifier) CFRelease(window->identifier);
             window->role = NULL;
             window->subrole = NULL;
+            window->identifier = NULL;
             window_clear_flag(window, WINDOW_MOVABLE | WINDOW_RESIZABLE);
         }
 
         window->frame = window_ax_frame(window);
+        if (window->identifier) CFRelease(window->identifier);
+        window->identifier = window_ax_identifier(window);
         if (window->title) CFRelease(window->title);
         window->title = window_title(window);
         break;
@@ -1330,6 +1370,7 @@ void window_destroy(struct window *window)
     window->id = 0;
     if (window->role) CFRelease(window->role);
     if (window->subrole) CFRelease(window->subrole);
+    if (window->identifier) CFRelease(window->identifier);
     if (window->title) CFRelease(window->title);
     if (window->ref) CFRelease(window->ref);
     free(window);

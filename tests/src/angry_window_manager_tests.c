@@ -2686,3 +2686,30 @@ ANGRY_TEST(clearsTileOnMouseUpFlagWhenDragFinishes)
     table_remove(&g_window_manager.window, &win.id);
     ANGRY_ASSERT(cleared, "expected MOUSE_UP housekeeping to clear the deferred tiling flag");
 }
+
+ANGRY_TEST(matchesWindowByCachedAccessibilityIdentifier)
+{
+    struct application application = { .name = "Rex Beta" };
+    struct window window = {
+        .application = &application,
+        .identifier = CFSTR("com_apple_SwiftUI_Settings_window")
+    };
+    struct rule rule = {
+        .identifier = strdup("Settings"),
+        .flags = RULE_IDENTIFIER_VALID
+    };
+    bool compiled = rule.identifier && regcomp(&rule.identifier_regex, rule.identifier, REG_EXTENDED) == 0;
+    bool included = compiled && window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+
+    window.identifier = CFSTR("session-AppWindow-1");
+    bool excluded_by_value = compiled && !window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+
+    rule_set_flag(&rule, RULE_IDENTIFIER_EXCLUDE);
+    bool inverted = compiled && window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+    window.identifier = CFSTR("com_apple_SwiftUI_Settings_window");
+    bool excluded_match = compiled && !window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+
+    rule_destroy(&rule);
+    ANGRY_ASSERT_ALL("expected identifier rules to match cached identifiers and honor exclusion",
+                     compiled, included, excluded_by_value, inverted, excluded_match);
+}

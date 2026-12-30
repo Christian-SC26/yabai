@@ -266,6 +266,7 @@ extern bool g_verbose;
 #define ARGUMENT_RULE_KEY_TITLE      "title"
 #define ARGUMENT_RULE_KEY_ROLE       "role"
 #define ARGUMENT_RULE_KEY_SUBROLE    "subrole"
+#define ARGUMENT_RULE_KEY_IDENTIFIER "identifier"
 #define ARGUMENT_RULE_KEY_DISPLAY    "display"
 #define ARGUMENT_RULE_KEY_SPACE      "space"
 #define ARGUMENT_RULE_KEY_OPACITY    "opacity"
@@ -3500,6 +3501,16 @@ static bool parse_rule(FILE *rsp, char **message, struct rule *rule, struct toke
                 daemon_fail(rsp, "invalid regex pattern '%s' for key '%s'\n", value, key);
                 did_parse = false;
             }
+        } else if (string_equals(key, ARGUMENT_RULE_KEY_IDENTIFIER)) {
+            has_filter = true;
+            rule->identifier = string_copy(value);
+            if (exclusion) rule_set_flag(rule, RULE_IDENTIFIER_EXCLUDE);
+            if (regcomp(&rule->identifier_regex, value, REG_EXTENDED) == 0) {
+                rule_set_flag(rule, RULE_IDENTIFIER_VALID);
+            } else {
+                daemon_fail(rsp, "invalid regex pattern '%s' for key '%s'\n", value, key);
+                did_parse = false;
+            }
         } else if (string_equals(key, ARGUMENT_RULE_KEY_DISPLAY)) {
             if (exclusion) unsupported_exclusion = key;
 
@@ -3650,7 +3661,7 @@ static bool parse_rule(FILE *rsp, char **message, struct rule *rule, struct toke
     }
 
     if (!has_filter) {
-        daemon_fail(rsp, "missing required key-value pair 'app[!]=..' or 'title[!]=..'\n");
+        daemon_fail(rsp, "missing required key-value pair 'app[!]=..', 'title[!]=..', 'role[!]=..', 'subrole[!]=..', or 'identifier[!]=..'\n");
         did_parse = false;
     }
 

@@ -37,6 +37,7 @@ static CFStringRef ax_window_notification[] =
     WINDOW_PROPERTY_ENTRY("frame",                WINDOW_PROPERTY_FRAME,               0x000000020) \
     WINDOW_PROPERTY_ENTRY("role",                 WINDOW_PROPERTY_ROLE,                0x000000040) \
     WINDOW_PROPERTY_ENTRY("subrole",              WINDOW_PROPERTY_SUBROLE,             0x000000080) \
+    WINDOW_PROPERTY_ENTRY("identifier",           WINDOW_PROPERTY_IDENTIFIER,          0x1000000000) \
     WINDOW_PROPERTY_ENTRY("root-window",          WINDOW_PROPERTY_ROOT_WINDOW,         0x000000100) \
     WINDOW_PROPERTY_ENTRY("display",              WINDOW_PROPERTY_DISPLAY,             0x000000200) \
     WINDOW_PROPERTY_ENTRY("space",                WINDOW_PROPERTY_SPACE,               0x000000400) \
@@ -112,6 +113,7 @@ struct window
     float column_height; // scroll: weight of the height within the column, 0 = equal
     CFStringRef role;
     CFStringRef subrole;
+    CFStringRef identifier;
     CFStringRef title;
     CGRect frame;
     CGRect windowed_frame;
@@ -201,6 +203,9 @@ char *window_role_ts(struct window *window);
 CFStringRef window_ax_subrole(struct window *window);
 CFStringRef window_subrole(struct window *window);
 char *window_subrole_ts(struct window *window);
+CFStringRef window_ax_identifier(struct window *window);
+CFStringRef window_identifier(struct window *window);
+char *window_identifier_ts(struct window *window);
 bool window_ax_can_move(struct window *window);
 bool window_can_move(struct window *window);
 bool window_ax_can_resize(struct window *window);
