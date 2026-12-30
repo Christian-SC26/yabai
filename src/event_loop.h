@@ -1,6 +1,8 @@
 #ifndef EVENT_LOOP_H
 #define EVENT_LOOP_H
 
+#include <dispatch/dispatch.h>
+
 #define EVENT_HANDLER(event_type) void EVENT_HANDLER_##event_type(void *context, int param1)
 
 #define EVENT_TYPE_LIST \
@@ -81,13 +83,14 @@ struct event_loop
 {
     bool is_running;
     pthread_t thread;
-    sem_t *semaphore;
+    dispatch_semaphore_t semaphore;
     struct memory_pool pool;
     struct event *head;
     struct event *tail;
     volatile uint64_t count;
 };
 
+static bool event_loop_init(struct event_loop *event_loop);
 bool event_loop_begin(struct event_loop *event_loop);
 void event_loop_post(struct event_loop *event_loop, enum event_type type, void *context, int param1);
 void update_window_notifications(void);

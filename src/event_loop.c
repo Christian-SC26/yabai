@@ -3396,7 +3396,7 @@ static void *event_loop_run(void *context)
 
 empty:
         [pool drain];
-        sem_wait(event_loop->semaphore);
+        dispatch_semaphore_wait(event_loop->semaphore, DISPATCH_TIME_FOREVER);
     }
 
     return NULL;
@@ -3461,20 +3461,29 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
     } while (!success);
     __sync_bool_compare_and_swap(&event_loop->tail, tail, new_tail);
 
-    sem_post(event_loop->semaphore);
+    dispatch_semaphore_signal(event_loop->semaphore);
 }
 
-bool event_loop_begin(struct event_loop *event_loop)
+// The wake-ups go through a semaphore of this process alone. A named one
+// lives in a namespace every local account shares: a process that opened the
+// name first could take our wake-ups, or keep us from starting.
+static bool event_loop_init(struct event_loop *event_loop)
 {
     if (!memory_pool_init(&event_loop->pool, KILOBYTES(512))) return false;
 
-    event_loop->semaphore = sem_open("yabai_event_loop_semaphore", O_CREAT, 0600, 0);
-    sem_unlink("yabai_event_loop_semaphore");
-    if (event_loop->semaphore == SEM_FAILED) return false;
+    event_loop->semaphore = dispatch_semaphore_create(0);
+    if (!event_loop->semaphore) return false;
 
     event_loop->head = memory_pool_push(&event_loop->pool, sizeof(struct event));
     event_loop->head->next = NULL;
     event_loop->tail = event_loop->head;
+
+    return true;
+}
+
+bool event_loop_begin(struct event_loop *event_loop)
+{
+    if (!event_loop_init(event_loop)) return false;
 
     event_loop->is_running = true;
     pthread_create(&event_loop->thread, NULL, &event_loop_run, event_loop);

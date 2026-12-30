@@ -21,11 +21,54 @@ ANGRY_TEST(initializesAndRunsEventLoopThreadProcessingEvents)
     event_loop_post(&loop, SYSTEM_WOKE, NULL, 0);
     usleep(1000);
     loop.is_running = false;
-    sem_post(loop.semaphore);
+    dispatch_semaphore_signal(loop.semaphore);
     pthread_join(loop.thread, NULL);
-    sem_close(loop.semaphore);
+    dispatch_release(loop.semaphore);
     if (loop.pool.memory) munmap(loop.pool.memory, loop.pool.size + getpagesize());
     ANGRY_ASSERT(started, "expected event_loop_begin to spawn worker thread and process event");
+}
+
+static int test_event_loop_take_wakeups(struct event_loop *loop)
+{
+    int wakeups = 0;
+    while (dispatch_semaphore_wait(loop->semaphore, DISPATCH_TIME_NOW) == 0) ++wakeups;
+    return wakeups;
+}
+
+ANGRY_TEST(usesPrivateEventLoopSemaphore)
+{
+    sem_unlink("yabai_event_loop_semaphore");
+    sem_t *named = sem_open("yabai_event_loop_semaphore", O_CREAT | O_EXCL, 0600, 0);
+    bool named_created = named != SEM_FAILED;
+
+    struct event_loop loop = {0};
+    bool initialized = event_loop_init(&loop);
+    bool wakeups_ok = false;
+    bool named_unchanged = false;
+    bool events_ok = false;
+    if (initialized) {
+        event_loop_post(&loop, SYSTEM_WOKE, NULL, 0);
+        event_loop_post(&loop, SYSTEM_WOKE, NULL, 7);
+        wakeups_ok = test_event_loop_take_wakeups(&loop) == 2;
+        named_unchanged = named != SEM_FAILED && sem_trywait(named) == -1;
+        struct event *first = loop.head->next;
+        struct event *second = first ? first->next : NULL;
+        events_ok = first && second && first->param1 == 0 && second->param1 == 7;
+        dispatch_release(loop.semaphore);
+        munmap(loop.pool.memory, loop.pool.size + getpagesize());
+    }
+
+    if (named != SEM_FAILED) {
+        sem_close(named);
+        sem_unlink("yabai_event_loop_semaphore");
+    }
+
+    ANGRY_ASSERT_ALL("event loop must wake through a private semaphore and leave the old named one untouched",
+                     named_created,
+                     initialized,
+                     wakeups_ok,
+                     named_unchanged,
+                     events_ok);
 }
 
 ANGRY_TEST(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)

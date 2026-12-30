@@ -537,8 +537,7 @@ static void *setup_event_loop(void)
 {
     struct bench_loop *bl = calloc(1, sizeof(struct bench_loop));
     memory_pool_init(&bl->loop.pool, KILOBYTES(512));
-    bl->loop.semaphore = sem_open("yabai_bench_event_loop_sem", O_CREAT, 0600, 0);
-    sem_unlink("yabai_bench_event_loop_sem");
+    bl->loop.semaphore = dispatch_semaphore_create(0);
     bl->loop.head = memory_pool_push(&bl->loop.pool, sizeof(struct event));
     bl->loop.head->next = NULL;
     bl->loop.tail = bl->loop.head;
@@ -548,7 +547,7 @@ static void *setup_event_loop(void)
 static void teardown_event_loop(void *ctx)
 {
     struct bench_loop *bl = ctx;
-    sem_close(bl->loop.semaphore);
+    dispatch_release(bl->loop.semaphore);
     munmap(bl->loop.pool.memory, bl->loop.pool.size + getpagesize());
     free(bl);
 }
@@ -562,7 +561,7 @@ static void run_event_loop_post_take(void *ctx, uint64_t n)
     struct bench_loop *bl = ctx;
     for (uint64_t k = 0; k < n; ++k) {
         event_loop_post(&bl->loop, MOUSE_MOVED, NULL, (int) k);
-        sem_trywait(bl->loop.semaphore);
+        dispatch_semaphore_wait(bl->loop.semaphore, DISPATCH_TIME_NOW);
         struct event *head = bl->loop.head;
         struct event *next = head->next;
         if (next) bl->loop.head = next;

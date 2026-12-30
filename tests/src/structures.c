@@ -263,8 +263,7 @@ TEST_FUNC(mouse_drag_coalescing_and_bsp_direct_flush, {
     loop.head = memory_pool_push(&loop.pool, sizeof(struct event));
     loop.head->next = NULL;
     loop.tail = loop.head;
-    loop.semaphore = sem_open("yabai_test_semaphore", O_CREAT, 0600, 0);
-    sem_unlink("yabai_test_semaphore");
+    loop.semaphore = dispatch_semaphore_create(0);
 
     // Post 5 MOUSE_DRAGGED events
     for (int i = 0; i < 5; ++i) {
@@ -308,7 +307,7 @@ TEST_FUNC(mouse_drag_coalescing_and_bsp_direct_flush, {
 
     // Cleanup 5th context
     CFRelease(next->context);
-    sem_close(loop.semaphore);
+    dispatch_release(loop.semaphore);
 
     // Verify view_flush_direct clears dirty flag on active space
     uint32_t did = display_manager_active_display_id();
