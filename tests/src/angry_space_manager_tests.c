@@ -474,3 +474,14 @@ ANGRY_TEST(prefersViewFromBeforeOverFreshViewWhenDisplayComesBack) {
                      kept,
                      released);
 }
+
+ANGRY_TEST(backsOffUnresolvedApplicationWindowRefreshAttempts)
+{
+    struct application app = {0};
+    bool first = application_refresh_attempt_is_due(&app);
+    bool second = application_refresh_attempt_is_due(&app);
+    bool third = !application_refresh_attempt_is_due(&app);
+    bool fourth = application_refresh_attempt_is_due(&app);
+    bool fifth = !application_refresh_attempt_is_due(&app);
+    ANGRY_ASSERT_ALL("application window refresh retries must back off to powers of two", first, second, third, fourth, fifth, app.refresh_attempts == 5);
+}

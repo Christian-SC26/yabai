@@ -2649,3 +2649,12 @@ ANGRY_TEST(appliesWindowLayerWithoutLoopingOnCyclicRelations)
                      server.calls[1].wid == 94131,
                      server.calls[1].layer == LAYER_NORMAL);
 }
+
+ANGRY_TEST(clearsWindowIdPointerBeforeDeferredFree)
+{
+    struct window *win = calloc(1, sizeof(struct window));
+    win->id = 4242;
+    win->id_ptr = &win->id;
+    window_destroy(win);
+    ANGRY_ASSERT_ALL("window_destroy must clear id and id_ptr before freeing", win->id == 0, win->id_ptr == NULL);
+}

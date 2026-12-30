@@ -1161,6 +1161,8 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
         return true;
     }
 
+    if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, false, true)) return false;
+
     CGPoint point = display_center(new_did);
     uint32_t cur_did = display_manager_cursor_display_id();
 
@@ -1193,6 +1195,7 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
         // a step of a multi-space jump (e.g. 4 -> 1 ending up on space 2).
         //
 
+        bool posted = false;
         for (int i = 0; i < count; ++i) {
             for (int p = 0; p < 3; ++p) {
                 int phase = phases[p];
@@ -1219,11 +1222,19 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 
                 CGEventPost(kCGSessionEventTap, augmented);
                 CFRelease(augmented);
+                posted = true;
             }
+        }
+        if (!posted) {
+            __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+            return false;
         }
     } else {
         CGEventRef event_dock_control = CGEventCreate(NULL);
-        if (!event_dock_control) return false;
+        if (!event_dock_control) {
+            __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+            return false;
+        }
 
         float sign = is_right ? 1.0 : -1.0;
         CGEventSetIntegerValueField(event_dock_control, /* kCGSEventTypeField            */  55, /* kCGSEventDockControl       */ 30);
@@ -1284,7 +1295,7 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
             display_manager_focus_display(new_did, sid);
         }
     } else {
-        if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_SCRIPTING_ADDITION;
+        if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_DISPLAY_IS_ANIMATING;
     }
 
     return SPACE_OP_ERROR_SUCCESS;
@@ -1436,6 +1447,12 @@ void space_manager_mark_spaces_invalid(struct space_manager *sm)
     }
 }
 
+static bool application_refresh_attempt_is_due(struct application *application)
+{
+    uint32_t attempt = ++application->refresh_attempts;
+    return !(attempt & (attempt - 1));
+}
+
 bool space_manager_refresh_application_windows(struct space_manager *sm)
 {
     int refresh_count = buf_len(g_window_manager.applications_to_refresh);
@@ -1443,7 +1460,8 @@ bool space_manager_refresh_application_windows(struct space_manager *sm)
     int window_count = g_window_manager.window.count;
     for (int i = 0; i < refresh_count; ++i) {
         struct application *application = g_window_manager.applications_to_refresh[i];
-        debug("%s: %s has windows that are not yet resolved\n", __FUNCTION__, application->name);
+        if (!application_refresh_attempt_is_due(application)) continue;
+        debug("%s: %s has windows that are not yet resolved (attempt %u)\n", __FUNCTION__, application->name, application->refresh_attempts);
         bool result = window_manager_add_existing_application_windows(sm, &g_window_manager, application, i);
         if (result) {
             --refresh_count;

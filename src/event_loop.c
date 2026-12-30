@@ -10,6 +10,7 @@ extern void *g_workspace_context;
 extern int g_layer_below_window_level;
 volatile bool __pending_window_focus;
 volatile bool __pending_gesture;
+volatile bool __pending_synthesized_gesture;
 volatile uint64_t __last_gesture_time;
 volatile uint64_t __last_cmd_tab_time;
 volatile uint64_t __last_space_change_time;
@@ -1980,6 +1981,7 @@ static EVENT_HANDLER(SLS_SPACE_DESTROYED)
 
 static EVENT_HANDLER(SPACE_CHANGED)
 {
+    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
     if (mission_control_is_active()) {
         debug("%s: space changed during mission control, ignoring..\n", __FUNCTION__);
         return;

@@ -1,4 +1,5 @@
 extern mach_port_t g_bs_port;
+#define JANKYBORDERS_TIMEOUT_MS 100
 extern uint8_t *g_event_bytes;
 extern struct event_loop g_event_loop;
 extern void *g_workspace_context;
@@ -256,7 +257,7 @@ void window_manager_set_focus_follows_mouse(struct window_manager *wm, enum ffm_
 {
     event_loop_cancel_ffm_delay();
     __atomic_store_n(&g_mouse_state.ffm_enabled, mode != FFM_DISABLED, __ATOMIC_RELEASE);
-    window_manager_restart_mouse_handler(mode, g_mouse_state.scroll_modifier, wm->scroll_edge_switch);
+    window_manager_restart_mouse_handler(mode, __atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED), wm->scroll_edge_switch);
     wm->ffm_mode = mode;
 }
 
@@ -267,17 +268,17 @@ void window_manager_set_scroll_edge_switch(struct window_manager *wm, bool enabl
     __atomic_store_n(&g_mouse_state.edge_switch_enabled, enabled, __ATOMIC_RELEASE);
 
     if (was_enabled != enabled && wm->ffm_mode == FFM_DISABLED) {
-        window_manager_restart_mouse_handler(wm->ffm_mode, g_mouse_state.scroll_modifier, enabled);
+        window_manager_restart_mouse_handler(wm->ffm_mode, __atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED), enabled);
     }
 }
 
 void window_manager_set_mouse_scroll_modifier(struct window_manager *wm, uint8_t modifier)
 {
-    bool was_enabled = g_mouse_state.scroll_modifier != MOUSE_MOD_NONE;
+    bool was_enabled = __atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED) != MOUSE_MOD_NONE;
     bool is_enabled  = modifier != MOUSE_MOD_NONE;
 
     if (was_enabled != is_enabled) window_manager_restart_mouse_handler(wm->ffm_mode, modifier, wm->scroll_edge_switch);
-    g_mouse_state.scroll_modifier = modifier;
+    __atomic_store_n(&g_mouse_state.scroll_modifier, modifier, __ATOMIC_RELAXED);
 }
 
 void window_manager_set_window_opacity_enabled(struct window_manager *wm, bool enabled)
@@ -581,8 +582,13 @@ static inline void window_manager_notify_jankyborders(struct window_animation *a
             uint32_t real_wid[512];
         } data = { event, 0 };
 
-        for (int i = 0; i < animation_count && data.count < array_count(data.proxy_wid); ++i) {
+        for (int i = 0; i < animation_count; ++i) {
             if (skip && __atomic_load_n(&animation_list[i].skip, __ATOMIC_RELAXED)) continue;
+
+            if (data.count == array_count(data.proxy_wid)) {
+                mach_send(port, &data, sizeof(data), JANKYBORDERS_TIMEOUT_MS);
+                data.count = 0;
+            }
 
             data.proxy_wid[data.count] = animation_list[i].proxy.id;
             data.real_wid[data.count]  = animation_list[i].wid;
@@ -590,7 +596,8 @@ static inline void window_manager_notify_jankyborders(struct window_animation *a
             ++data.count;
         }
 
-        mach_send(port, &data, sizeof(data));
+        mach_send(port, &data, sizeof(data), JANKYBORDERS_TIMEOUT_MS);
+        mach_port_deallocate(mach_task_self(), port);
         if (wait) usleep(20000);
     }
 }
@@ -710,9 +717,15 @@ static CVReturn window_manager_animate_window_list_thread_proc(CVDisplayLinkRef 
     CFRelease(transaction);
     if (t != 1.0f) goto out;
 
+    int finish_count = 0;
+    struct window_animation *finish = ts_alloc_list(struct window_animation, animation_count);
+
     pthread_mutex_lock(&g_window_manager.window_animations_lock);
     SLSDisableUpdate(context->animation_connection);
-    window_manager_notify_jankyborders(context->animation_list, context->animation_count, 1326, true, true);
+    for (int i = 0; i < animation_count; ++i) {
+        if (__atomic_load_n(&context->animation_list[i].skip, __ATOMIC_RELAXED)) continue;
+        finish[finish_count++] = context->animation_list[i];
+    }
     scripting_addition_swap_window_proxy_out(context->animation_list, context->animation_count);
     for (int i = 0; i < animation_count; ++i) {
         if (__atomic_load_n(&context->animation_list[i].skip, __ATOMIC_RELAXED)) continue;
@@ -723,6 +736,8 @@ static CVReturn window_manager_animate_window_list_thread_proc(CVDisplayLinkRef 
     }
     SLSReenableUpdate(context->animation_connection);
     pthread_mutex_unlock(&g_window_manager.window_animations_lock);
+
+    if (finish_count) window_manager_notify_jankyborders(finish, finish_count, 1326, false, true);
 
     SLSReleaseConnection(context->animation_connection);
     free(context->animation_list);
@@ -749,6 +764,10 @@ void window_manager_animate_window_list_async(struct window_capture *window_list
 
     int thread_count = 0;
     pthread_t *threads = ts_alloc_list(pthread_t, window_count);
+
+    int replaced_count = 0;
+    struct window_animation *replaced = ts_alloc_list(struct window_animation, window_count);
+    struct window_animation *replacing = ts_alloc_list(struct window_animation, window_count);
 
     TIME_BODY(window_manager_animate_window_list_async___prep_proxies, {
     SLSDisableUpdate(context->animation_connection);
@@ -786,8 +805,8 @@ void window_manager_animate_window_list_async(struct window_capture *window_list
             float alpha = 1.0f;
             SLSGetWindowAlpha(context->animation_connection, context->animation_list[i].wid, &alpha);
             window_manager_create_window_proxy(context->animation_connection, alpha, &context->animation_list[i].proxy);
-            window_manager_notify_jankyborders(&context->animation_list[i], 1, 1325, true, false);
-            window_manager_notify_jankyborders(existing_animation, 1, 1326, false, false);
+            replacing[replaced_count] = context->animation_list[i];
+            replaced[replaced_count++] = *existing_animation;
 
             CFTypeRef transaction = SLSTransactionCreate(context->animation_connection);
             SLSTransactionOrderWindowGroup(transaction, context->animation_list[i].proxy.id, 1, context->animation_list[i].wid);
@@ -810,6 +829,11 @@ void window_manager_animate_window_list_async(struct window_capture *window_list
     }
     pthread_mutex_unlock(&g_window_manager.window_animations_lock);
     });
+
+    if (replaced_count) {
+        window_manager_notify_jankyborders(replacing, replaced_count, 1325, true, false);
+        window_manager_notify_jankyborders(replaced, replaced_count, 1326, false, false);
+    }
 
     TIME_BODY(window_manager_animate_window_list_async___wait_for_threads, {
     for (int i = 0; i < thread_count; ++i) {
@@ -2161,7 +2185,9 @@ struct window *window_manager_create_and_add_window(struct space_manager *sm, st
         debug("%s: could not observe %s %d\n", __FUNCTION__, window->application->name, window->id);
         window_manager_remove_lost_focused_event(wm, window->id);
         window_unobserve(window);
-        window_destroy(window);
+        if (__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
+            window_destroy(window);
+        }
         return NULL;
     }
 
@@ -2824,7 +2850,10 @@ bool window_manager_add_existing_application_windows(struct space_manager *sm, s
                 for (int i = 0; i < buf_len(wm->applications_to_refresh); ++i) {
                     if (wm->applications_to_refresh[i] == application) { queued = true; break; }
                 }
-                if (!queued) buf_push(wm->applications_to_refresh, application);
+                if (!queued) {
+                    application->refresh_attempts = 0;
+                    buf_push(wm->applications_to_refresh, application);
+                }
             } else {
                 debug("%s: workaround resolved all windows for %s\n", __FUNCTION__, application->name);
             }
@@ -2841,12 +2870,14 @@ bool window_manager_add_existing_application_windows(struct space_manager *sm, s
 
             if (!missing_window) {
                 debug("%s: all windows for %s are now resolved\n", __FUNCTION__, application->name);
+                application->refresh_attempts = 0;
                 buf_del(wm->applications_to_refresh, refresh_index);
                 result = true;
             }
         }
     } else if (refresh_index != -1) {
         debug("%s: all windows for %s are now resolved\n", __FUNCTION__, application->name);
+        application->refresh_attempts = 0;
         buf_del(wm->applications_to_refresh, refresh_index);
         result = true;
     }

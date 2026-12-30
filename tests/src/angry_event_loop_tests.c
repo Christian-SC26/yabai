@@ -1102,3 +1102,10 @@ ANGRY_TEST(switchesScrollColumnOnMouseEdgePush)
                      after_left_push == left_w.id,
                      count_when_disabled == 0);
 }
+
+ANGRY_TEST(clearsPendingSynthesizedGestureOnSpaceChanged)
+{
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+    EVENT_HANDLER_SPACE_CHANGED(NULL, 0);
+    ANGRY_ASSERT(!__pending_synthesized_gesture, "SPACE_CHANGED must release the synthesized gesture wait");
+}

@@ -201,7 +201,13 @@ static inline void socket_close(int sockfd)
     close(sockfd);
 }
 
-static inline void mach_send(mach_port_t port, void *data, uint32_t size)
+static inline void close_inherited_fds(void)
+{
+    int max_fd = getdtablesize();
+    for (int fd = 3; fd < max_fd; ++fd) close(fd);
+}
+
+static inline bool mach_send(mach_port_t port, void *data, uint32_t size, mach_msg_timeout_t timeout_ms)
 {
     struct {
         mach_msg_header_t header;
@@ -219,7 +225,9 @@ static inline void mach_send(mach_port_t port, void *data, uint32_t size)
     msg.descriptor.deallocate   = false;
     msg.descriptor.type         = MACH_MSG_OOL_DESCRIPTOR;
 
-    mach_msg(&msg.header, MACH_SEND_MSG, sizeof(msg), 0, 0, 0, 0);
+    mach_msg_return_t result = mach_msg(&msg.header, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(msg), 0, 0, timeout_ms, 0);
+    if (result == MACH_SEND_TIMED_OUT) mach_msg_destroy(&msg.header);
+    return result == MACH_MSG_SUCCESS;
 }
 
 static inline char *json_optional_bool(int value)
@@ -486,8 +494,12 @@ static void exec_config_file(char *config_file, int config_file_size)
     char path[MAXLEN];
     snprintf(path, sizeof(path), "%s%s", strchr(config_file, '/') ? "" : "./", config_file);
 
+    fflush(stdout);
+    fflush(stderr);
+
     int pid = fork();
     if (pid == 0) {
+        close_inherited_fds();
         char **exec = file_can_execute(config_file)
                     ? (char*[]){ "/usr/bin/env", "sh", "-c", "\"$0\"", path, NULL}
                     : (char*[]){ "/usr/bin/env", "sh", config_file, NULL};

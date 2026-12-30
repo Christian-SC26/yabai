@@ -984,6 +984,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(updatesFocusFollowsMouseMode)                                   \
     ANGRY_ENTRY(suppressesRapidGestureToSameSpace)                              \
     ANGRY_ENTRY(rateLimitsRapidGesturesUnderThreshold)                         \
+    ANGRY_ENTRY(clearsPendingSynthesizedGestureOnSpaceChanged)            \
     ANGRY_ENTRY(resolvesActiveSpaceForRunningApplications)                      \
     ANGRY_ENTRY(balancesBspTreeLeafRatiosEquallyForTwoLeaves)                   \
     ANGRY_ENTRY(balancesBspTreeLeafRatiosProportionallyForAsymmetricSubtrees)   \
@@ -1407,6 +1408,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(resolvesCursorSpaceMatchingCurrentCursor)                      \
     ANGRY_ENTRY(resolvesPreviousAndNextSpaceOtherThanCurrent)                   \
     ANGRY_ENTRY(resolvesFirstAndLastSpaceAcrossDisplays)                       \
+    ANGRY_ENTRY(backsOffUnresolvedApplicationWindowRefreshAttempts)       \
     ANGRY_ENTRY(reportsUnknownWindowAsNotOnActiveSpace)                         \
     ANGRY_ENTRY(swapsSpaceWithSpaceOnSameAndCrossDisplay)                       \
     ANGRY_ENTRY(movesSpaceToSpaceDetectingErrors)                               \
@@ -1610,6 +1612,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(postsTwoEventsToMakeWindowKey)                                  \
     ANGRY_ENTRY(addressesKeyWindowEventsToWindow)                               \
     ANGRY_ENTRY(dropsWindowThatCannotBeObserved)                                \
+    ANGRY_ENTRY(clearsWindowIdPointerBeforeDeferredFree)                  \
     ANGRY_ENTRY(addsApplicationWindowsSafely)                                   \
     ANGRY_ENTRY(addsExistingApplicationWindowsSafely)                           \
     ANGRY_ENTRY(reportsNoUntrackedWindowsWhenVerboseIsDisabled)                 \
@@ -1886,6 +1889,7 @@ static void tests_reset_shared_state(void)
     g_mission_control_cursor_moved = false;
     g_mission_control_reverted_activations = 0;
     memset(&g_mission_control_active_cache, 0, sizeof(g_mission_control_active_cache));
+    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
 }
 
 static void tests_shuffle(struct test *list, int count, uint32_t seed)

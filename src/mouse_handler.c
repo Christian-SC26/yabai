@@ -25,7 +25,7 @@ static bool mouse_scroll_is_consumed(struct mouse_state *mouse_state, uint8_t mo
     bool starts = !momentum_phase && (!phase || phase == kCGScrollPhaseBegan || phase == kCGScrollPhaseMayBegin);
 
     if (starts) {
-        mouse_state->scroll_consumed = mod == mouse_state->scroll_modifier;
+        mouse_state->scroll_consumed = mod == __atomic_load_n(&mouse_state->scroll_modifier, __ATOMIC_RELAXED);
         if (phase) mouse_state->scroll_distance = 0.0f;
     }
 
@@ -269,7 +269,7 @@ static MOUSE_HANDLER(mouse_handler)
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
         event_loop_post(&g_event_loop, MOUSE_DOWN, (void *) CFRetain(event), mod);
 
-        if (mod == mouse_state->modifier) {
+        if (mod == __atomic_load_n(&mouse_state->modifier, __ATOMIC_RELAXED)) {
             if (mouse_state->consume_mouse_click) CFRelease(mouse_state->consumed_event);
             mouse_state->consume_mouse_click = true;
             mouse_state->drag_detected = false;
@@ -281,7 +281,7 @@ static MOUSE_HANDLER(mouse_handler)
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
         event_loop_post(&g_event_loop, MOUSE_DOWN, (void *) CFRetain(event), mod);
 
-        if (mod == mouse_state->modifier) {
+        if (mod == __atomic_load_n(&mouse_state->modifier, __ATOMIC_RELAXED)) {
             if (mouse_state->consume_mouse_click) CFRelease(mouse_state->consumed_event);
             mouse_state->consume_mouse_click = true;
             mouse_state->drag_detected = false;
@@ -317,7 +317,7 @@ static MOUSE_HANDLER(mouse_handler)
     } break;
     case kCGEventMouseMoved: {
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));
-        if (mod == mouse_state->modifier) return event;
+        if (mod == __atomic_load_n(&mouse_state->modifier, __ATOMIC_RELAXED)) return event;
 
         if (__atomic_load_n(&mouse_state->edge_switch_enabled, __ATOMIC_RELAXED)) {
             mouse_edge_push_handle(mouse_state, event);
@@ -662,8 +662,8 @@ end:
 
 void mouse_state_init(struct mouse_state *state)
 {
-    state->modifier        = MOUSE_MOD_FN;
-    state->scroll_modifier = MOUSE_MOD_NONE;
+    __atomic_store_n(&state->modifier, MOUSE_MOD_FN, __ATOMIC_RELAXED);
+    __atomic_store_n(&state->scroll_modifier, MOUSE_MOD_NONE, __ATOMIC_RELAXED);
     state->action1         = MOUSE_MODE_MOVE;
     state->action2         = MOUSE_MODE_RESIZE;
     state->drop_action     = MOUSE_MODE_SWAP;
