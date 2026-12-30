@@ -36,6 +36,30 @@ ANGRY_TEST(queriesSpaceToJsonStream) {
                      strstr(buf, "\"id\":"));
 }
 
+ANGRY_TEST(writesEmptySpacesArrayForDisplayAsValidJson) {
+    g_mock_managed_display_spaces_mode = 4;
+    char buf[64] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    bool ok = space_manager_query_spaces_for_display(f, display_manager_main_display_id(), 0);
+    fclose(f);
+    g_mock_managed_display_spaces_mode = 0;
+    ANGRY_ASSERT_ALL("empty display space query must emit a closed JSON array",
+                     ok,
+                     strcmp(buf, "[]\n") == 0);
+}
+
+ANGRY_TEST(writesEmptySpacesArrayWithoutDisplaysAsValidJson) {
+    g_mock_no_displays = true;
+    char buf[64] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    bool ok = space_manager_query_spaces_for_displays(f, 0);
+    fclose(f);
+    g_mock_no_displays = false;
+    ANGRY_ASSERT_ALL("empty displays space query must emit a closed JSON array",
+                     ok,
+                     strcmp(buf, "[]\n") == 0);
+}
+
 ANGRY_TEST(queriesSpacesForWindowToJsonStream) {
     struct window win = { .id = angry_test_window() };
     char buf[2048] = {0}, expected[64];

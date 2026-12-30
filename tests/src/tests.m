@@ -696,6 +696,31 @@ CGError CGPostMouseEvent(CGPoint position, boolean_t update, CGButtonCount count
     return kCGErrorSuccess;
 }
 
+static bool g_mock_no_displays = false;
+CGError CGGetActiveDisplayList(uint32_t maxDisplays, CGDirectDisplayID *activeDisplays, uint32_t *displayCount)
+{
+    if (g_mock_no_displays) {
+        if (displayCount) *displayCount = 0;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(uint32_t, CGDirectDisplayID *, uint32_t *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "CGGetActiveDisplayList");
+    return r ? r(maxDisplays, activeDisplays, displayCount) : kCGErrorFailure;
+}
+
+CGError CGGetOnlineDisplayList(uint32_t maxDisplays, CGDirectDisplayID *onlineDisplays, uint32_t *displayCount)
+{
+    if (g_mock_no_displays) {
+        if (displayCount) *displayCount = 0;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(uint32_t, CGDirectDisplayID *, uint32_t *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "CGGetOnlineDisplayList");
+    return r ? r(maxDisplays, onlineDisplays, displayCount) : kCGErrorFailure;
+}
+
 static bool g_mock_dispatch_after = false;
 static int g_mock_dispatch_after_count = 0;
 void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block_t block)
@@ -1484,6 +1509,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(rejectsSystemWideElementAsRootWindow)                           \
     ANGRY_ENTRY(manipulatesWindowFlagsAndRuleFlagsBitmasks)                     \
     ANGRY_ENTRY(queriesAllActiveDisplaysToJsonStream)                           \
+    ANGRY_ENTRY(writesEmptyDisplayArrayAsValidJson)                             \
     ANGRY_ENTRY(managesDisplayLabelsSettingAndQueryingAndRemoving)              \
     ANGRY_ENTRY(resolvesMainDisplayUuidMatchingMainDisplayId)                   \
     ANGRY_ENTRY(findsDisplayHoldingTheDock)                                     \
@@ -1501,6 +1527,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(returnsSameDisplayErrorWhenSpaceDoesNotBelongToDisplay)         \
     ANGRY_ENTRY(comparesViewsUsingKeyEquality)                                  \
     ANGRY_ENTRY(queriesSpaceToJsonStream)                                       \
+    ANGRY_ENTRY(writesEmptySpacesArrayForDisplayAsValidJson)                    \
+    ANGRY_ENTRY(writesEmptySpacesArrayWithoutDisplaysAsValidJson)               \
     ANGRY_ENTRY(queriesSpacesForWindowToJsonStream)                             \
     ANGRY_ENTRY(queriesSpacesForDisplayToJsonStream)                            \
     ANGRY_ENTRY(queriesSpacesForDisplaysToJsonStream)                           \
@@ -1953,6 +1981,7 @@ static void tests_reset_shared_state(void)
     g_mock_window_ordered_in_count = 0;
     g_mock_window_space_count = 0;
     g_mock_mouse_event_count = 0;
+    g_mock_no_displays = false;
     g_mock_front_is_test_process = false;
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));
     g_mock_windows_moved_to_space = 0;

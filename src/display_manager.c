@@ -7,15 +7,15 @@ bool display_manager_query_displays(FILE *rsp, uint64_t flags)
     TIME_FUNCTION;
 
     int count;
-    uint32_t *display_list = display_manager_active_display_list(&count);
+    uint32_t *display_list = display_manager_query_display_list(&count);
     if (!display_list) return false;
 
     fprintf(rsp, "[");
     for (int i = 0; i < count; ++i) {
+        if (i) fprintf(rsp, ",");
         display_serialize(rsp, display_list[i], flags);
-        fprintf(rsp, "%c", i < count - 1 ? ',' : ']');
     }
-    fprintf(rsp, "\n");
+    fprintf(rsp, "]\n");
 
     return true;
 }
@@ -406,6 +406,32 @@ uint32_t *display_manager_active_display_list(int *count)
     CGGetActiveDisplayList(display_count, result, (uint32_t*)count);
     if (!*count) {
         CGGetOnlineDisplayList(display_count, result, (uint32_t*)count);
+    }
+    return result;
+}
+
+// Queries still describe managed desktops while every physical display sleeps.
+// Keep active-display semantics unchanged for movement/focus/event consumers.
+uint32_t *display_manager_query_display_list(int *count)
+{
+    *count = 0;
+    uint32_t *result = display_manager_active_display_list(count);
+    if (*count > 0) return result;
+
+    uint32_t capacity = 0;
+    *count = 0;
+    if (CGGetOnlineDisplayList(0, NULL, &capacity) != kCGErrorSuccess) return NULL;
+
+    result = ts_alloc_list(uint32_t, capacity + 1);
+    uint32_t online_count = 0;
+    if (CGGetOnlineDisplayList(capacity, result, &online_count) != kCGErrorSuccess) return NULL;
+    if (online_count > capacity) return NULL; // topology changed between calls
+
+    for (uint32_t i = 0; i < online_count; ++i) {
+        // Exclude mirrors/non-desktop displays that have no managed arrangement.
+        if (display_manager_display_id_arrangement(result[i]) > 0) {
+            result[(*count)++] = result[i];
+        }
     }
     return result;
 }

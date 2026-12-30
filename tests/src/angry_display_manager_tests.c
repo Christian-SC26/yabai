@@ -12,6 +12,18 @@ ANGRY_TEST(queriesAllActiveDisplaysToJsonStream) {
                      strstr(buf, "\"id\":"));
 }
 
+ANGRY_TEST(writesEmptyDisplayArrayAsValidJson) {
+    g_mock_no_displays = true;
+    char buf[64] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    bool ok = display_manager_query_displays(f, 0);
+    fclose(f);
+    g_mock_no_displays = false;
+    ANGRY_ASSERT_ALL("empty display query must emit a closed JSON array",
+                     ok,
+                     strcmp(buf, "[]\n") == 0);
+}
+
 ANGRY_TEST(managesDisplayLabelsSettingAndQueryingAndRemoving) {
     uint32_t did = display_manager_main_display_id();
     display_manager_set_label_for_display(&g_display_manager, did, strdup("lbl_angry_test"));
