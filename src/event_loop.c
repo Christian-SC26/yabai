@@ -385,11 +385,11 @@ static uint64_t focus_restore_source_space(uint32_t wid)
     return space_manager_active_space();
 }
 
-static void restore_focus_on_space(uint64_t sid)
+static void restore_focus_on_space(uint64_t sid, uint32_t outgoing_wid)
 {
     if (!sid) return;
 
-    uint32_t wid = space_manager_find_view(&g_space_manager, sid)->last_focused_wid;
+    uint32_t wid = window_manager_focus_restore_wid(sid, outgoing_wid);
     window_manager_restore_space_focus(&g_window_manager, sid, wid, 0);
 }
 
@@ -409,7 +409,8 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
     bool restore_focus = g_space_manager.focus_restore &&
                          (g_process_manager.front_pid == process->pid ||
                          (g_process_manager.last_front_pid == process->pid && !g_window_manager.focused_window_id));
-    uint64_t restore_sid = restore_focus ? focus_restore_source_space(g_window_manager.focused_window_id) : 0;
+    uint32_t restore_wid = restore_focus ? g_window_manager.focused_window_id : 0;
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(restore_wid) : 0;
 
     event_signal_push(SIGNAL_APPLICATION_TERMINATED, application);
     set_open_menus(application, 0);
@@ -500,7 +501,7 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
         view_clear_flag(view, VIEW_IS_DIRTY);
     }
 
-    if (restore_focus) restore_focus_on_space(restore_sid);
+    if (restore_focus) restore_focus_on_space(restore_sid, restore_wid);
 
     update_window_notifications();
 
@@ -958,7 +959,8 @@ static EVENT_HANDLER(APPLICATION_HIDDEN)
     bool restore_focus = g_space_manager.focus_restore &&
                          (g_process_manager.front_pid == application->pid ||
                          (g_process_manager.last_front_pid == application->pid && !g_window_manager.focused_window_id));
-    uint64_t restore_sid = restore_focus ? focus_restore_source_space(g_window_manager.focused_window_id) : 0;
+    uint32_t restore_wid = restore_focus ? g_window_manager.focused_window_id : 0;
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(restore_wid) : 0;
     application->is_hidden = true;
 
     int window_count;
@@ -1011,7 +1013,7 @@ static EVENT_HANDLER(APPLICATION_HIDDEN)
         view_clear_flag(view, VIEW_IS_DIRTY);
     }
 
-    if (restore_focus) restore_focus_on_space(restore_sid);
+    if (restore_focus) restore_focus_on_space(restore_sid, restore_wid);
 
     event_signal_push(SIGNAL_APPLICATION_HIDDEN, application);
 }
@@ -1302,7 +1304,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     window_unobserve(window);
     window_destroy(window);
 
-    if (restore_focus) restore_focus_on_space(restore_sid);
+    if (restore_focus) restore_focus_on_space(restore_sid, window->id);
 
     update_window_notifications();
 
@@ -1796,7 +1798,7 @@ static EVENT_HANDLER(WINDOW_MINIMIZED)
         window_manager_purify_window(&g_window_manager, window);
     }
 
-    if (restore_focus) restore_focus_on_space(restore_sid);
+    if (restore_focus) restore_focus_on_space(restore_sid, window->id);
 
     event_signal_push(SIGNAL_WINDOW_MINIMIZED, window);
 }

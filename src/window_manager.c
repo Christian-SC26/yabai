@@ -1447,7 +1447,23 @@ void window_manager_record_last_focused_window(uint32_t wid)
     if (!wid) return;
 
     uint64_t sid = window_space(wid);
-    if (sid) space_manager_find_view(&g_space_manager, sid)->last_focused_wid = wid;
+    if (!sid) return;
+
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    if (view->last_focused_wid == wid) return;
+
+    view->previous_focused_wid = view->last_focused_wid;
+    view->last_focused_wid = wid;
+}
+
+uint32_t window_manager_focus_restore_wid(uint64_t sid, uint32_t outgoing_wid)
+{
+    if (!sid) return 0;
+
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    if (view->last_focused_wid == outgoing_wid) return view->previous_focused_wid;
+
+    return view->last_focused_wid;
 }
 
 bool window_manager_restore_space_focus(struct window_manager *wm, uint64_t sid, uint32_t wid, uint32_t exclude_wid)
@@ -3375,7 +3391,7 @@ void window_manager_send_window_to_space(struct space_manager *sm, struct window
     if (src_sid == dst_sid) return;
 
     if ((space_is_visible(src_sid) && (moved_by_rule || wm->focused_window_id == window->id)) &&
-        !(sm->focus_restore && window_manager_restore_space_focus(wm, src_sid, space_manager_find_view(sm, src_sid)->last_focused_wid, window->id))) {
+        !(sm->focus_restore && window_manager_restore_space_focus(wm, src_sid, window_manager_focus_restore_wid(src_sid, window->id), window->id))) {
         struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, src_sid, 1, window->id);
         if (next) {
             window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
@@ -3874,7 +3890,7 @@ bool window_manager_toggle_scratchpad_window(struct window_manager *wm, struct w
 mode_0:;
     if (visible_space && ordered_in) {
 mode_1:;
-        if (!(g_space_manager.focus_restore && window_manager_restore_space_focus(wm, sid, space_manager_find_view(&g_space_manager, sid)->last_focused_wid, window->id))) {
+        if (!(g_space_manager.focus_restore && window_manager_restore_space_focus(wm, sid, window_manager_focus_restore_wid(sid, window->id), window->id))) {
             struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, sid, 1, window->id);
             if (next) {
                 window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
