@@ -134,3 +134,10 @@ ANGRY_TEST(manipulatesWindowFlagsAndRuleFlagsBitmasks) {
                      cleared);
 }
 
+
+ANGRY_TEST(guardsWindowDisplayIdOnMalformedUuid) {
+    g_mock_window_display_invalid_uuid = true;
+    uint32_t id = window_display_id(94090);
+    g_mock_window_display_invalid_uuid = false;
+    ANGRY_ASSERT(id == 0, "window_display_id should return 0 for a malformed display UUID");
+}

@@ -474,3 +474,19 @@ ANGRY_TEST(prefersViewFromBeforeOverFreshViewWhenDisplayComesBack) {
                      kept,
                      released);
 }
+
+ANGRY_TEST(guardsFirstAndLastSpaceOnMalformedDisplayLists) {
+    bool all_zero = true;
+    for (uint32_t mode = 1; mode <= 4; ++mode) {
+        g_mock_managed_display_spaces_mode = mode;
+        all_zero = all_zero && space_manager_first_space() == 0 && space_manager_last_space() == 0;
+    }
+    g_mock_managed_display_spaces_mode = 5;
+    uint64_t first = space_manager_first_space();
+    uint64_t last = space_manager_last_space();
+    g_mock_managed_display_spaces_mode = 0;
+    ANGRY_ASSERT_ALL("first/last space lookups should guard malformed display lists and read mocked spaces",
+                     all_zero,
+                     first == 101,
+                     last == 102);
+}

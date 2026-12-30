@@ -2649,3 +2649,85 @@ ANGRY_TEST(appliesWindowLayerWithoutLoopingOnCyclicRelations)
                      server.calls[1].wid == 94131,
                      server.calls[1].layer == LAYER_NORMAL);
 }
+
+ANGRY_TEST(skipsWindowTransientlyReportedOnAnotherSpace)
+{
+    struct application app = { .pid = 4494 };
+    struct window win = { .id = 94093, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 } };
+    struct view view = { .sid = 0x7E575092ULL, .layout = VIEW_BSP, .root = &root };
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, 0x7E575099ULL);
+    g_mock_active_space = view.sid;
+    win.frame = CGRectMake(0, 0, 800, 600);
+
+    window_manager_configure_window(&g_space_manager, &g_window_manager, &win, "", "", "", false);
+    win.role = kAXWindowRole;
+    win.subrole = kAXStandardWindowSubrole;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, &view, &win.id, 1);
+
+    bool skipped = window_manager_find_managed_window(&g_window_manager, &win) == NULL && root.window_count == 0;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    ANGRY_ASSERT(skipped, "a transient window reported on another space must not be re-homed");
+}
+
+ANGRY_TEST(preservesManagedTilesWhenSpaceQueryFails)
+{
+    struct application app = { .pid = 4496 };
+    struct window win = { .id = 94096, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node root = { .window_count = 1, .area = { 0, 0, 800, 600 } };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = 0x7E575096ULL, .layout = VIEW_BSP, .root = &root };
+
+    table_add(&g_space_manager.view, &view.sid, &view);
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    angry_place_window(win.id, view.sid);
+    angry_set_window_ordered_in(win.id, 0);
+    g_mock_active_space = view.sid;
+    g_mock_space_windows_mode = 1;
+
+    window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, view.sid);
+
+    bool preserved = window_manager_find_managed_window(&g_window_manager, &win) == &view &&
+                     root.window_count == 1 && root.window_list[0] == win.id;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+    table_remove(&g_space_manager.view, &view.sid);
+    ANGRY_ASSERT(preserved, "a failed space query must preserve managed tiles");
+}
+
+ANGRY_TEST(updatesInvalidVisibleViewWhenValidatingSpace)
+{
+    struct window_node root = { .area = { 0, 0, 0, 0 } };
+    struct view view = { .sid = 0x7E575093ULL, .layout = VIEW_BSP, .root = &root };
+    table_add(&g_space_manager.view, &view.sid, &view);
+    g_mock_active_space = view.sid;
+    g_mock_space_windows_mode = 2;
+
+    window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, view.sid);
+
+    bool updated = root.area.w > 0 && root.area.h > 0;
+    table_remove(&g_space_manager.view, &view.sid);
+    ANGRY_ASSERT(updated, "validation must update an invalid visible view before checking dirty flush");
+}
+
+ANGRY_TEST(marksActiveViewInvalidBeforeMissionControlValidation)
+{
+    struct window_node root = { .area = { 0, 0, 0, 0 } };
+    struct view view = { .sid = 0x7E575094ULL, .layout = VIEW_BSP, .root = &root };
+    view_set_flag(&view, VIEW_IS_VALID);
+    table_add(&g_space_manager.view, &view.sid, &view);
+    g_mock_active_space = view.sid;
+    g_mock_space_windows_mode = 2;
+    g_mock_managed_display_spaces_mode = 6;
+
+    window_manager_correct_for_mission_control_changes(&g_space_manager, &g_window_manager);
+
+    bool updated = root.area.w > 0 && root.area.h > 0;
+    table_remove(&g_space_manager.view, &view.sid);
+    ANGRY_ASSERT(updated, "Mission Control validation must invalidate the active view before updating it");
+}

@@ -567,8 +567,11 @@ CFArrayRef SLSCopySpacesForWindows(int cid, int selector, CFArrayRef window_list
 // are user spaces of the main display, so that switching between them never
 // looks like moving to another display.
 //
+static bool g_mock_managed_display_invalid_uuid;
+
 CFStringRef SLSCopyManagedDisplayForSpace(int cid, uint64_t sid)
 {
+    if (g_mock_managed_display_invalid_uuid) return CFRetain(CFSTR(""));
     if ((sid >> 16) == 0x7E57) {
         CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(CGMainDisplayID());
         CFStringRef result = CFUUIDCreateString(NULL, uuid);
@@ -579,6 +582,88 @@ CFStringRef SLSCopyManagedDisplayForSpace(int cid, uint64_t sid)
     static real_fn r = NULL;
     if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyManagedDisplayForSpace");
     return r ? r(cid, sid) : NULL;
+}
+
+static uint32_t g_mock_space_windows_mode;
+CFArrayRef SLSCopyWindowsWithOptionsAndTags(int cid, uint32_t owner, CFArrayRef spaces, uint32_t options, uint64_t *set_tags, uint64_t *clear_tags)
+{
+    if (g_mock_space_windows_mode) {
+        if (set_tags) *set_tags = 0;
+        if (clear_tags) *clear_tags = 0;
+        if (g_mock_space_windows_mode == 1) return NULL;
+        if (g_mock_space_windows_mode == 2) return CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
+        uint32_t wid = 94199;
+        CFNumberRef num = CFNumberCreate(NULL, kCFNumberSInt32Type, &wid);
+        CFArrayRef arr = CFArrayCreate(NULL, (const void **)&num, 1, &kCFTypeArrayCallBacks);
+        CFRelease(num);
+        return arr;
+    }
+    typedef CFArrayRef (*real_fn)(int, uint32_t, CFArrayRef, uint32_t, uint64_t *, uint64_t *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyWindowsWithOptionsAndTags");
+    return r ? r(cid, owner, spaces, options, set_tags, clear_tags) : NULL;
+}
+
+static bool g_mock_window_display_invalid_uuid;
+CFStringRef SLSCopyManagedDisplayForWindow(int cid, uint32_t wid)
+{
+    if (g_mock_window_display_invalid_uuid) return CFRetain(CFSTR(""));
+    typedef CFStringRef (*real_fn)(int, uint32_t);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyManagedDisplayForWindow");
+    return r ? r(cid, wid) : NULL;
+}
+
+static uint32_t g_mock_managed_display_spaces_mode;
+CFArrayRef SLSCopyManagedDisplaySpaces(int cid)
+{
+    if (g_mock_managed_display_spaces_mode) {
+        if (g_mock_managed_display_spaces_mode == 1) return NULL;
+        if (g_mock_managed_display_spaces_mode == 2) return CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
+        if (g_mock_managed_display_spaces_mode == 3) {
+            CFDictionaryRef display = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+            CFArrayRef arr = CFArrayCreate(NULL, (const void **)&display, 1, &kCFTypeArrayCallBacks);
+            CFRelease(display);
+            return arr;
+        }
+
+        CFMutableArrayRef spaces = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        if (g_mock_managed_display_spaces_mode == 5) {
+            int64_t ids[2] = { 101, 102 };
+            for (int i = 0; i < 2; ++i) {
+                CFNumberRef sid = CFNumberCreate(NULL, kCFNumberSInt64Type, &ids[i]);
+                const void *keys[] = { CFSTR("id64") };
+                const void *vals[] = { sid };
+                CFDictionaryRef space = CFDictionaryCreate(NULL, keys, vals, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                CFArrayAppendValue(spaces, space);
+                CFRelease(sid);
+                CFRelease(space);
+            }
+        } else if (g_mock_managed_display_spaces_mode == 6) {
+            int64_t value = 0x7E575094ULL;
+            CFNumberRef sid = CFNumberCreate(NULL, kCFNumberSInt64Type, &value);
+            const void *keys[] = { CFSTR("ManagedSpaceID") };
+            const void *vals[] = { sid };
+            CFDictionaryRef space = CFDictionaryCreate(NULL, keys, vals, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+            CFArrayAppendValue(spaces, space);
+            CFRelease(sid);
+            CFRelease(space);
+        }
+
+        CFStringRef uuid = display_uuid(CGMainDisplayID());
+        const void *keys[] = { CFSTR("Display Identifier"), CFSTR("Spaces") };
+        const void *vals[] = { uuid, spaces };
+        CFDictionaryRef display = CFDictionaryCreate(NULL, keys, vals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFArrayRef arr = CFArrayCreate(NULL, (const void **)&display, 1, &kCFTypeArrayCallBacks);
+        if (uuid) CFRelease(uuid);
+        CFRelease(spaces);
+        CFRelease(display);
+        return arr;
+    }
+    typedef CFArrayRef (*real_fn)(int);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyManagedDisplaySpaces");
+    return r ? r(cid) : NULL;
 }
 
 //
@@ -747,6 +832,39 @@ uint32_t SLSWindowIteratorGetWindowID(CFTypeRef iterator)
     typedef uint32_t (*real_fn)(CFTypeRef);
     static real_fn r = NULL;
     if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorGetWindowID");
+    return r ? r(iterator) : 0;
+}
+
+uint64_t SLSWindowIteratorGetTags(CFTypeRef iterator)
+{
+    if (g_mock_associated_windows_active && iterator && iterator == g_mock_window_iterator_obj && g_mock_window_iterator_index > 0) {
+        return 0;
+    }
+    typedef uint64_t (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorGetTags");
+    return r ? r(iterator) : 0;
+}
+
+uint64_t SLSWindowIteratorGetAttributes(CFTypeRef iterator)
+{
+    if (g_mock_associated_windows_active && iterator && iterator == g_mock_window_iterator_obj && g_mock_window_iterator_index > 0) {
+        return 0;
+    }
+    typedef uint64_t (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorGetAttributes");
+    return r ? r(iterator) : 0;
+}
+
+int SLSWindowIteratorGetLevel(CFTypeRef iterator)
+{
+    if (g_mock_associated_windows_active && iterator && iterator == g_mock_window_iterator_obj && g_mock_window_iterator_index > 0) {
+        return 0;
+    }
+    typedef int (*real_fn)(CFTypeRef);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSWindowIteratorGetLevel");
     return r ? r(iterator) : 0;
 }
 
@@ -1246,6 +1364,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(returnsZeroSpacesForInvalidDisplayId)                           \
     ANGRY_ENTRY(resolvesDisplayBoundsConstrainedWithExternalBarPadding)          \
     ANGRY_ENTRY(convertsDisplayIdToUuidAndBack)                                 \
+    ANGRY_ENTRY(guardsSpaceDisplayIdOnMalformedUuid)                            \
+    ANGRY_ENTRY(guardsSpaceWindowQueryFailures)                                 \
+    ANGRY_ENTRY(queriesSpaceWindowListWithMockedIterator)                       \
     ANGRY_ENTRY(identifiesSystemSpaceAccurately)                                 \
     ANGRY_ENTRY(evaluatesSpaceVisibilityForActiveSpace)                          \
     ANGRY_ENTRY(identifiesLeftChildInBinaryTreeHierarchy)                       \
@@ -1351,6 +1472,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(serializesWindowStructurePropertiesToJsonStream)                \
     ANGRY_ENTRY(serializesWindowSelectedPropertiesWithoutOptionalAttributes)    \
     ANGRY_ENTRY(formatsWindowTitleUsingTemporaryStorage)                       \
+    ANGRY_ENTRY(guardsWindowDisplayIdOnMalformedUuid)                           \
     ANGRY_ENTRY(formatsWindowRoleUsingTemporaryStorage)                         \
     ANGRY_ENTRY(formatsWindowSubroleUsingTemporaryStorage)                      \
     ANGRY_ENTRY(identifiesRealWindowWithStandardRoleAndSubrole)                  \
@@ -1407,6 +1529,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(resolvesCursorSpaceMatchingCurrentCursor)                      \
     ANGRY_ENTRY(resolvesPreviousAndNextSpaceOtherThanCurrent)                   \
     ANGRY_ENTRY(resolvesFirstAndLastSpaceAcrossDisplays)                       \
+    ANGRY_ENTRY(guardsFirstAndLastSpaceOnMalformedDisplayLists)                 \
     ANGRY_ENTRY(reportsUnknownWindowAsNotOnActiveSpace)                         \
     ANGRY_ENTRY(swapsSpaceWithSpaceOnSameAndCrossDisplay)                       \
     ANGRY_ENTRY(movesSpaceToSpaceDetectingErrors)                               \
@@ -1549,6 +1672,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(preservesCaptureFloatWhenClosingFloatingTab)                   \
     ANGRY_ENTRY(capsApplicationAXRetries)                                      \
     ANGRY_ENTRY(keepsNativeTabsAfterMissionControl)                             \
+    ANGRY_ENTRY(skipsWindowTransientlyReportedOnAnotherSpace)                   \
+    ANGRY_ENTRY(preservesManagedTilesWhenSpaceQueryFails)                       \
+    ANGRY_ENTRY(updatesInvalidVisibleViewWhenValidatingSpace)                   \
+    ANGRY_ENTRY(marksActiveViewInvalidBeforeMissionControlValidation)           \
     ANGRY_ENTRY(keepsInsertionPointOnTabSwap)                                   \
     ANGRY_ENTRY(releasesTabMembersWhenDisabled)                                 \
     ANGRY_ENTRY(swapsHiddenTabIntoNode)                                         \
@@ -1850,6 +1977,10 @@ static void tests_reset_shared_state(void)
     g_mock_ax_fullscreen_button = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
+    g_mock_managed_display_invalid_uuid = false;
+    g_mock_space_windows_mode = 0;
+    g_mock_window_display_invalid_uuid = false;
+    g_mock_managed_display_spaces_mode = 0;
     g_mock_dispatch_after = false;
     g_mock_dispatch_after_count = 0;
     g_mock_window_at_point_active = false;
