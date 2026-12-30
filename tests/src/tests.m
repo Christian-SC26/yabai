@@ -995,6 +995,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(rejectsOverlappingGestureWithoutMutatingGuardState)       \
     ANGRY_ENTRY(allowsGestureAfterPendingSynthesisExpires)                \
     ANGRY_ENTRY(serializesExpiredPendingGestureTakeover)                  \
+    ANGRY_ENTRY(doesNotExtendDuplicateGestureWindow)                      \
     ANGRY_ENTRY(mapsGestureFailureToScriptingAdditionError)               \
     ANGRY_ENTRY(resolvesActiveSpaceForRunningApplications)                      \
     ANGRY_ENTRY(balancesBspTreeLeafRatiosEquallyForTwoLeaves)                   \

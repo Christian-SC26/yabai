@@ -520,6 +520,29 @@ ANGRY_TEST(allowsGestureAfterPendingSynthesisExpires)
                      cleared);
 }
 
+ANGRY_TEST(doesNotExtendDuplicateGestureWindow)
+{
+    usleep(200000);
+    uint32_t did = display_manager_active_display_id();
+    uint64_t sid_a = 999911;
+    uint64_t sid_b = 999912;
+
+    bool first = space_manager_focus_space_using_gesture(did, sid_a);
+    space_manager_pending_synthesized_gesture_release();
+    usleep(240000);
+    bool duplicate = space_manager_focus_space_using_gesture(did, sid_a);
+    space_manager_pending_synthesized_gesture_release();
+    usleep(30000);
+    bool after_window = space_manager_focus_space_using_gesture(did, sid_b);
+    space_manager_pending_synthesized_gesture_release();
+    usleep(160000);
+
+    ANGRY_ASSERT_ALL("expected a duplicate gesture not to extend the time each following gesture is measured from",
+                     first,
+                     duplicate,
+                     after_window);
+}
+
 ANGRY_TEST(mapsGestureFailureToScriptingAdditionError)
 {
     g_mock_active_space = ANGRY_PRIVATE_SID(901);

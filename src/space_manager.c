@@ -1157,7 +1157,6 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 
     // Guard 1: Duplicate gesture to the same space within 350ms
     if (last_gesture_sid == new_sid && dt_ms < 350) {
-        last_gesture_time = now;
         space_manager_pending_synthesized_gesture_release();
         debug("%s: skipping duplicate gesture to space %lld (dt=%llums)\n", __FUNCTION__, new_sid, dt_ms);
         return true;
@@ -1216,11 +1215,17 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     //
 
     bool is_right = (new_index - cur_index) > 0;
-    if (!space_manager_is_natural_scrolling_active(&g_space_manager)) {
-        is_right = !is_right;
-    }
 
     if (iss_requires_event_augmentation()) {
+        //
+        // NOTE: the augmented macOS 27 event follows the natural scrolling setting; the
+        // plain dock-swipe event used before 27 does not, so only flip it here.
+        //
+
+        if (!space_manager_is_natural_scrolling_active(&g_space_manager)) {
+            is_right = !is_right;
+        }
+
         const double progress = is_right ? -0.000016 : 0.000016;
         const double modern_vel = is_right ? -9999.0 : 9999.0;
         const int phases[3] = { /* Began */ 1, /* Changed */ 2, /* Ended */ 4 };

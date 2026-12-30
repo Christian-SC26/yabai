@@ -448,10 +448,13 @@ ANGRY_TEST(suppressesRapidGestureToSameSpace)
 
 ANGRY_TEST(rateLimitsRapidGesturesUnderThreshold)
 {
-    uint64_t sid = space_manager_active_space();
-    uint32_t did = space_display_id(sid);
-    space_manager_focus_space_using_gesture(did, sid);
-    bool rate_res = space_manager_focus_space_using_gesture(did, sid + 9999);
+    usleep(160000);
+    uint32_t did = display_manager_active_display_id();
+    space_manager_focus_space_using_gesture(did, 999921);
+    space_manager_pending_synthesized_gesture_release();
+    bool rate_res = space_manager_focus_space_using_gesture(did, 999922);
+    space_manager_pending_synthesized_gesture_release();
+    usleep(160000);
     ANGRY_ASSERT(!rate_res, "rapid consecutive gesture to another space must be rate-limited");
 }
 
