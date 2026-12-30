@@ -299,19 +299,44 @@ ANGRY_TEST(swapsWindowsAcrossDifferentSpacesUpdatingManagedTable) {
 }
 
 ANGRY_TEST(warpsWindowBetweenSiblingsWithDifferentSplitModifyingParent) {
-    struct window_node parent = { .split = SPLIT_X };
-    struct window_node src_n = { .parent = &parent, .window_count = 1, .window_list = { 501 }, .window_order = { 501 } };
-    struct window_node dst_n = { .parent = &parent, .window_count = 1, .window_list = { 502 }, .window_order = { 502 } };
-    struct view src_v = { .sid = 1, .root = &parent };
-    struct view dst_v = { .sid = 1, .root = &parent };
+    struct view *view = view_create(1);
+    view->layout = VIEW_BSP;
+    view->split_algorithm = SPLIT_ALGO_DWINDLE;
+    view_set_flag(view, VIEW_SPLIT_ALGO);
+    view->root->area = (struct area) { 0, 0, 800, 400 };
     struct window src_w = { .id = 501 };
     struct window dst_w = { .id = 502 };
-    mouse_drop_action_warp(&g_window_manager, &src_v, &src_n, &src_w, &dst_v, &dst_n, &dst_w, SPLIT_Y, CHILD_SECOND);
-    ANGRY_ASSERT_ALL("mouse_drop_action_warp failed to reassign parent split and child",
-                     parent.split == SPLIT_Y,
-                     parent.child == CHILD_SECOND);
+    view_add_window_node(view, &src_w);
+    view_add_window_node(view, &dst_w);
+    struct window_node *src_n = view_find_window_node(view, 501);
+    struct window_node *dst_n = view_find_window_node(view, 502);
+    mouse_drop_action_warp(&g_window_manager, view, src_n, &src_w, view, dst_n, &dst_w, SPLIT_X, CHILD_SECOND);
+    bool ok = view->root->split == SPLIT_X && view->root->split_override &&
+              window_node_contains_window(view->root->left, 502) &&
+              window_node_contains_window(view->root->right, 501);
+    view_destroy(view);
+    ANGRY_ASSERT(ok, "mouse_drop_action_warp must keep the requested split override in dwindle");
 }
 
+ANGRY_TEST(warpsWindowBetweenSpiralSiblingsKeepingRequestedSplit) {
+    struct view *view = view_create(1);
+    view->layout = VIEW_BSP;
+    view->split_algorithm = SPLIT_ALGO_SPIRAL;
+    view_set_flag(view, VIEW_SPLIT_ALGO);
+    view->root->area = (struct area) { 0, 0, 800, 400 };
+    struct window src_w = { .id = 511 };
+    struct window dst_w = { .id = 512 };
+    view_add_window_node(view, &src_w);
+    view_add_window_node(view, &dst_w);
+    struct window_node *src_n = view_find_window_node(view, 511);
+    struct window_node *dst_n = view_find_window_node(view, 512);
+    mouse_drop_action_warp(&g_window_manager, view, src_n, &src_w, view, dst_n, &dst_w, SPLIT_X, CHILD_SECOND);
+    bool ok = view->root->split == SPLIT_X && view->root->split_override &&
+              window_node_contains_window(view->root->left, 512) &&
+              window_node_contains_window(view->root->right, 511);
+    view_destroy(view);
+    ANGRY_ASSERT(ok, "mouse_drop_action_warp must keep the requested split override in spiral");
+}
 ANGRY_TEST(handlesMouseMovedEventPostingEventWhenModifierDiffers) {
     struct mouse_state ms = { .modifier = MOUSE_MOD_ALT };
     CGEventRef ev = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, (CGPoint){50, 50}, 0);

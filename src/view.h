@@ -204,6 +204,7 @@ enum split_algorithm
     SPLIT_ALGO_SHORTEST_SIDE,
     SPLIT_ALGO_ALTERNATE,
     SPLIT_ALGO_SPIRAL,
+    SPLIT_ALGO_DWINDLE,
     SPLIT_ALGO_GOLDEN,
     SPLIT_ALGO_VERTICAL,
     SPLIT_ALGO_HORIZONTAL
@@ -215,6 +216,7 @@ static const char *split_algorithm_str[] =
     "shortest_side",
     "alternate_axis",
     "spiral",
+    "dwindle",
     "golden",
     "vertical",
     "horizontal"
@@ -258,6 +260,7 @@ struct window_node
     int window_count;
     float ratio;
     enum window_node_split split;
+    bool split_override;
     enum window_node_child child;
     int insert_dir;
     struct feedback_window feedback_window;

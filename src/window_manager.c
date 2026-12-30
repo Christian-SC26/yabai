@@ -2874,6 +2874,7 @@ enum window_op_error window_manager_set_window_insertion(struct space_manager *s
         if (insert_node) {
             insert_feedback_destroy(insert_node);
             insert_node->split = SPLIT_NONE;
+            insert_node->split_override = false;
             insert_node->child = CHILD_NONE;
             insert_node->insert_dir = 0;
         }
@@ -2882,6 +2883,7 @@ enum window_op_error window_manager_set_window_insertion(struct space_manager *s
     if (direction == node->insert_dir) {
         insert_feedback_destroy(node);
         node->split = SPLIT_NONE;
+        node->split_override = false;
         node->child = CHILD_NONE;
         node->insert_dir = 0;
         view->insertion_point = 0;
@@ -2889,18 +2891,23 @@ enum window_op_error window_manager_set_window_insertion(struct space_manager *s
     }
 
     node->split = SPLIT_NONE;
+    node->split_override = false;
     node->child = CHILD_NONE;
     if (direction == DIR_NORTH) {
         node->split = SPLIT_X;
+        node->split_override = true;
         node->child = CHILD_FIRST;
     } else if (direction == DIR_EAST) {
         node->split = SPLIT_Y;
+        node->split_override = true;
         node->child = CHILD_SECOND;
     } else if (direction == DIR_SOUTH) {
         node->split = SPLIT_X;
+        node->split_override = true;
         node->child = CHILD_SECOND;
     } else if (direction == DIR_WEST) {
         node->split = SPLIT_Y;
+        node->split_override = true;
         node->child = CHILD_FIRST;
     }
 
@@ -3015,6 +3022,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
         a_node->window_count == 1) {
         if (window_node_contains_window(b_node, b_view->insertion_point)) {
             b_node->parent->split = b_node->split;
+            b_node->parent->split_override = b_node->split_override;
             b_node->parent->child = b_node->child;
 
             view_remove_window_node(a_view, a);

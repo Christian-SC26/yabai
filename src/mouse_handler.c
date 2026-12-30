@@ -555,24 +555,32 @@ void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, st
         return;
     }
 
-    if ((src_node->parent && dst_node->parent) &&
-        (src_node->parent == dst_node->parent) &&
-        (src_node->window_count == 1)) {
+    bool same_parent = (src_node->parent && dst_node->parent) &&
+                       (src_node->parent == dst_node->parent) &&
+                       (src_node->window_count == 1);
+    if (same_parent) {
         if (dst_node->parent->split == split) {
             mouse_drop_action_swap(wm, src_view, src_node, src_window, dst_view, dst_node, dst_window);
             return;
-        } else {
-            dst_node->parent->split = split;
-            dst_node->parent->child = child;
         }
     } else {
         dst_node->split = split;
+        dst_node->split_override = true;
         dst_node->child = child;
     }
 
     struct window_node *src_node_rm = view_remove_window_node(src_view, src_window);
     window_manager_remove_managed_window(wm, src_window->id);
     window_manager_purify_window(wm, src_window);
+
+    if (same_parent) {
+        struct window_node *survivor = view_find_window_node(dst_view, dst_window->id);
+        if (survivor) {
+            survivor->split = split;
+            survivor->split_override = true;
+            survivor->child = child;
+        }
+    }
 
     struct window_node *src_node_add = view_add_window_node_with_insertion_point(dst_view, src_window, dst_window->id);
     window_manager_add_managed_window(wm, src_window, dst_view);

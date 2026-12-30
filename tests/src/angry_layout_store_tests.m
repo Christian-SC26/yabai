@@ -80,6 +80,22 @@ ANGRY_TEST(reconstructsLeafWithoutCachedLayoutState) {
     ANGRY_ASSERT(cleared, "reconstructed leaf must not retain cached split, ratio or child");
 }
 
+ANGRY_TEST(reconstructsBranchWithExplicitSplitOverride)
+{
+    NSDictionary *d = @{
+        @"type": @"branch", @"split": @"horizontal", @"ratio": @0.4,
+        @"left": @{ @"type": @"leaf", @"apps": @[] },
+        @"right": @{ @"type": @"leaf", @"apps": @[] }
+    };
+    struct window w1 = { .id = 7404 }, w2 = { .id = 7405 };
+    struct window *avail[2] = { &w1, &w2 };
+    bool used[2] = { false, false };
+    struct window_node *n = layout_store_reconstruct_node(d, avail, used, 2, NULL, CHILD_NONE);
+    bool ok = n && !window_node_is_leaf(n) && n->split == SPLIT_X && n->split_override && fabsf(n->ratio - 0.4f) < 0.0001f;
+    window_node_destroy(n);
+    ANGRY_ASSERT(ok, "restored branch must mark its saved split as an explicit override");
+}
+
 ANGRY_TEST(collapsesSingleChildBranchWithoutStaleLeafChild)
 {
     NSDictionary *d = @{

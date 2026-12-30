@@ -289,7 +289,7 @@ Global Settings
 
 *split_ratio* ['<FLOAT_SEL>']::
     Specify the size distribution when a window is split. Defaults to 0.5 and must be between 0.1 and 0.9. +
-    'spiral' uses 0.5 and 'golden' uses 0.618 instead. A ratio resized by the mouse or *--ratio* is kept until *space --equalize*, *space --balance*, or a split algorithm change.
+    'golden' uses 0.618 instead. A ratio resized by the mouse or *--ratio* is kept until *space --equalize*, *space --balance*, or a split algorithm change.
 
 *mouse_modifier* ['cmd|alt|shift|ctrl|fn']::
     Keyboard modifier used for moving and resizing windows.
@@ -332,7 +332,8 @@ Space Settings
     'longest_side': Split the longer side (default; 'auto' is an alias). Square areas choose horizontal. +
     'shortest_side': Split the shorter side; square areas choose vertical. +
     'alternate_axis': Alternate the axis from the parent; root uses longest side. +
-    'spiral'/'dwindle': Alternate vertical and horizontal splits by depth. +
+    'spiral': Wrap and rotate the tree around the insertion point like bspwm; a new window takes the insertion area, the parent subtree rotates, and the new split inherits the parent split and ratio. Removal rotates the sibling subtree. Explicit --insert directions use their normal split. +
+    'dwindle': Split the longer side dynamically from each node's live area. Manual split changes through --insert, --toggle split, mouse warps, mirror/rotate, and restored layouts stay fixed. +
     'golden': Split the longer side using the golden ratio (0.618); square areas choose horizontal. +
     Changing the split algorithm of an existing BSP space recomputes its split axes and ratios, clearing resized ratios and per-node split overrides. Changing *split_ratio* only affects new splits until *space --equalize* or an algorithm change.
 

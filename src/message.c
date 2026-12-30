@@ -527,8 +527,10 @@ static bool token_to_split_algorithm(struct token value, enum split_algorithm *a
         *algorithm = SPLIT_ALGO_SHORTEST_SIDE;
     } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE)) {
         *algorithm = SPLIT_ALGO_ALTERNATE;
-    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL) || token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE)) {
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SPIRAL)) {
         *algorithm = SPLIT_ALGO_SPIRAL;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_DWINDLE)) {
+        *algorithm = SPLIT_ALGO_DWINDLE;
     } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_GOLDEN)) {
         *algorithm = SPLIT_ALGO_GOLDEN;
     } else {
