@@ -115,8 +115,7 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     ms->ffm_window_id = 0;
     event_loop_cancel_ffm_delay();
 
-    uint64_t focused_sid = window_space(window->id);
-    if (focused_sid) space_manager_find_view(&g_space_manager, focused_sid)->last_focused_wid = window->id;
+    window_manager_record_last_focused_window(window->id);
 
     window_manager_relayer_on_focus(wm, window);
 
@@ -375,6 +374,25 @@ static EVENT_HANDLER(APPLICATION_LAUNCHED)
     if (lost_front_switched) EVENT_HANDLER_APPLICATION_FRONT_SWITCHED(process, 0);
 }
 
+static uint64_t focus_restore_source_space(uint32_t wid)
+{
+    struct window *window = wid ? window_manager_find_window(&g_window_manager, wid) : NULL;
+    if (window) {
+        uint64_t sid = window_space(window->id);
+        if (sid) return sid;
+    }
+
+    return space_manager_active_space();
+}
+
+static void restore_focus_on_space(uint64_t sid)
+{
+    if (!sid) return;
+
+    uint32_t wid = space_manager_find_view(&g_space_manager, sid)->last_focused_wid;
+    window_manager_restore_space_focus(&g_window_manager, sid, wid, 0);
+}
+
 static EVENT_HANDLER(APPLICATION_TERMINATED)
 {
     struct process *process = context;
@@ -391,6 +409,7 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
     bool restore_focus = g_space_manager.focus_restore &&
                          (g_process_manager.front_pid == process->pid ||
                          (g_process_manager.last_front_pid == process->pid && !g_window_manager.focused_window_id));
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(g_window_manager.focused_window_id) : 0;
 
     event_signal_push(SIGNAL_APPLICATION_TERMINATED, application);
     set_open_menus(application, 0);
@@ -481,9 +500,7 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
         view_clear_flag(view, VIEW_IS_DIRTY);
     }
 
-    if (restore_focus) {
-        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
-    }
+    if (restore_focus) restore_focus_on_space(restore_sid);
 
     update_window_notifications();
 
@@ -647,6 +664,7 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = restore_win->id;
                 g_window_manager.focused_window_psn = restore_win->application->psn;
+                window_manager_record_last_focused_window(restore_win->id);
                 window_manager_relayer_on_focus(&g_window_manager, restore_win);
             } else {
                 _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
@@ -806,6 +824,7 @@ allow:
                 g_window_manager.last_window_id = g_window_manager.focused_window_id;
                 g_window_manager.focused_window_id = curr_win->id;
                 g_window_manager.focused_window_psn = curr_win->application->psn;
+                window_manager_record_last_focused_window(curr_win->id);
                 window_manager_relayer_on_focus(&g_window_manager, curr_win);
                 return;
             } else {
@@ -935,11 +954,12 @@ static EVENT_HANDLER(APPLICATION_HIDDEN)
     if (!application) return;
 
     debug("%s: %s\n", __FUNCTION__, application->name);
-    application->is_hidden = true;
 
     bool restore_focus = g_space_manager.focus_restore &&
                          (g_process_manager.front_pid == application->pid ||
                          (g_process_manager.last_front_pid == application->pid && !g_window_manager.focused_window_id));
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(g_window_manager.focused_window_id) : 0;
+    application->is_hidden = true;
 
     int window_count;
     struct window **window_list = window_manager_find_application_windows(&g_window_manager, application, &window_count);
@@ -991,9 +1011,7 @@ static EVENT_HANDLER(APPLICATION_HIDDEN)
         view_clear_flag(view, VIEW_IS_DIRTY);
     }
 
-    if (restore_focus) {
-        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
-    }
+    if (restore_focus) restore_focus_on_space(restore_sid);
 
     event_signal_push(SIGNAL_APPLICATION_HIDDEN, application);
 }
@@ -1076,6 +1094,7 @@ static void tabbed_window_hand_over_focus(struct window *from, struct window *to
 {
     if (g_window_manager.focused_window_id == from->id) {
         g_window_manager.focused_window_id = to->id;
+        window_manager_record_last_focused_window(to->id);
     }
 
     tabbed_window_sync_opacity(to);
@@ -1242,6 +1261,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
 
     bool restore_focus = g_space_manager.focus_restore && window->id == g_window_manager.focused_window_id;
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(window->id) : 0;
 
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
 
@@ -1282,9 +1302,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     window_unobserve(window);
     window_destroy(window);
 
-    if (restore_focus) {
-        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
-    }
+    if (restore_focus) restore_focus_on_space(restore_sid);
 
     update_window_notifications();
 
@@ -1741,6 +1759,8 @@ static EVENT_HANDLER(WINDOW_MINIMIZED)
     }
 
     debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
+    bool restore_focus = g_space_manager.focus_restore && window->id == g_window_manager.focused_window_id;
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(window->id) : 0;
     window_set_flag(window, WINDOW_MINIMIZE);
         window_manager_push_minimized_window(&g_window_manager, window->id);
 
@@ -1776,9 +1796,7 @@ static EVENT_HANDLER(WINDOW_MINIMIZED)
         window_manager_purify_window(&g_window_manager, window);
     }
 
-    if (g_space_manager.focus_restore && window->id == g_window_manager.focused_window_id) {
-        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
-    }
+    if (restore_focus) restore_focus_on_space(restore_sid);
 
     event_signal_push(SIGNAL_WINDOW_MINIMIZED, window);
 }
@@ -3239,6 +3257,7 @@ static EVENT_HANDLER(MISSION_CONTROL_RESTORE_FOCUS)
             g_window_manager.last_window_id = g_window_manager.focused_window_id;
             g_window_manager.focused_window_id = restore_window->id;
             g_window_manager.focused_window_psn = restore_window->application->psn;
+            window_manager_record_last_focused_window(restore_window->id);
             window_manager_relayer_on_focus(&g_window_manager, restore_window);
             event_signal_push(SIGNAL_WINDOW_FOCUSED, restore_window);
         } else {

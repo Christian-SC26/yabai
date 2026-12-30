@@ -1442,6 +1442,14 @@ struct window *window_manager_find_window_on_space_by_rank_filtering_window(stru
     return result;
 }
 
+void window_manager_record_last_focused_window(uint32_t wid)
+{
+    if (!wid) return;
+
+    uint64_t sid = window_space(wid);
+    if (sid) space_manager_find_view(&g_space_manager, sid)->last_focused_wid = wid;
+}
+
 bool window_manager_restore_space_focus(struct window_manager *wm, uint64_t sid, uint32_t wid, uint32_t exclude_wid)
 {
     struct window *window = wid && wid != exclude_wid ? window_manager_find_window(wm, wid) : NULL;
@@ -3367,7 +3375,7 @@ void window_manager_send_window_to_space(struct space_manager *sm, struct window
     if (src_sid == dst_sid) return;
 
     if ((space_is_visible(src_sid) && (moved_by_rule || wm->focused_window_id == window->id)) &&
-        !(sm->focus_restore && window_manager_restore_space_focus(wm, src_sid, wm->last_window_id, window->id))) {
+        !(sm->focus_restore && window_manager_restore_space_focus(wm, src_sid, space_manager_find_view(sm, src_sid)->last_focused_wid, window->id))) {
         struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, src_sid, 1, window->id);
         if (next) {
             window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
@@ -3866,7 +3874,7 @@ bool window_manager_toggle_scratchpad_window(struct window_manager *wm, struct w
 mode_0:;
     if (visible_space && ordered_in) {
 mode_1:;
-        if (!(g_space_manager.focus_restore && window_manager_restore_space_focus(wm, sid, wm->last_window_id, window->id))) {
+        if (!(g_space_manager.focus_restore && window_manager_restore_space_focus(wm, sid, space_manager_find_view(&g_space_manager, sid)->last_focused_wid, window->id))) {
             struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, sid, 1, window->id);
             if (next) {
                 window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
@@ -4132,6 +4140,10 @@ static void window_manager_check_for_windows_on_space(struct space_manager *sm, 
 
         // NOTE: real fullscreen windows are outside the layout until they leave real fullscreen.
         if (window_check_flag(window, WINDOW_REAL_FULLSCREEN)) continue;
+        if (window_check_flag(window, WINDOW_TILE_ON_MOUSE_UP) &&
+            !CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft)) {
+            window_clear_flag(window, WINDOW_TILE_ON_MOUSE_UP);
+        }
         if (!window_manager_should_manage_window(window)) continue;
 
         // NOTE: a tab member reaching a space is a group switching tabs, not a window to tile.
@@ -4365,6 +4377,7 @@ void window_manager_begin(struct space_manager *sm, struct window_manager *wm)
         wm->last_window_id = window->id;
         wm->focused_window_id = window->id;
         wm->focused_window_psn = window->application->psn;
+        window_manager_record_last_focused_window(window->id);
         window_manager_set_window_opacity(wm, window, wm->active_window_opacity);
     }
 }
