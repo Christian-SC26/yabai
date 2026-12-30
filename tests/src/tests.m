@@ -1011,6 +1011,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(deletesElementFromStretchBufferDecreasingLength)                 \
     ANGRY_ENTRY(allocatesAndPushesElementsIntoTemporaryStretchBuffer)           \
     ANGRY_ENTRY(deletesElementFromTemporaryStretchBufferDecreasingLength)        \
+    ANGRY_ENTRY(growsTemporaryStretchBufferWithinStorageBounds)                 \
+    ANGRY_ENTRY(usesFullStretchBufferCapacityBeforeGrowth)                      \
     ANGRY_ENTRY(allocatesAlignedMemoryAcrossSpecificByteBoundaries)              \
     ANGRY_ENTRY(expandsTemporaryStorageBufferInPlace)                           \
     ANGRY_ENTRY(shrinksTemporaryStorageBufferAdjustingUsedCounter)              \

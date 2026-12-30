@@ -2686,9 +2686,10 @@ int window_manager_report_leaked_windows(const char *reason)
         if (reported) continue;
 
         CFStringRef owner_ref = CFDictionaryGetValue(info, kCGWindowOwnerName);
-        char *owner = owner_ref ? ts_cfstring_copy(owner_ref) : NULL;
+        char *owner = owner_ref ? cfstring_copy(owner_ref) : NULL;
         debug("%s: LEAKED WINDOW %s (%d) %d belongs to space %lld but is on screen (on %s)\n", __FUNCTION__,
               owner ? owner : "<unknown>", pid, wid, first_sid, reason);
+        free(owner);
 
         buf_push(g_reported_leaked, wid);
         ++count;

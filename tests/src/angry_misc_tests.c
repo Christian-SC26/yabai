@@ -37,6 +37,47 @@ ANGRY_TEST(deletesElementFromTemporaryStretchBufferDecreasingLength)
     ANGRY_ASSERT(valid, "deleting from temporary stretch buffer must adjust length and promote last item");
 }
 
+ANGRY_TEST(growsTemporaryStretchBufferWithinStorageBounds)
+{
+    ts_reset();
+    int *tbuf = NULL;
+    for (int i = 0; i < 1000; ++i) ts_buf_push(tbuf, i);
+    bool intact = ts_buf_len(tbuf) == 1000;
+    for (int i = 0; intact && i < 1000; ++i) intact = tbuf[i] == i;
+    int expected = (int) (offsetof(struct ts_buf_hdr, buf) + ts_buf_cap(tbuf) * sizeof(int));
+    bool charged_exact = (int) g_temp_storage.used == expected;
+    ts_reset();
+    ANGRY_ASSERT_ALL("growing a temporary stretch buffer must preserve items and charge only its size",
+                     intact,
+                     charged_exact);
+}
+
+ANGRY_TEST(usesFullStretchBufferCapacityBeforeGrowth)
+{
+    uint32_t *heap = NULL;
+    buf_push(heap, 1);
+    buf_push(heap, 2);
+    int heap_capacity = buf_cap(heap);
+    buf_push(heap, 3);
+    bool heap_ok = buf_cap(heap) == heap_capacity && buf_len(heap) == 3;
+    buf_free(heap);
+
+    uint32_t *temp = NULL;
+    ts_buf_push(temp, 1);
+    ts_buf_push(temp, 2);
+    int temp_capacity = ts_buf_cap(temp);
+    uint64_t temp_used = g_temp_storage.used;
+    ts_buf_push(temp, 3);
+    bool temp_ok = ts_buf_cap(temp) == temp_capacity &&
+                   g_temp_storage.used == temp_used &&
+                   ts_buf_len(temp) == 3;
+    ts_reset();
+
+    ANGRY_ASSERT_ALL("stretch buffers must fill their capacity before growing",
+                     heap_ok,
+                     temp_ok);
+}
+
 ANGRY_TEST(allocatesAlignedMemoryAcrossSpecificByteBoundaries)
 {
     void *p1 = ts_alloc_aligned(64, 128);
