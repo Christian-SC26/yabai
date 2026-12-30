@@ -252,6 +252,53 @@ ANGRY_TEST(recomputesGlobalSplitAlgorithmBalancingAndKeepingOverrides)
                      override_kept);
 }
 
+ANGRY_TEST(balancesMasterLayoutWhenGlobalSideChanges)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    enum master_side saved_side = g_space_manager.master_side;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    enum window_insertion_point saved_point = g_space_manager.window_insertion_point;
+    g_space_manager.split_ratio = 0.5f;
+    g_space_manager.master_side = MASTER_SIDE_LEFT;
+    g_window_manager.focused_window_id = 0;
+    g_space_manager.window_insertion_point = INSERT_FOCUSED;
+
+    uint64_t sid = ANGRY_PRIVATE_SID(32);
+    struct view *view = angry_private_bsp_view(sid);
+    view->split_algorithm = SPLIT_ALGO_MASTER;
+    view_set_flag(view, VIEW_SPLIT_ALGO);
+    view->auto_balance = SPLIT_X | SPLIT_Y;
+    view->root->area = (struct area) { 0, 0, 1000, 600 };
+    struct window windows[6];
+    for (int i = 0; i < 6; ++i) {
+        windows[i] = (struct window) { .id = 8660 + i };
+        if (i < 2) view_add_window_node(view, &windows[i]);
+        else view_add_window_node_with_insertion_point(view, &windows[i], windows[1].id);
+    }
+
+    space_manager_set_master_side_for_all_spaces(&g_space_manager, MASTER_SIDE_CENTER);
+    struct window_node *left_stack = view->root->left;
+    struct window_node *right_stack = view->root->right ? view->root->right->right : NULL;
+    bool left_balanced = left_stack && !window_node_is_leaf(left_stack) &&
+                         fabsf(left_stack->ratio - (1.0f / 3.0f)) < 0.001f &&
+                         left_stack->right && !window_node_is_leaf(left_stack->right) &&
+                         fabsf(left_stack->right->ratio - 0.5f) < 0.001f;
+    bool right_balanced = right_stack && !window_node_is_leaf(right_stack) &&
+                          fabsf(right_stack->ratio - 0.5f) < 0.001f;
+
+    table_remove(&g_space_manager.view, &sid);
+    view_destroy(view);
+    free(view);
+    space_manager_set_master_side_for_all_spaces(&g_space_manager, saved_side);
+    g_space_manager.split_ratio = saved_ratio;
+    g_window_manager.focused_window_id = saved_focus;
+    g_space_manager.window_insertion_point = saved_point;
+
+    ANGRY_ASSERT_ALL("changing the global master side must balance rebuilt master stacks when auto_balance is set",
+                     left_balanced,
+                     right_balanced);
+}
+
 ANGRY_TEST(configuresPaddingForSpaceWithAbsAndRelTypes) {
     uint64_t sid = ANGRY_PRIVATE_SID(6);
     angry_private_bsp_view(sid);

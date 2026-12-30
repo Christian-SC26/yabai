@@ -1361,6 +1361,14 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(resetsCenterFallbackRatioWhenSlaveIsRemoved)              \
     ANGRY_ENTRY(preservesMasterRatioWhenThirdWindowIsAdded)               \
     ANGRY_ENTRY(treatsCenterFirstAndLastInsertionAsRequestedStacks)       \
+    ANGRY_ENTRY(retunesNestedMasterStackSplitsWhenSideChanges)            \
+    ANGRY_ENTRY(retunesCenterStackSplitsWhenLeavingCenter)                \
+    ANGRY_ENTRY(preservesMasterShareAbovePointEightWhenLeavingCenter)     \
+    ANGRY_ENTRY(derivesCenterMasterShareFromResizedRootRatio)             \
+    ANGRY_ENTRY(balancesMasterStackWhenSideChangesWithAutoBalance)        \
+    ANGRY_ENTRY(doesNotUpdateNonBspViewOnMasterSideChange)                \
+    ANGRY_ENTRY(clearsStaleSlaveLeafStateWhenCenterMasterExpands)         \
+    ANGRY_ENTRY(addsCenterSlaveToFocusedColumnOrLeftWhenMasterFocused)    \
     ANGRY_ENTRY(selectsFirstWindowWhenSwitchingToMasterFromOtherAlgorithms) \
     ANGRY_ENTRY(preservesRatioAndStackOverrideAcrossMasterSideChange)     \
     ANGRY_ENTRY(clearsZoomWhenCenterExpansionWithPersistenceDisabled)     \
@@ -1427,6 +1435,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(configuresAllPaddingDimensionsForAllSpaces)                     \
     ANGRY_ENTRY(recomputesGlobalSplitAlgorithmBalancingAndKeepingOverrides) \
     ANGRY_ENTRY(configuresSplitTypeAndAutoBalanceForAllSpaces)                  \
+    ANGRY_ENTRY(balancesMasterLayoutWhenGlobalSideChanges)                       \
     ANGRY_ENTRY(configuresPaddingForSpaceWithAbsAndRelTypes)                     \
     ANGRY_ENTRY(togglesPaddingForSpaceUpdatingState)                            \
     ANGRY_ENTRY(rotatesAndMirrorsSpaceSubtree)                                  \
@@ -1649,6 +1658,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(reportsNoLeakedWindowsWhenVerboseIsDisabled)                    \
     ANGRY_ENTRY(reportsNoUntrackedWindowsForApplicationWithoutWindows)          \
     ANGRY_ENTRY(refusesInsertionPointForWindowOutsideTheLayout)                 \
+    ANGRY_ENTRY(togglesMasterInsertionOffUsingTargetLeafState)                 \
+    ANGRY_ENTRY(stacksOntoMasterInsteadOfStackWhenInsertStackRequested)        \
     ANGRY_ENTRY(stacksWindowReturningErrorOnSelfStack)                          \
     ANGRY_ENTRY(warpsWindowReturningErrorOnSelfWarp)                            \
     ANGRY_ENTRY(swapsWindowReturningErrorOnSelfSwap)                            \

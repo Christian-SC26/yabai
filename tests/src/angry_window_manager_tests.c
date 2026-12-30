@@ -871,6 +871,91 @@ ANGRY_TEST(refusesInsertionPointForWindowOutsideTheLayout)
     ANGRY_ASSERT(err == WINDOW_OP_ERROR_INVALID_SRC_NODE, "expected no insertion point for a window that is not tiled");
 }
 
+ANGRY_TEST(togglesMasterInsertionOffUsingTargetLeafState)
+{
+    uint64_t sid = 0x7E575040ULL;
+    struct application app = { .pid = 4440 };
+    struct window master = { .id = 94100, .application = &app };
+    struct window slave = { .id = 94101, .application = &app };
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    view.root->area = (struct area) { 0, 0, 1000, 800 };
+    view.master_side = MASTER_SIDE_LEFT;
+    view_set_flag(&view, VIEW_MASTER_SIDE);
+    view.split_algorithm = SPLIT_ALGO_MASTER;
+    view_set_flag(&view, VIEW_SPLIT_ALGO);
+    table_add(&g_space_manager.view, &sid, &view);
+    table_add(&g_window_manager.window, &master.id, &master);
+    table_add(&g_window_manager.window, &slave.id, &slave);
+    angry_place_window(master.id, sid);
+    angry_place_window(slave.id, sid);
+    view_add_window_node(&view, &master);
+    view_add_window_node(&view, &slave);
+
+    enum window_op_error first = window_manager_set_window_insertion(&g_space_manager, &master, DIR_EAST);
+    struct window_node *stack_leaf = view_find_master_stack_leaf(&view);
+    bool armed = stack_leaf && stack_leaf->insert_dir == DIR_EAST && view.insertion_point == slave.id;
+    enum window_op_error second = window_manager_set_window_insertion(&g_space_manager, &master, DIR_EAST);
+    stack_leaf = view_find_master_stack_leaf(&view);
+    bool disarmed = stack_leaf && stack_leaf->insert_dir == 0 && stack_leaf->split == SPLIT_NONE &&
+                    !stack_leaf->split_override && stack_leaf->child == CHILD_NONE &&
+                    view.insertion_point == 0;
+
+    view_destroy(&view);
+    table_remove(&g_space_manager.view, &sid);
+    table_remove(&g_window_manager.window, &master.id);
+    table_remove(&g_window_manager.window, &slave.id);
+
+    ANGRY_ASSERT_ALL("toggling the same insertion direction on the master must turn it off again",
+                     first == WINDOW_OP_ERROR_SUCCESS,
+                     armed,
+                     second == WINDOW_OP_ERROR_SUCCESS,
+                     disarmed);
+}
+
+ANGRY_TEST(stacksOntoMasterInsteadOfStackWhenInsertStackRequested)
+{
+    uint64_t sid = 0x7E575041ULL;
+    struct application app = { .pid = 4441 };
+    struct window master = { .id = 94110, .application = &app };
+    struct window slave = { .id = 94111, .application = &app };
+    struct window third = { .id = 94112, .application = &app };
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = calloc(1, sizeof(struct window_node)) };
+    view.root->area = (struct area) { 0, 0, 1000, 800 };
+    view.master_side = MASTER_SIDE_LEFT;
+    view_set_flag(&view, VIEW_MASTER_SIDE);
+    view.split_algorithm = SPLIT_ALGO_MASTER;
+    view_set_flag(&view, VIEW_SPLIT_ALGO);
+    table_add(&g_space_manager.view, &sid, &view);
+    table_add(&g_window_manager.window, &master.id, &master);
+    table_add(&g_window_manager.window, &slave.id, &slave);
+    table_add(&g_window_manager.window, &third.id, &third);
+    angry_place_window(master.id, sid);
+    angry_place_window(slave.id, sid);
+    view_add_window_node(&view, &master);
+    view_add_window_node(&view, &slave);
+
+    enum window_op_error err = window_manager_set_window_insertion(&g_space_manager, &master, STACK);
+    struct window_node *master_leaf = view_find_window_node(&view, master.id);
+    struct window_node *slave_leaf = view_find_window_node(&view, slave.id);
+    bool on_master = err == WINDOW_OP_ERROR_SUCCESS && master_leaf && master_leaf->insert_dir == STACK &&
+                     view.insertion_point == master.id && slave_leaf && slave_leaf->insert_dir == 0;
+
+    view_add_window_node(&view, &third);
+    master_leaf = view_find_window_node(&view, master.id);
+    bool stacked = master_leaf && master_leaf == view.root->left &&
+                   master_leaf->window_count == 2 && window_node_contains_window(master_leaf, third.id);
+
+    view_destroy(&view);
+    table_remove(&g_space_manager.view, &sid);
+    table_remove(&g_window_manager.window, &master.id);
+    table_remove(&g_window_manager.window, &slave.id);
+    table_remove(&g_window_manager.window, &third.id);
+
+    ANGRY_ASSERT_ALL("insert stack on the master must stack onto the master leaf instead of redirecting to the slave stack",
+                     on_master,
+                     stacked);
+}
+
 ANGRY_TEST(stacksWindowReturningErrorOnSelfStack)
 {
     struct window win = { .id = 9342 };

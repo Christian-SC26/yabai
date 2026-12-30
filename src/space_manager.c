@@ -394,6 +394,7 @@ void space_manager_set_master_side_for_all_spaces(struct space_manager *sm, enum
             view->master_side = master_side;
             if (changed && view->layout == VIEW_BSP && view_effective_split_algorithm(view) == SPLIT_ALGO_MASTER) {
                 view_refresh_master_layout_for_side_change(view, old_side);
+                if (view->auto_balance != SPLIT_NONE) view_balance_window_tree(view, view->auto_balance);
                 view_update(view);
                 view_flush(view);
             }

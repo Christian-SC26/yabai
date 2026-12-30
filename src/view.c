@@ -3998,6 +3998,14 @@ static struct window_node *view_master_leaf_for_old_side(struct view *view, enum
     return window_node_find_first_leaf(root);
 }
 
+static void window_node_set_stack_split(struct window_node *node, enum window_node_split split)
+{
+    if (!node || window_node_is_leaf(node)) return;
+    if (!node->split_override) node->split = split;
+    window_node_set_stack_split(node->left, split);
+    window_node_set_stack_split(node->right, split);
+}
+
 void view_refresh_master_layout_for_side_change(struct view *view, enum master_side old_side)
 {
     if (!view_is_master_layout(view)) return;
@@ -4034,8 +4042,11 @@ void view_refresh_master_layout_for_side_change(struct view *view, enum master_s
         master = inner->left;
         struct window_node *left_stack = root->left;
         struct window_node *right_stack = inner->right;
-        float inner_ratio = in_range_ii(inner->ratio, 0.1f, 0.9f) ? inner->ratio : g_space_manager.split_ratio;
-        master_share = inner_ratio / (2.0f - inner_ratio);
+        float default_root_ratio = (1.0f - g_space_manager.split_ratio) * 0.5f;
+        float default_inner_ratio = g_space_manager.split_ratio / (g_space_manager.split_ratio + default_root_ratio);
+        float root_ratio = in_range_ii(root->ratio, 0.1f, 0.9f) ? root->ratio : default_root_ratio;
+        float inner_ratio = in_range_ii(inner->ratio, 0.1f, 0.9f) ? inner->ratio : default_inner_ratio;
+        master_share = (1.0f - root_ratio) * inner_ratio;
         if (master_share < 0.1f || master_share > 0.9f) master_share = g_space_manager.split_ratio;
 
         if (target_shape != MASTER_SIDE_CENTER) {
@@ -4050,8 +4061,8 @@ void view_refresh_master_layout_for_side_change(struct view *view, enum master_s
             combined->right = right_stack;
             left_stack->parent = combined;
             right_stack->parent = combined;
-            if (!window_node_is_leaf(left_stack) && !left_stack->split_override) left_stack->split = target_stack_axis;
-            if (!window_node_is_leaf(right_stack) && !right_stack->split_override) right_stack->split = target_stack_axis;
+            window_node_set_stack_split(left_stack, target_stack_axis);
+            window_node_set_stack_split(right_stack, target_stack_axis);
 
             window_node_remap_zoom(root, inner, root);
             insert_feedback_destroy(inner);
@@ -4096,7 +4107,7 @@ void view_refresh_master_layout_for_side_change(struct view *view, enum master_s
         root->split_override = false;
         root->child = CHILD_NONE;
         root->insert_dir = 0;
-        if (!window_node_is_leaf(stack) && !stack->split_override) stack->split = target_stack_axis;
+        window_node_set_stack_split(stack, target_stack_axis);
         if (target_shape == MASTER_SIDE_LEFT || target_shape == MASTER_SIDE_TOP) {
             root->left = master;
             root->right = stack;
@@ -4132,11 +4143,14 @@ void view_set_master_side_override(struct view *view, enum master_side master_si
     bool changed = old_side != master_side;
     view_set_flag(view, VIEW_MASTER_SIDE);
     view->master_side = master_side;
-    if (changed && view->layout == VIEW_BSP && view_effective_split_algorithm(view) == SPLIT_ALGO_MASTER) {
-        view_refresh_master_layout_for_side_change(view, old_side);
+    if (view->layout == VIEW_BSP) {
+        if (changed && view_effective_split_algorithm(view) == SPLIT_ALGO_MASTER) {
+            view_refresh_master_layout_for_side_change(view, old_side);
+            if (view->auto_balance != SPLIT_NONE) view_balance_window_tree(view, view->auto_balance);
+        }
+        view_update(view);
+        view_flush(view);
     }
-    view_update(view);
-    view_flush(view);
 }
 
 static bool window_node_is_descendant_of(struct window_node *node, struct window_node *ancestor)
@@ -4222,6 +4236,9 @@ static struct window_node *view_expand_center_master_layout(struct view *view, s
         !window_node_is_leaf(root->left) || !window_node_is_leaf(root->right)) return NULL;
     struct window_node *master = root->left;
     struct window_node *left_slave = root->right;
+    left_slave->split = SPLIT_NONE;
+    left_slave->split_override = false;
+    left_slave->child = CHILD_NONE;
     struct window_node *new_leaf = calloc(1, sizeof(struct window_node));
     new_leaf->window_list[0] = window->id;
     new_leaf->window_order[0] = window->id;

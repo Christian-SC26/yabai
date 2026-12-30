@@ -2403,6 +2403,266 @@ ANGRY_TEST(treatsCenterFirstAndLastInsertionAsRequestedStacks)
                      first_on_left);
 }
 
+static bool angry_master_stack_splits_match(struct window_node *node, enum window_node_split split)
+{
+    if (!node || (node->left == NULL && node->right == NULL)) return true;
+    if (!node->split_override && node->split != split) return false;
+    return angry_master_stack_splits_match(node->left, split) &&
+           angry_master_stack_splits_match(node->right, split);
+}
+
+ANGRY_TEST(retunesNestedMasterStackSplitsWhenSideChanges)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    enum window_insertion_point saved_point = g_space_manager.window_insertion_point;
+    g_space_manager.split_ratio = 0.5f;
+    g_window_manager.focused_window_id = 0;
+    g_space_manager.window_insertion_point = INSERT_FOCUSED;
+
+    struct view *view = angry_split_view(1230, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_LEFT;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window windows[5];
+    for (int i = 0; i < 5; ++i) {
+        windows[i] = (struct window) { .id = 8610 + i };
+        if (i < 2) view_add_window_node(view, &windows[i]);
+        else view_add_window_node_with_insertion_point(view, &windows[i], windows[1].id);
+    }
+
+    struct window_node *stack = view->root->right;
+    struct window_node *nested = stack && stack->left ? stack->left->left : NULL;
+    bool has_nested = nested && !window_node_is_leaf(stack->left) && !window_node_is_leaf(nested);
+    if (has_nested) {
+        nested->split_override = true;
+        nested->split = SPLIT_X;
+    }
+
+    view_set_master_side_override(view, MASTER_SIDE_TOP);
+    stack = view->root->right;
+    bool top_root = view->root->split == SPLIT_X;
+    bool all_retuned = has_nested && stack && stack->left && stack->split == SPLIT_Y &&
+                       stack->left->split == SPLIT_Y &&
+                       angry_master_stack_splits_match(stack->left->right, SPLIT_Y) &&
+                       angry_master_stack_splits_match(stack->right, SPLIT_Y);
+    bool override_kept = has_nested && nested->split == SPLIT_X && nested->split_override;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+    g_window_manager.focused_window_id = saved_focus;
+    g_space_manager.window_insertion_point = saved_point;
+
+    ANGRY_ASSERT_ALL("changing master_side must retune every nested slave stack split without clearing overrides",
+                     top_root,
+                     all_retuned,
+                     override_kept);
+}
+
+ANGRY_TEST(retunesCenterStackSplitsWhenLeavingCenter)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    enum window_insertion_point saved_point = g_space_manager.window_insertion_point;
+    g_space_manager.split_ratio = 0.5f;
+    g_window_manager.focused_window_id = 0;
+    g_space_manager.window_insertion_point = INSERT_FOCUSED;
+
+    struct view *view = angry_split_view(1231, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_LEFT;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window windows[7];
+    for (int i = 0; i < 7; ++i) {
+        windows[i] = (struct window) { .id = 8620 + i };
+        if (i < 2) view_add_window_node(view, &windows[i]);
+        else view_add_window_node_with_insertion_point(view, &windows[i], windows[1].id);
+    }
+
+    view_set_master_side_override(view, MASTER_SIDE_CENTER);
+    view_set_master_side_override(view, MASTER_SIDE_TOP);
+    struct window_node *stack = view->root->right;
+    bool top_root = view->root->split == SPLIT_X;
+    bool all_retuned = stack && !window_node_is_leaf(stack) && stack->split == SPLIT_Y &&
+                       angry_master_stack_splits_match(stack, SPLIT_Y);
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+    g_window_manager.focused_window_id = saved_focus;
+    g_space_manager.window_insertion_point = saved_point;
+
+    ANGRY_ASSERT_ALL("leaving center master must retune every nested stack split to the new slave axis",
+                     top_root,
+                     all_retuned);
+}
+
+ANGRY_TEST(preservesMasterShareAbovePointEightWhenLeavingCenter)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.85f;
+    struct view *view = angry_split_view(1232, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8630 }, second = { .id = 8631 }, third = { .id = 8632 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+
+    view_set_master_side_override(view, MASTER_SIDE_LEFT);
+    bool left_root = view->root->split == SPLIT_Y;
+    bool share_kept = fabsf(view->root->ratio - 0.85f) < 0.001f;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("leaving center master must keep split_ratio values above 0.8",
+                     left_root,
+                     share_kept);
+}
+
+ANGRY_TEST(derivesCenterMasterShareFromResizedRootRatio)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.5f;
+    struct view *view = angry_split_view(1233, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8640 }, second = { .id = 8641 }, third = { .id = 8642 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+    view->root->ratio = 0.2f;
+    view->root->right->ratio = 0.5f;
+
+    view_set_master_side_override(view, MASTER_SIDE_LEFT);
+    bool share_kept = fabsf(view->root->ratio - 0.4f) < 0.001f;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT(share_kept, "leaving center master must derive the master share from root and inner ratios");
+}
+
+ANGRY_TEST(balancesMasterStackWhenSideChangesWithAutoBalance)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    enum window_insertion_point saved_point = g_space_manager.window_insertion_point;
+    g_space_manager.split_ratio = 0.5f;
+    g_window_manager.focused_window_id = 0;
+    g_space_manager.window_insertion_point = INSERT_FOCUSED;
+
+    struct view *view = angry_split_view(1234, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_LEFT;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    view->auto_balance = SPLIT_X | SPLIT_Y;
+    struct window windows[6];
+    for (int i = 0; i < 6; ++i) {
+        windows[i] = (struct window) { .id = 8650 + i };
+        if (i < 2) view_add_window_node(view, &windows[i]);
+        else view_add_window_node_with_insertion_point(view, &windows[i], windows[1].id);
+    }
+
+    view_set_master_side_override(view, MASTER_SIDE_CENTER);
+    struct window_node *left_stack = view->root->left;
+    struct window_node *right_stack = view->root->right ? view->root->right->right : NULL;
+    bool left_balanced = left_stack && !window_node_is_leaf(left_stack) &&
+                         fabsf(left_stack->ratio - (1.0f / 3.0f)) < 0.001f &&
+                         left_stack->right && !window_node_is_leaf(left_stack->right) &&
+                         fabsf(left_stack->right->ratio - 0.5f) < 0.001f;
+    bool right_balanced = right_stack && !window_node_is_leaf(right_stack) &&
+                          fabsf(right_stack->ratio - 0.5f) < 0.001f;
+    bool center_ratios_kept = fabsf(view->root->ratio - 0.25f) < 0.001f &&
+                              view->root->right && fabsf(view->root->right->ratio - (2.0f / 3.0f)) < 0.001f;
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+    g_window_manager.focused_window_id = saved_focus;
+    g_space_manager.window_insertion_point = saved_point;
+
+    ANGRY_ASSERT_ALL("master_side changes must balance the rebuilt master layout when auto_balance is set",
+                     left_balanced,
+                     right_balanced,
+                     center_ratios_kept);
+}
+
+ANGRY_TEST(doesNotUpdateNonBspViewOnMasterSideChange)
+{
+    struct view *view = angry_split_view(1235, SPLIT_ALGO_MASTER);
+    view->layout = VIEW_FLOAT;
+    view_clear_flag(view, VIEW_IS_VALID);
+    view_clear_flag(view, VIEW_IS_DIRTY);
+
+    view_set_master_side_override(view, MASTER_SIDE_RIGHT);
+    bool untouched = !view_check_flag(view, VIEW_IS_VALID) && !view_check_flag(view, VIEW_IS_DIRTY);
+    bool override_set = view_check_flag(view, VIEW_MASTER_SIDE) && view->master_side == MASTER_SIDE_RIGHT;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("changing master_side on a non-BSP view must not update or flush it",
+                     untouched,
+                     override_set);
+}
+
+ANGRY_TEST(clearsStaleSlaveLeafStateWhenCenterMasterExpands)
+{
+    struct view *view = angry_split_view(1236, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8660 }, second = { .id = 8661 }, third = { .id = 8662 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    struct window_node *slave = view_find_window_node(view, second.id);
+    slave->split = SPLIT_Y;
+    slave->split_override = true;
+    slave->child = CHILD_SECOND;
+    slave->insert_dir = DIR_EAST;
+    view->insertion_point = second.id;
+
+    view_add_window_node(view, &third);
+    slave = view_find_window_node(view, second.id);
+    bool expanded = view->root && view->root->split == SPLIT_Y && !window_node_is_leaf(view->root->right) &&
+                    view->root->left == slave && view_master_leaf_node(view) &&
+                    view_master_leaf_node(view) == view->root->right->left;
+    bool cleared = slave && slave->split == SPLIT_NONE && !slave->split_override &&
+                   slave->child == CHILD_NONE && slave->insert_dir == 0 && view->insertion_point == 0;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("center master expansion must clear stale split and insertion state from the old slave leaf",
+                     expanded,
+                     cleared);
+}
+
+ANGRY_TEST(addsCenterSlaveToFocusedColumnOrLeftWhenMasterFocused)
+{
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    enum window_insertion_point saved_point = g_space_manager.window_insertion_point;
+    g_window_manager.focused_window_id = 0;
+    g_space_manager.window_insertion_point = INSERT_FOCUSED;
+    struct view *view = angry_split_view(1237, SPLIT_ALGO_MASTER);
+    view->master_side = MASTER_SIDE_CENTER;
+    view_set_flag(view, VIEW_MASTER_SIDE);
+    struct window first = { .id = 8670 }, second = { .id = 8671 }, third = { .id = 8672 };
+    struct window fourth = { .id = 8673 }, fifth = { .id = 8674 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node(view, &third);
+
+    g_window_manager.focused_window_id = third.id;
+    view_add_window_node(view, &fourth);
+    struct window_node *right_stack = view->root->right ? view->root->right->right : NULL;
+    bool fourth_on_right = right_stack && !window_node_is_leaf(right_stack) &&
+                           view_find_window_node(view, third.id)->parent == right_stack &&
+                           view_find_window_node(view, fourth.id)->parent == right_stack &&
+                           window_node_is_leaf(view->root->left);
+
+    g_window_manager.focused_window_id = first.id;
+    view_add_window_node(view, &fifth);
+    struct window_node *left_stack = view->root->left;
+    bool fifth_on_left = left_stack && !window_node_is_leaf(left_stack) &&
+                         view_find_window_node(view, second.id)->parent == left_stack &&
+                         view_find_window_node(view, fifth.id)->parent == left_stack;
+    view_destroy(view);
+    g_window_manager.focused_window_id = saved_focus;
+    g_space_manager.window_insertion_point = saved_point;
+
+    ANGRY_ASSERT_ALL("center insertion must join the focused slave column and fall back to the left column when the master is focused",
+                     fourth_on_right,
+                     fifth_on_left);
+}
+
 ANGRY_TEST(selectsFirstWindowWhenSwitchingToMasterFromOtherAlgorithms)
 {
     uint32_t saved_focus = g_window_manager.focused_window_id;

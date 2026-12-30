@@ -536,9 +536,7 @@ Changing the split algorithm of an existing BSP space recomputes its split axes 
 .RS 4
 Position of the master pane when using the \fImaster\fP split algorithm.
 .br
-\fIleft\fP (default), \fIright\fP, \fItop\fP, and \fIbottom\fP place the master on that side and tile the other windows in the opposite column or row. \fIcenter\fP centers the master with slaves split into left and right columns that alternate windows; it falls back to \fIleft\fP until at least three panes are tiled. The master pane keeps \fBsplit_ratio\fP of the available width or height; in center mode the master keeps \fBsplit_ratio\fP of the width and the remaining width is split evenly between the left and right slave columns.
-.br
-In center mode, \fBwindow_insertion_point\fP \fIfirst\fP targets the left slave stack and \fIlast\fP targets the right slave stack.
+\fIleft\fP (default), \fIright\fP, \fItop\fP, and \fIbottom\fP place the master on that side and tile the other windows in the opposite column or row. \fIcenter\fP centers the master between left and right slave columns; it falls back to \fIleft\fP until at least three panes are tiled. Rebuilding the center layout alternates slaves between the two columns, while a new window joins one column: \fBwindow_insertion_point\fP \fIfirst\fP targets the left column, \fIlast\fP targets the right column, and \fIfocused\fP targets the focused slave's column, or the left column when the master has focus. The master pane keeps \fBsplit_ratio\fP of the available width or height; in center mode the master keeps \fBsplit_ratio\fP of the width and the remaining width is split evenly between the left and right slave columns.
 .br
 Can be set globally or per space.
 .RE

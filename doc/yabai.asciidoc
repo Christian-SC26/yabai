@@ -340,8 +340,7 @@ Space Settings
 
 *master_side* ['left|right|top|bottom|center']::
     Position of the master pane when using the 'master' split algorithm. +
-    'left' (default), 'right', 'top', and 'bottom' place the master on that side and tile the other windows in the opposite column or row. 'center' centers the master with slaves split into left and right columns that alternate windows; it falls back to 'left' until at least three panes are tiled. The master pane keeps *split_ratio* of the available width or height; in center mode the master keeps *split_ratio* of the width and the remaining width is split evenly between the left and right slave columns. +
-    In center mode, *window_insertion_point* 'first' targets the left slave stack and 'last' targets the right slave stack. +
+    'left' (default), 'right', 'top', and 'bottom' place the master on that side and tile the other windows in the opposite column or row. 'center' centers the master between left and right slave columns; it falls back to 'left' until at least three panes are tiled. Rebuilding the center layout alternates slaves between the two columns, while a new window joins one column: *window_insertion_point* 'first' targets the left column, 'last' targets the right column, and 'focused' targets the focused slave's column, or the left column when the master has focus. The master pane keeps *split_ratio* of the available width or height; in center mode the master keeps *split_ratio* of the width and the remaining width is split evenly between the left and right slave columns. +
     Can be set globally or per space.
 
 *split_type* ['vertical|horizontal|auto']::
