@@ -1982,8 +1982,7 @@ static EVENT_HANDLER(SLS_SPACE_DESTROYED)
 
 static EVENT_HANDLER(SPACE_CHANGED)
 {
-    __atomic_store_n(&__pending_synthesized_gesture_expiry, 0, __ATOMIC_RELEASE);
-    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+    space_manager_pending_synthesized_gesture_release();
     if (mission_control_is_active()) {
         debug("%s: space changed during mission control, ignoring..\n", __FUNCTION__);
         return;

@@ -522,18 +522,9 @@ ANGRY_TEST(allowsGestureAfterPendingSynthesisExpires)
 
 ANGRY_TEST(mapsGestureFailureToScriptingAdditionError)
 {
-    uint32_t did = display_manager_active_display_id();
-    uint64_t active_sid = space_manager_active_space();
-    int count = 0;
-    uint64_t *spaces = display_space_list(did, &count);
-    uint64_t target = 0;
-    for (int i = 0; i < count; ++i) {
-        if (spaces[i] != active_sid) {
-            target = spaces[i];
-            break;
-        }
-    }
-    if (!target) return;
+    g_mock_active_space = ANGRY_PRIVATE_SID(901);
+    uint64_t target = ANGRY_PRIVATE_SID(902);
+    uint32_t did = space_display_id(target);
 
     uint64_t now = read_os_timer();
     __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
@@ -547,4 +538,37 @@ ANGRY_TEST(mapsGestureFailureToScriptingAdditionError)
                      focus_err == SPACE_OP_ERROR_SCRIPTING_ADDITION,
                      switch_err == SPACE_OP_ERROR_SCRIPTING_ADDITION,
                      display_err == SPACE_OP_ERROR_SCRIPTING_ADDITION);
+}
+
+struct pending_gesture_race
+{
+    uint64_t now;
+    volatile bool go;
+    volatile int acquired;
+};
+
+static void *pending_gesture_race_worker(void *context)
+{
+    struct pending_gesture_race *race = context;
+    while (!__atomic_load_n(&race->go, __ATOMIC_ACQUIRE)) {}
+    if (space_manager_pending_synthesized_gesture_acquire(race->now)) {
+        __atomic_add_fetch(&race->acquired, 1, __ATOMIC_RELAXED);
+    }
+    return NULL;
+}
+
+ANGRY_TEST(serializesExpiredPendingGestureTakeover)
+{
+    struct pending_gesture_race race = { .now = read_os_timer(), .go = false, .acquired = 0 };
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, race.now - 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+
+    pthread_t threads[4];
+    for (int i = 0; i < 4; ++i) pthread_create(&threads[i], NULL, pending_gesture_race_worker, &race);
+    __atomic_store_n(&race.go, true, __ATOMIC_RELEASE);
+    for (int i = 0; i < 4; ++i) pthread_join(threads[i], NULL);
+
+    space_manager_pending_synthesized_gesture_release();
+    ANGRY_ASSERT(__atomic_load_n(&race.acquired, __ATOMIC_RELAXED) == 1,
+                 "expired pending gesture takeover must admit exactly one acquirer");
 }

@@ -1112,22 +1112,33 @@ enum space_op_error space_manager_move_space_to_display(struct space_manager *sm
 
 #define PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS (500ULL * 1000000ULL)
 
+static pthread_mutex_t g_pending_synthesized_gesture_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static bool space_manager_pending_synthesized_gesture_acquire(uint64_t now)
 {
-    if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, false, true)) {
+    pthread_mutex_lock(&g_pending_synthesized_gesture_lock);
+    bool acquired = false;
+    if (!__atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+        __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+        acquired = true;
+    } else {
         uint64_t expiry = __atomic_load_n(&__pending_synthesized_gesture_expiry, __ATOMIC_ACQUIRE);
-        if (!expiry || now < expiry) return false;
-        if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, true, false)) return false;
-        if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, false, true)) return false;
+        if (expiry && now >= expiry) {
+            __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+            acquired = true;
+        }
     }
-    __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
-    return true;
+    pthread_mutex_unlock(&g_pending_synthesized_gesture_lock);
+    return acquired;
 }
 
-static void space_manager_pending_synthesized_gesture_release(void)
+void space_manager_pending_synthesized_gesture_release(void)
 {
+    pthread_mutex_lock(&g_pending_synthesized_gesture_lock);
     __atomic_store_n(&__pending_synthesized_gesture_expiry, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_pending_synthesized_gesture_lock);
 }
 
 #pragma clang diagnostic push
