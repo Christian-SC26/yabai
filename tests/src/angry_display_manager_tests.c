@@ -141,6 +141,28 @@ ANGRY_TEST(ignoresUntrackedWindowAtPointWhenFocusingDisplay) {
                      g_mock_front_process_count == 0);
 }
 
+ANGRY_TEST(focusesTrackedWindowAtPointWhenFocusingDisplay) {
+    struct application app = { .pid = getpid(), .psn = { 0, 4246 } };
+    struct window win = { .id = 94091, .application = &app };
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    AXUIElementRef ref = AXUIElementCreateApplication(getpid());
+    g_mock_ax_window = ref;
+    g_mock_element_at_point_active = true;
+    CGPoint pt = { .x = 100.0, .y = 100.0 };
+    uint32_t wid = display_manager_focus_display_with_window_at_point(pt);
+    g_mock_element_at_point_active = false;
+    g_mock_ax_window = NULL;
+    CFRelease(ref);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected tracked window at point to be focused",
+                     wid == win.id,
+                     g_mock_front_process_count == 1,
+                     g_mock_front_process_wid == win.id,
+                     g_mock_posted_event_count == 2);
+}
+
 ANGRY_TEST(returnsSameDisplayErrorWhenSpaceDoesNotBelongToDisplay) {
     enum space_op_error err = display_manager_focus_space(9999, 0);
     ANGRY_ASSERT(err == SPACE_OP_ERROR_SAME_DISPLAY, "display_manager_focus_space failed to detect space mismatch");

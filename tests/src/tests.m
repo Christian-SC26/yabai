@@ -436,6 +436,30 @@ AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, fl
     return r ? r(application, x, y, element) : kAXErrorFailure;
 }
 
+CGError SLSGetWindowOwner(int cid, uint32_t wid, int *wcid)
+{
+    if (g_mock_element_at_point_active) {
+        if (wcid) *wcid = 1;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, uint32_t, int *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetWindowOwner");
+    return r ? r(cid, wid, wcid) : kCGErrorFailure;
+}
+
+CGError SLSGetConnectionPSN(int cid, ProcessSerialNumber *psn)
+{
+    if (g_mock_element_at_point_active) {
+        if (psn) *psn = (ProcessSerialNumber) { 0, 4246 };
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, ProcessSerialNumber *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetConnectionPSN");
+    return r ? r(cid, psn) : kCGErrorFailure;
+}
+
 AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *wid)
 {
     if (g_mock_ax_window) {
@@ -1403,6 +1427,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(reportsMainDisplayAsNotAnimating)                               \
     ANGRY_ENTRY(focusesDisplayWithWindowAtSpecifiedCoordinates)                \
     ANGRY_ENTRY(ignoresUntrackedWindowAtPointWhenFocusingDisplay)              \
+    ANGRY_ENTRY(focusesTrackedWindowAtPointWhenFocusingDisplay)                \
     ANGRY_ENTRY(returnsSameDisplayErrorWhenSpaceDoesNotBelongToDisplay)         \
     ANGRY_ENTRY(comparesViewsUsingKeyEquality)                                  \
     ANGRY_ENTRY(queriesSpaceToJsonStream)                                       \
@@ -1643,6 +1668,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(addressesKeyWindowEventsToWindow)                               \
     ANGRY_ENTRY(makesRequestedWindowKeyWhenFocusingWithRaise)                   \
     ANGRY_ENTRY(postsFiniteEventLocationsToMakeWindowKey)                       \
+    ANGRY_ENTRY(doesNotRefocusSourceWhenRuleMovesWindowFromOtherSpace)          \
+    ANGRY_ENTRY(refocusesSourceWhenFocusedWindowMovesToAnotherSpace)            \
+    ANGRY_ENTRY(refocusesSourceWhenRuleMovesWindowOnCurrentSpace)               \
     ANGRY_ENTRY(dropsWindowThatCannotBeObserved)                                \
     ANGRY_ENTRY(addsApplicationWindowsSafely)                                   \
     ANGRY_ENTRY(addsExistingApplicationWindowsSafely)                           \

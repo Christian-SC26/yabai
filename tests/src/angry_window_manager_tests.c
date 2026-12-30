@@ -855,6 +855,87 @@ ANGRY_TEST(makesRequestedWindowKeyWhenFocusingWithRaise)
     ANGRY_ASSERT(made_key, "expected focusing with raise to make the requested window key");
 }
 
+ANGRY_TEST(doesNotRefocusSourceWhenRuleMovesWindowFromOtherSpace)
+{
+    uint64_t src_sid = 0x7E577001ULL;
+    uint64_t dst_sid = 0x7E577002ULL;
+    struct application app = { .pid = 4460, .psn = { 0, 4460 } };
+    struct window win = { .id = 94060, .application = &app, .is_root = true };
+
+    uint64_t saved_current = g_space_manager.current_space_id;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+
+    g_mock_active_space = src_sid;
+    g_space_manager.current_space_id = dst_sid;
+    g_window_manager.focused_window_id = 94099;
+    angry_place_window(win.id, src_sid);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, &win, dst_sid, true);
+
+    bool refocused = g_mock_front_process_count != 0 || g_mock_posted_event_count != 0;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_space_manager.current_space_id = saved_current;
+    g_window_manager.focused_window_id = saved_focused;
+
+    ANGRY_ASSERT(!refocused, "expected a rule-moved window from a non-focused visible space not to refocus its source");
+}
+
+ANGRY_TEST(refocusesSourceWhenFocusedWindowMovesToAnotherSpace)
+{
+    uint64_t src_sid = 0x7E577003ULL;
+    uint64_t dst_sid = 0x7E577004ULL;
+    struct application app = { .pid = 4461, .psn = { 0, 4461 } };
+    struct window win = { .id = 94061, .application = &app, .is_root = true };
+
+    uint64_t saved_current = g_space_manager.current_space_id;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+
+    g_mock_active_space = src_sid;
+    g_space_manager.current_space_id = dst_sid;
+    g_window_manager.focused_window_id = win.id;
+    angry_place_window(win.id, src_sid);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, &win, dst_sid, false);
+
+    bool refocused = g_mock_front_process_count == 1;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_space_manager.current_space_id = saved_current;
+    g_window_manager.focused_window_id = saved_focused;
+
+    ANGRY_ASSERT(refocused, "expected moving a focused window from a visible space to refocus its source");
+}
+
+ANGRY_TEST(refocusesSourceWhenRuleMovesWindowOnCurrentSpace)
+{
+    uint64_t src_sid = 0x7E577005ULL;
+    uint64_t dst_sid = 0x7E577006ULL;
+    struct application app = { .pid = 4462, .psn = { 0, 4462 } };
+    struct window win = { .id = 94062, .application = &app, .is_root = true };
+
+    uint64_t saved_current = g_space_manager.current_space_id;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+
+    g_mock_active_space = src_sid;
+    g_space_manager.current_space_id = src_sid;
+    g_window_manager.focused_window_id = 94099;
+    angry_place_window(win.id, src_sid);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, &win, dst_sid, true);
+
+    bool refocused = g_mock_front_process_count == 1;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_space_manager.current_space_id = saved_current;
+    g_window_manager.focused_window_id = saved_focused;
+
+    ANGRY_ASSERT(refocused, "expected a rule-moved window from the current space to refocus its source");
+}
+
 ANGRY_TEST(dropsWindowThatCannotBeObserved)
 {
     g_mock_ax_cannot_complete = true;
