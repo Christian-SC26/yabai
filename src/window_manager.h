@@ -101,6 +101,8 @@ struct window_manager
     uint32_t unseen_focused_window_id; // gained focus before its space was visible (SPACE_CHANGED)
     ProcessSerialNumber focused_window_psn;
     uint32_t last_window_id;
+    uint32_t minimized_window_stack[32];
+    int minimized_window_count;
     bool enable_mff;
     enum ffm_mode ffm_mode;
     float ffm_delay;
@@ -222,6 +224,8 @@ enum window_op_error window_manager_swap_window(struct space_manager *sm, struct
 struct window *window_manager_column_edge_window(struct space_manager *sm, struct window_manager *wm, struct window *window, bool last);
 enum window_op_error window_manager_swap_window_column(struct space_manager *sm, struct window *a, struct window *b);
 enum window_op_error window_manager_minimize_window(struct window *window);
+void window_manager_push_minimized_window(struct window_manager *wm, uint32_t wid);
+struct window *window_manager_last_minimized_window(struct window_manager *wm);
 enum window_op_error window_manager_deminimize_window(struct window *window);
 bool window_manager_close_window(struct window *window);
 void window_manager_send_window_to_space(struct space_manager *sm, struct window_manager *wm, struct window *window, uint64_t sid, bool moved_by_rule);

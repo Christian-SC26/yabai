@@ -522,6 +522,39 @@ out:
     return result;
 }
 
+int scripting_addition_status(void)
+{
+    char *user = getenv("USER");
+    if (!user) {
+        fprintf(stdout, "scripting-addition: could not determine current user!\n");
+        return 1;
+    }
+
+    snprintf(g_sa_socket_file, sizeof(g_sa_socket_file), SA_SOCKET_PATH_FMT, user);
+
+    uint32_t attrib = 0;
+    char version[SA_SOCKET_BUFF_LEN] = {0};
+
+    if (!scripting_addition_request_handshake(version, &attrib)) {
+        fprintf(stdout, "scripting-addition: not loaded (no response on %s)\n", g_sa_socket_file);
+        return 1;
+    }
+
+    if (!string_equals(version, OSAX_VERSION)) {
+        fprintf(stdout, "scripting-addition: outdated payload v%s (expected v%s); run 'sudo yabai --load-sa'\n", version, OSAX_VERSION);
+        return 1;
+    }
+
+    uint32_t expected_attrib = scripting_addition_expected_attrib();
+    if ((attrib & expected_attrib) != expected_attrib) {
+        fprintf(stdout, "scripting-addition: payload v%s is missing support for this macOS version (attrib 0x%X)\n", version, attrib);
+        return 1;
+    }
+
+    fprintf(stdout, "scripting-addition: loaded and healthy (payload v%s)\n", version);
+    return 0;
+}
+
 #define sa_payload_init() char bytes[SA_SOCKET_BUFF_LEN]; int16_t length = 1+sizeof(length)
 #define pack(v) memcpy(bytes+length, &v, sizeof(v)); length += sizeof(v)
 #define sa_payload_send(op) *(int16_t*)bytes = length-sizeof(length), bytes[sizeof(length)] = op, scripting_addition_send_bytes(bytes, length)

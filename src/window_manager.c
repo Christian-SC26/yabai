@@ -3277,6 +3277,34 @@ enum window_op_error window_manager_minimize_window(struct window *window)
     return result == kAXErrorSuccess ? WINDOW_OP_ERROR_SUCCESS : WINDOW_OP_ERROR_MINIMIZE_FAILED;
 }
 
+void window_manager_push_minimized_window(struct window_manager *wm, uint32_t wid)
+{
+    int capacity = array_count(wm->minimized_window_stack);
+    if (wm->minimized_window_count == capacity) {
+        memmove(wm->minimized_window_stack, wm->minimized_window_stack + 1, (capacity - 1) * sizeof(uint32_t));
+        wm->minimized_window_count--;
+    }
+    wm->minimized_window_stack[wm->minimized_window_count++] = wid;
+}
+
+struct window *window_manager_last_minimized_window(struct window_manager *wm)
+{
+    while (wm->minimized_window_count > 0) {
+        uint32_t wid = wm->minimized_window_stack[--wm->minimized_window_count];
+        struct window *window = window_manager_find_window(wm, wid);
+        if (window && window_check_flag(window, WINDOW_MINIMIZE)) return window;
+    }
+
+    struct window *result = NULL;
+    table_for (struct window *window, wm->window, {
+        if (window_check_flag(window, WINDOW_MINIMIZE)) {
+            result = window;
+            break;
+        }
+    })
+    return result;
+}
+
 enum window_op_error window_manager_deminimize_window(struct window *window)
 {
     TIME_FUNCTION;
