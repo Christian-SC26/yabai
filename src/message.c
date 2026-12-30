@@ -114,6 +114,9 @@ extern bool g_verbose;
 #define ARGUMENT_CONFIG_SPLIT_TYPE_Y          "vertical"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_X          "horizontal"
 #define ARGUMENT_CONFIG_SPLIT_TYPE_AUTO       "auto"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_AUTO       "auto"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_VERTICAL   "vertical"
+#define ARGUMENT_CONFIG_SPLIT_ALGO_HORIZONTAL "horizontal"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST    "longest_side"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST   "shortest_side"
 #define ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE  "alternate_axis"
@@ -514,8 +517,12 @@ static bool token_value_to_float(struct token_value *value)
 
 static bool token_to_split_algorithm(struct token value, enum split_algorithm *algorithm)
 {
-    if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST)) {
+    if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_AUTO) || token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_LONGEST)) {
         *algorithm = SPLIT_ALGO_LONGEST_SIDE;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_VERTICAL)) {
+        *algorithm = SPLIT_ALGO_VERTICAL;
+    } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_HORIZONTAL)) {
+        *algorithm = SPLIT_ALGO_HORIZONTAL;
     } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_SHORTEST)) {
         *algorithm = SPLIT_ALGO_SHORTEST_SIDE;
     } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_ALGO_ALTERNATE)) {
@@ -529,6 +536,19 @@ static bool token_to_split_algorithm(struct token value, enum split_algorithm *a
     }
 
     return true;
+}
+
+static enum split_algorithm current_split_algorithm(struct view *view)
+{
+    if (view && view_check_flag(view, VIEW_SPLIT_ALGO)) return view->split_algorithm;
+    return g_space_manager.split_algorithm;
+}
+
+static const char *split_algorithm_to_split_type(enum split_algorithm algorithm)
+{
+    if (algorithm == SPLIT_ALGO_VERTICAL) return "vertical";
+    if (algorithm == SPLIT_ALGO_HORIZONTAL) return "horizontal";
+    return "auto";
 }
 
 static inline void daemon_fail(FILE *rsp, char *fmt, ...)
@@ -1892,34 +1912,26 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             }
         } else if (token_equals(command, COMMAND_CONFIG_SPLIT_TYPE)) {
             struct token value = get_token(&message);
-            if (sel_sid) {
-                struct view *view = space_manager_find_view(&g_space_manager, sel_sid);
-                if (!token_is_valid(value)) {
-                    fprintf(rsp, "%s\n", window_node_split_str[view->split_type]);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_Y)) {
-                    view_set_flag(view, VIEW_SPLIT_TYPE);
-                    view->split_type = SPLIT_Y;
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_X)) {
-                    view_set_flag(view, VIEW_SPLIT_TYPE);
-                    view->split_type = SPLIT_X;
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_AUTO)) {
-                    view_set_flag(view, VIEW_SPLIT_TYPE);
-                    view->split_type = SPLIT_AUTO;
-                } else {
-                    daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            struct view *view = sel_sid ? space_manager_find_view(&g_space_manager, sel_sid) : NULL;
+            enum split_algorithm current = current_split_algorithm(view);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", split_algorithm_to_split_type(current));
+            } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_Y)) {
+                if (view) view_set_split_algorithm_override(view, SPLIT_ALGO_VERTICAL);
+                else space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_VERTICAL);
+            } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_X)) {
+                if (view) view_set_split_algorithm_override(view, SPLIT_ALGO_HORIZONTAL);
+                else space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_HORIZONTAL);
+            } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_AUTO)) {
+                if (view) {
+                    if (current == SPLIT_ALGO_VERTICAL || current == SPLIT_ALGO_HORIZONTAL) {
+                        view_set_split_algorithm_override(view, SPLIT_ALGO_LONGEST_SIDE);
+                    }
+                } else if (g_space_manager.split_algorithm == SPLIT_ALGO_VERTICAL || g_space_manager.split_algorithm == SPLIT_ALGO_HORIZONTAL) {
+                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_LONGEST_SIDE);
                 }
             } else {
-                if (!token_is_valid(value)) {
-                    fprintf(rsp, "%s\n", window_node_split_str[g_space_manager.split_type]);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_Y)) {
-                    space_manager_set_split_type_for_all_spaces(&g_space_manager, SPLIT_Y);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_X)) {
-                    space_manager_set_split_type_for_all_spaces(&g_space_manager, SPLIT_X);
-                } else if (token_equals(value, ARGUMENT_CONFIG_SPLIT_TYPE_AUTO)) {
-                    space_manager_set_split_type_for_all_spaces(&g_space_manager, SPLIT_AUTO);
-                } else {
-                    daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
-                }
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_AUTO_BALANCE)) {
             struct token value = get_token(&message);
@@ -1962,16 +1974,10 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             struct view *view = sel_sid ? space_manager_find_view(&g_space_manager, sel_sid) : NULL;
             enum split_algorithm algorithm;
             if (!token_is_valid(value)) {
-                fprintf(rsp, "%s\n", split_algorithm_str[view ? view->split_algorithm : g_space_manager.split_algorithm]);
+                fprintf(rsp, "%s\n", split_algorithm_str[current_split_algorithm(view)]);
             } else if (token_to_split_algorithm(value, &algorithm)) {
-                if (view) {
-                    view_set_flag(view, VIEW_SPLIT_ALGO);
-                    view->split_algorithm = algorithm;
-                    view_update(view);
-                    view_flush(view);
-                } else {
-                    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, algorithm);
-                }
+                if (view) view_set_split_algorithm_override(view, algorithm);
+                else space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, algorithm);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

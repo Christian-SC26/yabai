@@ -1336,6 +1336,13 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(usesGoldenRatioForGoldenAlgorithm)                              \
     ANGRY_ENTRY(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)            \
     ANGRY_ENTRY(alternatesSplitAxisByDepthForSpiralAlgorithm)                   \
+    ANGRY_ENTRY(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)        \
+    ANGRY_ENTRY(usesDocumentedSquareTieForLongestAndShortestSide)               \
+    ANGRY_ENTRY(equalizesInternalNodeRatioOnlyForRequestedAxis)                 \
+    ANGRY_ENTRY(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)            \
+    ANGRY_ENTRY(resetsStaleLeafCacheWhenAlgorithmChanges)   \
+    ANGRY_ENTRY(preservesPromotedSubtreeOrientationWhenLeafIsRemoved) \
+    ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)           \
     ANGRY_ENTRY(resolvesDisplayOfTestWindow)                                    \
     ANGRY_ENTRY(resolvesSpaceOfTestWindow)                                      \
     ANGRY_ENTRY(reportsNormalLevelOfTestWindow)                                 \
@@ -1388,6 +1395,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(configuresLayoutForAllSpaces)                                   \
     ANGRY_ENTRY(configuresWindowGapForAllSpaces)                                 \
     ANGRY_ENTRY(configuresAllPaddingDimensionsForAllSpaces)                     \
+    ANGRY_ENTRY(recomputesGlobalSplitAlgorithmBalancingAndKeepingOverrides) \
     ANGRY_ENTRY(configuresSplitTypeAndAutoBalanceForAllSpaces)                  \
     ANGRY_ENTRY(configuresPaddingForSpaceWithAbsAndRelTypes)                     \
     ANGRY_ENTRY(togglesPaddingForSpaceUpdatingState)                            \
@@ -1434,6 +1442,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(clampsScrollColumnWidthConfigToSupportedRange)                  \
     ANGRY_ENTRY(parsesSignedIntegerTokensAndRejectsOverflowOrJunk)              \
     ANGRY_ENTRY(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)              \
+    ANGRY_ENTRY(unifiesSplitAlgorithmWithLegacySplitTypeAlias) \
     ANGRY_ENTRY(rejectsFocusOfMissingDisplay)                                   \
     ANGRY_ENTRY(rejectsLayoutChangeOfMissingSpace)                              \
     ANGRY_ENTRY(rejectsToggleOfMissingWindow)                                   \
@@ -1455,6 +1464,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(collectsAppNamesRecursivelyFromSerializedNodeDictionary)        \
     ANGRY_ENTRY(reconstructsWindowNodeHierarchyFromSerializedDictionary)        \
     ANGRY_ENTRY(reconstructsWindowNodeFromDictionaryWithWrongValueTypes) \
+    ANGRY_ENTRY(collapsesSingleChildBranchWithoutStaleLeafChild)                \
+    ANGRY_ENTRY(reconstructsLeafWithoutCachedLayoutState)        \
     ANGRY_ENTRY(buildsSessionDictionaryCapturingDisplaysAndSpaces)              \
     ANGRY_ENTRY(refusesToSaveLayoutOfFloatingSpace)                             \
     ANGRY_ENTRY(refusesToDumpLayoutOfFloatingSpace)                             \

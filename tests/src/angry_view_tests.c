@@ -10,10 +10,23 @@ ANGRY_TEST(identifiesLeftChildInBinaryTreeHierarchy) {
 }
 
 ANGRY_TEST(equalizesBspNodeRatioAcrossSpecifiedSplitAxis) {
+    struct view view = { .layout = VIEW_BSP, .split_algorithm = SPLIT_ALGO_GOLDEN };
+    view_set_flag(&view, VIEW_SPLIT_ALGO);
     struct window_node node = { .split = SPLIT_Y, .ratio = 0.8f };
     g_space_manager.split_ratio = 0.5f;
     window_node_equalize(&node, SPLIT_Y);
-    ANGRY_ASSERT(node.ratio == 0.5f, "window_node_equalize failed to reset node ratio");
+    bool cleared = node.ratio == 0.0f;
+    bool golden = fabs(window_node_get_ratio(&view, &node) - 0.618f) < 0.001f;
+    view.split_algorithm = SPLIT_ALGO_SPIRAL;
+    bool spiral = fabs(window_node_get_ratio(&view, &node) - 0.5f) < 0.001f;
+    struct window_node stale = { .split = SPLIT_X, .ratio = 0.7f };
+    window_node_equalize(&stale, SPLIT_Y);
+    bool stale_cleared = stale.ratio == 0.0f;
+    ANGRY_ASSERT_ALL("window_node_equalize must clear cached ratio so algorithm defaults apply",
+                     cleared,
+                     golden,
+                     spiral,
+                     stale_cleared);
 }
 
 ANGRY_TEST(locatesIndexOfWindowInWindowNodeList) {
@@ -1402,9 +1415,7 @@ static struct view *angry_split_view(uint64_t sid, enum split_algorithm algorith
     struct view *view = view_create(sid);
     view->layout = VIEW_BSP;
     view->auto_balance = SPLIT_NONE;
-    view->split_type = SPLIT_AUTO;
     view->split_algorithm = algorithm;
-    view_set_flag(view, VIEW_SPLIT_TYPE);
     view_set_flag(view, VIEW_SPLIT_ALGO);
     view->root->area = (struct area) { 0, 0, 1000, 600 };
     return view;
@@ -1501,6 +1512,161 @@ ANGRY_TEST(alternatesSplitAxisByDepthForSpiralAlgorithm)
     view_destroy(view);
 
     ANGRY_ASSERT(child_split == SPLIT_X, "spiral must split by tree depth even when the parent was split on the other axis");
+}
+
+ANGRY_TEST(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)
+{
+    struct view *view = angry_split_view(1007, SPLIT_ALGO_LONGEST_SIDE);
+    view->auto_balance = SPLIT_Y;
+    struct window first = { .id = 8256 }, second = { .id = 8257 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_set_split_algorithm_override(view, SPLIT_ALGO_GOLDEN);
+    bool balanced = fabsf(view->root->ratio - 0.5f) < 0.001f;
+    view_destroy(view);
+    ANGRY_ASSERT(balanced, "auto_balance must rebalance after a split algorithm change clears cached ratios");
+}
+
+ANGRY_TEST(usesDocumentedSquareTieForLongestAndShortestSide)
+{
+    struct view view = { .layout = VIEW_BSP, .split_algorithm = SPLIT_ALGO_LONGEST_SIDE };
+    view_set_flag(&view, VIEW_SPLIT_ALGO);
+    struct window_node node = { .area = { 0, 0, 600, 600 } };
+    bool longest_horizontal = window_node_get_split(&view, &node) == SPLIT_X;
+    view.split_algorithm = SPLIT_ALGO_SHORTEST_SIDE;
+    bool shortest_vertical = window_node_get_split(&view, &node) == SPLIT_Y;
+    ANGRY_ASSERT_ALL("square split tie must be horizontal for longest_side and vertical for shortest_side",
+                     longest_horizontal,
+                     shortest_vertical);
+}
+
+ANGRY_TEST(equalizesInternalNodeRatioOnlyForRequestedAxis)
+{
+    struct window_node left = { .window_count = 1 }, right = { .window_count = 1 };
+    struct window_node root = { .split = SPLIT_Y, .ratio = 0.8f, .left = &left, .right = &right };
+    left.parent = &root;
+    right.parent = &root;
+    window_node_equalize(&root, SPLIT_X);
+    bool kept_other_axis = fabsf(root.ratio - 0.8f) < 0.001f;
+    window_node_equalize(&root, SPLIT_Y);
+    bool cleared_matching_axis = root.ratio == 0.0f;
+    ANGRY_ASSERT_ALL("equalize must clear only ratios on the requested split axis",
+                     kept_other_axis,
+                     cleared_matching_axis);
+}
+
+ANGRY_TEST(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.5f;
+
+    struct view *view = angry_split_view(1005, SPLIT_ALGO_LONGEST_SIDE);
+    struct window first = { .id = 8241 }, second = { .id = 8242 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view->root->ratio = 0.7f;
+    view_update(view);
+
+    view_set_split_algorithm_override(view, SPLIT_ALGO_GOLDEN);
+    bool golden_split = view->root->split == SPLIT_Y;
+    bool golden_ratio = fabsf(view->root->ratio - 0.618f) < 0.001f;
+
+    view_set_split_algorithm_override(view, SPLIT_ALGO_HORIZONTAL);
+    bool horizontal_split = view->root->split == SPLIT_X;
+    bool horizontal_ratio = fabsf(view->root->ratio - 0.5f) < 0.001f;
+
+    view->root->ratio = 0.7f;
+    view_set_split_algorithm_override(view, SPLIT_ALGO_HORIZONTAL);
+    bool kept_manual_ratio = fabsf(view->root->ratio - 0.7f) < 0.001f;
+
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("changing split algorithm must recompute cached axes and ratios while reloading the same algorithm keeps overrides",
+                     golden_split,
+                     golden_ratio,
+                     horizontal_split,
+                     horizontal_ratio,
+                     kept_manual_ratio);
+}
+
+
+ANGRY_TEST(resetsStaleLeafCacheWhenAlgorithmChanges)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.split_ratio = 0.5f;
+    struct view *view = angry_split_view(1006, SPLIT_ALGO_LONGEST_SIDE);
+    struct window first = { .id = 8251 }, second = { .id = 8252 }, third = { .id = 8253 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_remove_window_node(view, &second);
+    view->root->split = SPLIT_Y;
+    view->root->ratio = 0.7f;
+    view->root->child = CHILD_FIRST;
+
+    view_set_split_algorithm_override(view, SPLIT_ALGO_HORIZONTAL);
+    view_add_window_node(view, &third);
+
+    bool split_applied = view->root->split == SPLIT_X;
+    bool ratio_applied = fabs(view->root->ratio - g_space_manager.split_ratio) < 0.001f;
+    bool placement_applied = window_node_contains_window(view->root->left, first.id);
+    view_destroy(view);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("algorithm switch must clear stale leaf layout cache",
+                     split_applied,
+                     ratio_applied,
+                     placement_applied);
+}
+
+ANGRY_TEST(preservesPromotedSubtreeOrientationWhenLeafIsRemoved)
+{
+    struct view *view = angry_split_view(1007, SPLIT_ALGO_LONGEST_SIDE);
+    struct window first = { .id = 8261 }, second = { .id = 8262 }, third = { .id = 8263 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node_with_insertion_point(view, &third, second.id);
+
+    struct window_node *subtree = view->root->right;
+    subtree->split = SPLIT_X;
+    subtree->ratio = 0.65f;
+    view_update(view);
+    view_remove_window_node(view, &first);
+
+    bool split_kept = view->root->split == SPLIT_X;
+    bool ratio_kept = fabs(view->root->ratio - 0.65f) < 0.001f;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("removing a leaf must keep the promoted subtree split and ratio",
+                     split_kept,
+                     ratio_kept);
+}
+
+ANGRY_TEST(clearsStaleLeafStateWhenStacking)
+{
+    struct view *view = angry_split_view(1009, SPLIT_ALGO_LONGEST_SIDE);
+    struct window first = { .id = 8281 }, second = { .id = 8282 };
+
+    view_add_window_node(view, &first);
+    view->root->insert_dir = STACK;
+    view->root->split = SPLIT_Y;
+    view->root->child = CHILD_FIRST;
+
+    view_add_window_node_with_insertion_point(view, &second, first.id);
+
+    bool stacked = view->root->window_count == 2;
+    bool cleared_split = view->root->split == SPLIT_NONE;
+    bool cleared_child = view->root->child == CHILD_NONE;
+    bool cleared_insert = view->root->insert_dir == 0;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("stacking must clear stale leaf split and child state",
+                     stacked,
+                     cleared_split,
+                     cleared_child,
+                     cleared_insert);
 }
 
 ANGRY_TEST(keepsWholeWindowListOfFullStackOutOfNextTemporaryAllocation) {

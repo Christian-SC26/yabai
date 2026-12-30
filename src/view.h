@@ -204,7 +204,9 @@ enum split_algorithm
     SPLIT_ALGO_SHORTEST_SIDE,
     SPLIT_ALGO_ALTERNATE,
     SPLIT_ALGO_SPIRAL,
-    SPLIT_ALGO_GOLDEN
+    SPLIT_ALGO_GOLDEN,
+    SPLIT_ALGO_VERTICAL,
+    SPLIT_ALGO_HORIZONTAL
 };
 
 static const char *split_algorithm_str[] =
@@ -213,7 +215,9 @@ static const char *split_algorithm_str[] =
     "shortest_side",
     "alternate_axis",
     "spiral",
-    "golden"
+    "golden",
+    "vertical",
+    "horizontal"
 };
 
 struct feedback_window
@@ -293,7 +297,6 @@ enum view_flag
     VIEW_ENABLE_GAP     = 0x100,
     VIEW_IS_VALID       = 0x200,
     VIEW_IS_DIRTY       = 0x400,
-    VIEW_SPLIT_TYPE     = 0x800,
     VIEW_SPLIT_ALGO     = 0x1000,
 };
 
@@ -308,7 +311,6 @@ struct view
     uint32_t overflow_wid;
     uint32_t insertion_point;
     enum view_type layout;
-    enum window_node_split split_type;
     int top_padding;
     int bottom_padding;
     int left_padding;
@@ -403,6 +405,9 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
 struct window_node *view_add_window_node(struct view *view, struct window *window);
 struct window_node *view_remove_window_node(struct view *view, struct window *window);
 uint32_t *view_find_window_list(struct view *view, int *window_count);
+void view_reset_split_cache(struct view *view);
+void view_set_split_algorithm_override(struct view *view, enum split_algorithm algorithm);
+void view_balance_window_tree(struct view *view, uint32_t axis_flag);
 
 void view_serialize(FILE *rsp, struct view *view, uint64_t flags);
 bool view_is_invalid(struct view *view);

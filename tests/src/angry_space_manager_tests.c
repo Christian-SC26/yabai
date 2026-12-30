@@ -199,10 +199,57 @@ ANGRY_TEST(configuresAllPaddingDimensionsForAllSpaces) {
 }
 
 ANGRY_TEST(configuresSplitTypeAndAutoBalanceForAllSpaces) {
-    space_manager_set_split_type_for_all_spaces(&g_space_manager, SPLIT_X);
+    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_HORIZONTAL);
     space_manager_set_auto_balance_for_all_spaces(&g_space_manager, 1);
-    bool ok = ANGRY_ALL(g_space_manager.split_type == SPLIT_X, g_space_manager.auto_balance == 1);
-    ANGRY_ASSERT(ok, "space_manager_set_split_type or auto_balance failed");
+    bool ok = ANGRY_ALL(g_space_manager.split_algorithm == SPLIT_ALGO_HORIZONTAL, g_space_manager.auto_balance == 1);
+    ANGRY_ASSERT(ok, "space_manager_set_split_algorithm or auto_balance failed");
+}
+
+ANGRY_TEST(recomputesGlobalSplitAlgorithmBalancingAndKeepingOverrides)
+{
+    float saved_ratio = g_space_manager.split_ratio;
+    enum split_algorithm saved_algorithm = g_space_manager.split_algorithm;
+    uint32_t saved_auto_balance = g_space_manager.auto_balance;
+    g_space_manager.split_ratio = 0.5f;
+
+    uint64_t sid = ANGRY_PRIVATE_SID(30);
+    uint64_t override_sid = ANGRY_PRIVATE_SID(31);
+    struct view *view = angry_private_bsp_view(sid);
+    view->root->area = (struct area) { 0, 0, 1000, 600 };
+    view->auto_balance = SPLIT_Y;
+    struct window first = { .id = 7601 }, second = { .id = 7602 };
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view->root->ratio = 0.8f;
+    view_update(view);
+
+    struct view *override = angry_private_bsp_view(override_sid);
+    override->split_algorithm = SPLIT_ALGO_VERTICAL;
+    view_set_flag(override, VIEW_SPLIT_ALGO);
+    override->root->area = (struct area) { 0, 0, 1000, 600 };
+    struct window third = { .id = 7603 }, fourth = { .id = 7604 };
+    view_add_window_node(override, &third);
+    view_add_window_node(override, &fourth);
+    override->root->ratio = 0.7f;
+    view_update(override);
+
+    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, SPLIT_ALGO_GOLDEN);
+    bool balanced = view->split_algorithm == SPLIT_ALGO_GOLDEN && view->root->split == SPLIT_Y &&
+                    fabsf(view->root->ratio - 0.5f) < 0.001f;
+    bool override_kept = override->split_algorithm == SPLIT_ALGO_VERTICAL &&
+                         fabsf(override->root->ratio - 0.7f) < 0.001f;
+
+    table_remove(&g_space_manager.view, &sid);
+    table_remove(&g_space_manager.view, &override_sid);
+    view_destroy(view); free(view);
+    view_destroy(override); free(override);
+    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, saved_algorithm);
+    space_manager_set_auto_balance_for_all_spaces(&g_space_manager, saved_auto_balance);
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("global algorithm change must recompute cached splits, honor auto_balance, and keep per-space algorithm overrides",
+                     balanced,
+                     override_kept);
 }
 
 ANGRY_TEST(configuresPaddingForSpaceWithAbsAndRelTypes) {

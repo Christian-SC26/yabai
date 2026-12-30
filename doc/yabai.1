@@ -445,7 +445,11 @@ How the \fBstack_indicator\fP draws each window in the stack: \fBbar\fP shows th
 .sp
 \fBsplit_ratio\fP [\fI<FLOAT_SEL>\fP]
 .RS 4
-Specify the size distribution when a window is split.
+Specify the size distribution when a window is split. Defaults to 0.5 and must be between 0.1 and 0.9.
+.br
+\fIspiral\fP uses 0.5 and \fIgolden\fP uses 0.618 instead.
+.br
+A ratio resized by the mouse or \fB\-\-ratio\fP is kept until \fBspace \-\-equalize\fP, \fBspace \-\-balance\fP, or a split algorithm change.
 .RE
 .sp
 \fBmouse_modifier\fP [\fIcmd|alt|shift|ctrl|fn\fP]
@@ -503,30 +507,30 @@ Set the layout of the selected space.
 \fIaccordion\fP: Give the focused window the full height and collapse the other windows into \fBaccordion_ribbon_width\fP ribbons.
 .RE
 .sp
-\fBsplit_type\fP [\fIvertical|horizontal|auto\fP]
+\fBsplit_algorithm\fP [\fIvertical|horizontal|longest_side|shortest_side|alternate_axis|spiral|dwindle|golden\fP]
 .RS 4
-Specify how a window should be split.
+Specify how a tree chooses its split axis and layout.
 .br
-\fIvertical\fP: The window is split along the y\-axis.
+\fIvertical\fP: Always split along the y\-axis (side by side).
 .br
-\fIhorizontal\fP: The window is split along the x\-axis.
+\fIhorizontal\fP: Always split along the x\-axis (top and bottom).
 .br
-\fIauto\fP: The axis is determined based on width/height ratio.
-.RE
-.sp
-\fBsplit_algorithm\fP [\fIlongest_side|shortest_side|alternate_axis|spiral|dwindle|golden\fP]
-.RS 4
-Specify how a tree chooses its split axis.
+\fIlongest_side\fP: Split the longer side (default; \fIauto\fP is an alias). A square area splits horizontally.
 .br
-\fIlongest_side\fP: Split the longer side (default).
+\fIshortest_side\fP: Split the shorter side; a square area splits vertically.
 .br
-\fIshortest_side\fP: Split the shorter side.
-.br
-\fIalternate_axis\fP: Alternate the axis at each depth.
+\fIalternate_axis\fP: Alternate the axis from the parent split; the root splits along its longer side.
 .br
 \fIspiral\fP/\fIdwindle\fP: Alternate vertical and horizontal splits by depth.
 .br
-\fIgolden\fP: Split the longer side using the golden ratio.
+\fIgolden\fP: Split the longer side using the golden ratio (0.618); a square area splits horizontally.
+.br
+Changing the split algorithm of an existing BSP space recomputes its split axes and ratios, clearing resized ratios and per\-node split overrides. Changing \fBsplit_ratio\fP only affects new splits until \fBspace \-\-equalize\fP or an algorithm change.
+.RE
+.sp
+\fBsplit_type\fP [\fIvertical|horizontal|auto\fP]
+.RS 4
+Deprecated alias for \fBsplit_algorithm\fP. \fIvertical\fP and \fIhorizontal\fP select those modes; \fIauto\fP selects \fIlongest_side\fP when the current mode is vertical or horizontal, and keeps other modes unchanged.
 .RE
 .sp
 \fBscroll_column_width\fP [\fI<FLOAT>\fP]
@@ -627,7 +631,7 @@ Size of the gap that separates windows for the selected space.
 .sp
 \fBauto_balance\fP [\fI<BOOL_SEL>|x\-axis|y\-axis\fP]
 .RS 4
-Balance the window tree upon change, so that all windows occupy an equally sized area.
+Balance the window tree upon change, so that all windows occupy an equally sized area. This overrides algorithm ratios such as \fIgolden\fP.
 .RE
 .SS "Display"
 .SS "General Syntax"
@@ -726,7 +730,7 @@ System Integrity Protection must be partially disabled.
 .sp
 \fB\-\-equalize\fP [\fIx\-axis|y\-axis\fP]
 .RS 4
-Reset the split ratios on the selected space to the default value along the given axis.
+Reset the split ratios on the selected space to the active split algorithm's defaults along the given axis.
 .br
 If no axis is specified, use both.
 .RE

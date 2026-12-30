@@ -46,7 +46,6 @@ struct space_manager
     int right_padding;
     int window_gap;
     float split_ratio;
-    enum window_node_split split_type;
     enum split_algorithm split_algorithm;
     enum window_node_child window_placement;
     enum window_insertion_point window_insertion_point;
@@ -124,7 +123,6 @@ void space_manager_set_top_padding_for_all_spaces(struct space_manager *sm, int 
 void space_manager_set_bottom_padding_for_all_spaces(struct space_manager *sm, int bottom_padding);
 void space_manager_set_left_padding_for_all_spaces(struct space_manager *sm, int left_padding);
 void space_manager_set_right_padding_for_all_spaces(struct space_manager *sm, int right_padding);
-void space_manager_set_split_type_for_all_spaces(struct space_manager *sm, enum window_node_split split_type);
 void space_manager_set_split_algorithm_for_all_spaces(struct space_manager *sm, enum split_algorithm split_algorithm);
 void space_manager_update_views_for_layout(struct space_manager *sm, enum view_type layout);
 void space_manager_set_auto_balance_for_all_spaces(struct space_manager *sm, uint32_t auto_balance);

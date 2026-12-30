@@ -271,12 +271,51 @@ ANGRY_TEST(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)
     enum split_algorithm algorithm = SPLIT_ALGO_LONGEST_SIDE;
     bool dwindle = token_to_split_algorithm((struct token) { .text = "dwindle", .length = 7 }, &algorithm) && algorithm == SPLIT_ALGO_SPIRAL;
     bool longest = token_to_split_algorithm((struct token) { .text = "longest_side", .length = 12 }, &algorithm) && algorithm == SPLIT_ALGO_LONGEST_SIDE;
+    bool automatic = token_to_split_algorithm((struct token) { .text = "auto", .length = 4 }, &algorithm) && algorithm == SPLIT_ALGO_LONGEST_SIDE;
+    bool vertical = token_to_split_algorithm((struct token) { .text = "vertical", .length = 8 }, &algorithm) && algorithm == SPLIT_ALGO_VERTICAL;
+    bool horizontal = token_to_split_algorithm((struct token) { .text = "horizontal", .length = 10 }, &algorithm) && algorithm == SPLIT_ALGO_HORIZONTAL;
     bool unknown = !token_to_split_algorithm((struct token) { .text = "balanced", .length = 8 }, &algorithm);
 
     ANGRY_ASSERT_ALL("split algorithm token mapping must handle aliases and reject unknown values",
                      dwindle,
                      longest,
+                     automatic,
+                     vertical,
+                     horizontal,
                      unknown);
+}
+
+ANGRY_TEST(unifiesSplitAlgorithmWithLegacySplitTypeAlias)
+{
+    enum split_algorithm saved = g_space_manager.split_algorithm;
+    struct token dom = { .text = "config", .length = 6 };
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char vertical_msg[] = "split_algorithm\0" "vertical\0\0";
+    handle_domain_config(f, dom, vertical_msg);
+    fclose(f);
+    bool vertical = g_space_manager.split_algorithm == SPLIT_ALGO_VERTICAL;
+
+    f = fmemopen(buf, sizeof(buf), "w");
+    char auto_msg[] = "split_type\0" "auto\0\0";
+    handle_domain_config(f, dom, auto_msg);
+    fclose(f);
+    bool auto_to_longest = g_space_manager.split_algorithm == SPLIT_ALGO_LONGEST_SIDE;
+
+    f = fmemopen(buf, sizeof(buf), "w");
+    char golden_msg[] = "split_algorithm\0" "golden\0\0";
+    handle_domain_config(f, dom, golden_msg);
+    fclose(f);
+    f = fmemopen(buf, sizeof(buf), "w");
+    handle_domain_config(f, dom, auto_msg);
+    fclose(f);
+    bool auto_keeps_golden = g_space_manager.split_algorithm == SPLIT_ALGO_GOLDEN;
+
+    space_manager_set_split_algorithm_for_all_spaces(&g_space_manager, saved);
+    ANGRY_ASSERT_ALL("legacy split_type must map to the unified split algorithm without disturbing non-axis modes",
+                     vertical,
+                     auto_to_longest,
+                     auto_keeps_golden);
 }
 
 ANGRY_TEST(setsFloatLayerToFocused) {
