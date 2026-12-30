@@ -2694,6 +2694,14 @@ ANGRY_TEST(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)
     int bridged_before = g_mock_bridged_operation_count;
     window_manager_move_hidden_float_windows_to_visible_space(&g_window_manager);
     int moved = g_mock_bridged_operation_count - bridged_before;
+    uint64_t moved_sid = g_mock_bridged_space_id;
+    int moved_window_count = g_mock_bridged_window_count;
+    bool moved_live = false, moved_hidden = false, moved_dead = false;
+    for (int i = 0; i < g_mock_bridged_window_count; ++i) {
+        if (g_mock_bridged_window_ids[i] == 95510) moved_live = true;
+        if (g_mock_bridged_window_ids[i] == 95512) moved_hidden = true;
+        if (g_mock_bridged_window_ids[i] == 95511) moved_dead = true;
+    }
     bool pruned = buf_len(g_window_manager.lingering_float_window) == 1 &&
                   g_window_manager.lingering_float_window[0].id == 95510;
 
@@ -2702,9 +2710,14 @@ ANGRY_TEST(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)
     g_window_manager.lingering_float_window = saved_lingering;
     g_window_manager.hidden_float_follows_space = saved_hidden_float_follows_space;
 
-    ANGRY_ASSERT_ALL("expected hidden floating windows to follow the visible space while dead lingering owners are pruned",
+    ANGRY_ASSERT_ALL("expected hidden floating windows to move to the visible space while dead lingering owners are pruned",
                      pruned,
-                     moved == 2);
+                     moved == 2,
+                     moved_sid == visible_sid,
+                     moved_window_count == 2,
+                     moved_live,
+                     moved_hidden,
+                     !moved_dead);
 }
 
 ANGRY_TEST(keepsWindowWaitingForMouseUpOutOfManagement)

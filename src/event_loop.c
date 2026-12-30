@@ -1263,7 +1263,8 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
 
     bool restore_focus = g_space_manager.focus_restore && window->id == g_window_manager.focused_window_id;
-    uint64_t restore_sid = restore_focus ? focus_restore_source_space(window->id) : 0;
+    uint32_t restore_wid = restore_focus ? window->id : 0;
+    uint64_t restore_sid = restore_focus ? focus_restore_source_space(restore_wid) : 0;
 
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
 
@@ -1304,7 +1305,7 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     window_unobserve(window);
     window_destroy(window);
 
-    if (restore_focus) restore_focus_on_space(restore_sid, window->id);
+    if (restore_focus) restore_focus_on_space(restore_sid, restore_wid);
 
     update_window_notifications();
 

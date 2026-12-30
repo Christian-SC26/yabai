@@ -340,9 +340,22 @@ void SLSMoveWindowsToManagedSpace(int cid, CFArrayRef window_list, uint64_t sid)
 }
 
 static int g_mock_bridged_operation_count;
+static uint64_t g_mock_bridged_space_id;
+static uint32_t g_mock_bridged_window_ids[16];
+static int g_mock_bridged_window_count;
 static int64_t tests_bridged_window_management_operation(void *operation)
 {
     ++g_mock_bridged_operation_count;
+    if (operation) {
+        id op = (id) operation;
+        g_mock_bridged_space_id = ((uint64_t (*)(id, SEL)) objc_msgSend)(op, sel_registerName("spaceID"));
+        NSArray *windows = ((NSArray *(*)(id, SEL)) objc_msgSend)(op, sel_registerName("windows"));
+        for (NSNumber *window in windows) {
+            if (g_mock_bridged_window_count < (int) array_count(g_mock_bridged_window_ids)) {
+                g_mock_bridged_window_ids[g_mock_bridged_window_count++] = [window unsignedIntValue];
+            }
+        }
+    }
     return 0;
 }
 
@@ -1892,7 +1905,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(deminimizesLastMinimizedWindowAndFocusesIt)                    \
     ANGRY_ENTRY(identifiesPictureInPictureWindowByOversizedBounds)             \
     ANGRY_ENTRY(reportsScriptingAdditionStatusFromHandshake)                   \
-    ANGRY_ENTRY(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)
+    ANGRY_ENTRY(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)   \
+    ANGRY_ENTRY(restoresPreviousFocusedWindowAfterDestroyedWindow)
 
 static struct test {
     char *name;
@@ -1949,6 +1963,9 @@ static void tests_reset_shared_state(void)
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));
     g_mock_windows_moved_to_space = 0;
     g_mock_bridged_operation_count = 0;
+    g_mock_bridged_space_id = 0;
+    g_mock_bridged_window_count = 0;
+    memset(g_mock_bridged_window_ids, 0, sizeof(g_mock_bridged_window_ids));
     g_mock_ax_write_count = 0;
     g_mock_ax_position = CGPointZero;
     g_mock_ax_size = CGSizeZero;

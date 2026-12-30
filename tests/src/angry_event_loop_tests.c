@@ -262,6 +262,67 @@ ANGRY_TEST(restoresSourceSpaceLastFocusedWindowAfterMinimize)
                      restored != other.id);
 }
 
+ANGRY_TEST(restoresPreviousFocusedWindowAfterDestroyedWindow)
+{
+    uint64_t source_sid = 0x7E579104ULL;
+    uint64_t other_sid = 0x7E579105ULL;
+    struct application app = { .pid = 95130, .name = "destroy_source" };
+    struct application other_app = { .pid = 95131, .name = "destroy_other" };
+    struct window target = { .id = 95131, .application = &app };
+    struct window other = { .id = 95132, .application = &other_app };
+    struct window *source = calloc(1, sizeof(*source));
+    source->id = 95130;
+    source->application = &app;
+    source->id_ptr = &source->id;
+
+    bool saved_focus_restore = g_space_manager.focus_restore;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+
+    table_add(&g_window_manager.window, &source->id, source);
+    table_add(&g_window_manager.window, &target.id, &target);
+    table_add(&g_window_manager.window, &other.id, &other);
+    angry_place_window(source->id, source_sid);
+    angry_place_window(target.id, source_sid);
+    angry_place_window(other.id, other_sid);
+
+    struct view *source_view = space_manager_find_view(&g_space_manager, source_sid);
+    struct view *other_view = space_manager_find_view(&g_space_manager, other_sid);
+
+    window_manager_record_last_focused_window(target.id);
+    window_manager_record_last_focused_window(other.id);
+    g_window_manager.focused_window_id = target.id;
+    window_did_receive_focus(&g_window_manager, &g_mouse_state, source);
+
+    g_space_manager.focus_restore = true;
+    g_window_manager.last_window_id = other.id;
+    g_mock_active_space = other_sid;
+    g_mock_front_is_test_process = true;
+
+    EVENT_HANDLER_WINDOW_DESTROYED(source, 0);
+
+    uint32_t restored = g_mock_front_process_wid;
+    bool removed = window_manager_find_window(&g_window_manager, 95130) == NULL;
+
+    g_space_manager.focus_restore = saved_focus_restore;
+    g_window_manager.focused_window_id = saved_focused;
+    g_window_manager.last_window_id = saved_last;
+    g_mock_ax_window = NULL;
+    table_remove(&g_window_manager.window, &target.id);
+    table_remove(&g_window_manager.window, &other.id);
+    table_remove(&g_space_manager.view, &source_sid);
+    table_remove(&g_space_manager.view, &other_sid);
+    view_destroy(source_view);
+    free(source_view);
+    view_destroy(other_view);
+    free(other_view);
+
+    ANGRY_ASSERT_ALL("expected destroying the focused window to restore the previous focused window on the source space",
+                     removed,
+                     restored == target.id,
+                     restored != other.id);
+}
+
 ANGRY_TEST(recordsLastFocusedWindowOnTabHandover)
 {
     uint64_t sid = 0x7E579103ULL;
