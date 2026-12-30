@@ -1540,6 +1540,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
     ANGRY_ENTRY(doesNotReplayLostFocusSupersededByNewerFocus)                   \
     ANGRY_ENTRY(rejectsQueuedLostFocusReplayAfterNewerFocus)                   \
+    ANGRY_ENTRY(rejectsQueuedLostFocusReplayAfterNewerFocusDeferredToUnseenSpace) \
     ANGRY_ENTRY(dropsViewOfDestroyedSpace)                                      \
     ANGRY_ENTRY(removesWindowDestroyedJustBeforeItsApplication)                 \
     ANGRY_ENTRY(keepsResizeGestureMovedAfterDragReturnsNearOrigin)              \

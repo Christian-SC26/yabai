@@ -865,6 +865,80 @@ ANGRY_TEST(rejectsQueuedLostFocusReplayAfterNewerFocus)
                      replay_ignored);
 }
 
+ANGRY_TEST(rejectsQueuedLostFocusReplayAfterNewerFocusDeferredToUnseenSpace)
+{
+    uint64_t visible_sid = 0x7E578017ULL;
+    uint64_t hidden_sid = 0x7E578018ULL;
+    g_mock_active_space = visible_sid;
+    uint64_t saved_space = g_space_manager.current_space_id;
+    g_space_manager.current_space_id = visible_sid;
+    struct view *view = space_manager_find_view(&g_space_manager, visible_sid);
+    view->layout = VIEW_FLOAT;
+
+    struct application app = { .pid = getpid() };
+    GetCurrentProcess(&app.psn);
+    g_mock_front_is_test_process = true;
+    struct window old = { .id = 94072, .application = &app };
+    struct window newer = { .id = 94073, .application = &app };
+    old.id_ptr = &old.id;
+    newer.id_ptr = &newer.id;
+    table_add(&g_window_manager.window, &old.id, &old);
+    table_add(&g_window_manager.window, &newer.id, &newer);
+    angry_place_window(old.id, visible_sid);
+    angry_place_window(newer.id, hidden_sid);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    uint32_t saved_unseen = g_window_manager.unseen_focused_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    uint32_t saved_ffm = g_mouse_state.ffm_window_id;
+    g_window_manager.focused_window_id = 0;
+    g_window_manager.focused_window_request_id = 0;
+    g_window_manager.last_window_id = 0;
+    g_window_manager.unseen_focused_window_id = 0;
+    g_window_manager.focused_window_psn = (ProcessSerialNumber) { 0, 0 };
+    g_mouse_state.ffm_window_id = 0;
+
+    window_manager_add_lost_focused_event(&g_window_manager, old.id);
+    event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) newer.id, 0);
+    struct event *newer_event = g_event_loop.tail;
+    window_manager_replay_lost_focused_event(&g_window_manager, old.id);
+    struct event *replay_event = g_event_loop.tail;
+    bool queued_order = newer_event != replay_event &&
+                        newer_event->type == WINDOW_FOCUSED && newer_event->param1 == 0 &&
+                        replay_event->type == WINDOW_FOCUSED && replay_event->param1 == WINDOW_FOCUS_REPLAY &&
+                        (uint32_t)(intptr_t) replay_event->context == old.id;
+
+    EVENT_HANDLER_WINDOW_FOCUSED(newer_event->context, newer_event->param1);
+    bool newer_deferred = g_window_manager.unseen_focused_window_id == newer.id &&
+                          g_window_manager.focused_window_request_id == newer.id &&
+                          g_window_manager.focused_window_id == 0;
+    EVENT_HANDLER_WINDOW_FOCUSED(replay_event->context, replay_event->param1);
+    bool replay_ignored = g_window_manager.focused_window_id == 0 &&
+                          g_window_manager.unseen_focused_window_id == newer.id &&
+                          g_window_manager.focused_window_request_id == newer.id;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.unseen_focused_window_id = saved_unseen;
+    g_window_manager.focused_window_psn = saved_psn;
+    g_mouse_state.ffm_window_id = saved_ffm;
+    g_space_manager.current_space_id = saved_space;
+    g_mock_front_is_test_process = false;
+    table_remove(&g_window_manager.managed_window, &newer.id);
+    table_remove(&g_window_manager.managed_window, &old.id);
+    table_remove(&g_window_manager.window, &newer.id);
+    table_remove(&g_window_manager.window, &old.id);
+    view_clear(view);
+
+    ANGRY_ASSERT_ALL("expected newer focus deferred to an unseen space to beat queued lost focus replay",
+                     queued_order,
+                     newer_deferred,
+                     replay_ignored);
+}
+
 ANGRY_TEST(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)
 {
     bool saved_tabs = g_window_manager.window_native_tabs;

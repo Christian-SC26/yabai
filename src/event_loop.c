@@ -1368,6 +1368,7 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
 
     if (!is_sticky && sid && !space_is_visible(sid)) {
         debug("%s: %s %d is on invisible space %lld, skipping focus assignment\n", __FUNCTION__, window->application->name, window->id, sid);
+        g_window_manager.focused_window_request_id = window->id;
         g_window_manager.unseen_focused_window_id = window->id;
         return;
     }
