@@ -191,6 +191,103 @@ ANGRY_TEST(clearsPendingFocusRestoreAfterSpaceChange)
 }
 
 
+ANGRY_TEST(restoresSourceSpaceLastFocusedWindowAfterMinimize)
+{
+    uint64_t source_sid = 0x7E579101ULL;
+    uint64_t other_sid = 0x7E579102ULL;
+    struct application app = { .pid = 95110, .name = "focus_source" };
+    struct application other_app = { .pid = 95111, .name = "focus_other" };
+    AXUIElementRef mock_ref = (AXUIElementRef) CFSTR("focus-mock");
+    struct window source = { .id = 95110, .application = &app, .ref = mock_ref };
+    struct window target = { .id = 95111, .application = &app, .ref = mock_ref };
+    struct window other = { .id = 95112, .application = &other_app, .ref = mock_ref };
+    source.id_ptr = &source.id;
+
+    bool saved_focus_restore = g_space_manager.focus_restore;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    int saved_minimized_count = g_window_manager.minimized_window_count;
+    uint32_t saved_minimized_stack[array_count(g_window_manager.minimized_window_stack)];
+    memcpy(saved_minimized_stack, g_window_manager.minimized_window_stack, sizeof(saved_minimized_stack));
+
+    table_add(&g_window_manager.window, &source.id, &source);
+    table_add(&g_window_manager.window, &target.id, &target);
+    table_add(&g_window_manager.window, &other.id, &other);
+    angry_place_window(source.id, source_sid);
+    angry_place_window(target.id, source_sid);
+    angry_place_window(other.id, other_sid);
+
+    struct view *source_view = space_manager_find_view(&g_space_manager, source_sid);
+    struct view *other_view = space_manager_find_view(&g_space_manager, other_sid);
+    source_view->last_focused_wid = target.id;
+    other_view->last_focused_wid = other.id;
+
+    g_space_manager.focus_restore = true;
+    g_window_manager.focused_window_id = source.id;
+    g_window_manager.last_window_id = other.id;
+    g_mock_active_space = other_sid;
+    g_mock_front_is_test_process = true;
+    g_mock_ax_window = mock_ref;
+
+    EVENT_HANDLER_WINDOW_MINIMIZED(&source, 0);
+
+    uint32_t restored = g_mock_front_process_wid;
+    bool minimized = window_check_flag(&source, WINDOW_MINIMIZE);
+
+    g_space_manager.focus_restore = saved_focus_restore;
+    g_window_manager.focused_window_id = saved_focused;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.minimized_window_count = saved_minimized_count;
+    memcpy(g_window_manager.minimized_window_stack, saved_minimized_stack, sizeof(saved_minimized_stack));
+    g_mock_ax_window = NULL;
+    table_remove(&g_window_manager.window, &source.id);
+    table_remove(&g_window_manager.window, &target.id);
+    table_remove(&g_window_manager.window, &other.id);
+    table_remove(&g_space_manager.view, &source_sid);
+    table_remove(&g_space_manager.view, &other_sid);
+    view_destroy(source_view);
+    free(source_view);
+    view_destroy(other_view);
+    free(other_view);
+    if (source.role) CFRelease(source.role);
+    if (source.subrole) CFRelease(source.subrole);
+    if (source.identifier) CFRelease(source.identifier);
+    if (source.title) CFRelease(source.title);
+
+    ANGRY_ASSERT_ALL("expected minimizing a window to restore the last focused window of the source space, not the other display space's global last window",
+                     minimized,
+                     restored == target.id,
+                     restored != other.id);
+}
+
+ANGRY_TEST(recordsLastFocusedWindowOnTabHandover)
+{
+    uint64_t sid = 0x7E579103ULL;
+    struct application app = { .pid = 95120, .name = "tab_handover" };
+    struct window from = { .id = 95120, .application = &app, .opacity = 1.0f };
+    struct window to = { .id = 95121, .application = &app, .opacity = 1.0f };
+    angry_place_window(to.id, sid);
+
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+    g_window_manager.focused_window_id = from.id;
+    tabbed_window_hand_over_focus(&from, &to);
+
+    bool handed_over = g_window_manager.focused_window_id == to.id;
+    struct view *view = table_find(&g_space_manager.view, &sid);
+    bool remembered = view && view->last_focused_wid == to.id;
+
+    g_window_manager.focused_window_id = saved_focused;
+    if (view) {
+        table_remove(&g_space_manager.view, &sid);
+        view_destroy(view);
+        free(view);
+    }
+
+    ANGRY_ASSERT_ALL("expected a tab handover to record the incoming tab as the space's last focused window",
+                     handed_over,
+                     remembered);
+}
+
 ANGRY_TEST(ignoresFencelessLiveResizeStepAfterSplitHasMoved)
 {
     struct application app = {0};

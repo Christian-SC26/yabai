@@ -161,3 +161,41 @@ ANGRY_TEST(serializesWindowIdentifierInQueryOutput) {
                      strstr(buf, "\"id\":201"),
                      strstr(buf, "\"identifier\":\"com_apple_SwiftUI_Settings_window\""));
 }
+
+ANGRY_TEST(identifiesPictureInPictureWindowByOversizedBounds)
+{
+    g_mock_window_bounds_active = true;
+    g_mock_window_screen_bounds = CGRectMake(0, 0, 800, 600);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 800, 600);
+    bool same = window_is_pip(95210);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 801.5f, 600);
+    bool wider = window_is_pip(95210);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 800, 601.5f);
+    bool taller = window_is_pip(95210);
+
+    g_mock_window_screen_bounds = CGRectMake(0, 0, 800, 600);
+    g_mock_window_bounds = CGRectMake(0, 0, 800, 600);
+    g_mock_window_screen_bounds_error = kCGErrorFailure;
+    bool screen_error = window_is_pip(95210);
+    g_mock_window_screen_bounds_error = kCGErrorSuccess;
+
+    g_mock_window_bounds = CGRectMake(0, 0, 0, 0);
+    bool empty = window_is_pip(95210);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 900, 700);
+    g_mock_window_bounds_error = kCGErrorFailure;
+    bool bounds_error = window_is_pip(95210);
+    g_mock_window_bounds_error = kCGErrorSuccess;
+    g_mock_window_bounds_active = false;
+
+    ANGRY_ASSERT_ALL("expected is-pip to be true only when window bounds exceed its screen by more than one point",
+                     !same,
+                     wider,
+                     taller,
+                     !screen_error,
+                     !empty,
+                     !bounds_error);
+}

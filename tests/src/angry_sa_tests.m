@@ -388,3 +388,64 @@ ANGRY_TEST(requiresAllThreeProcessUidsToMatchSudoUser)
                      !scripting_addition_proc_owned_by_uid(&foreign_euid, 501),
                      !scripting_addition_proc_owned_by_uid(NULL, 501));
 }
+
+static int angry_scripting_addition_status(const char *version, uint32_t attrib, char *out, size_t out_len)
+{
+    char old_sock[MAXLEN];
+    memcpy(old_sock, g_sa_socket_file, sizeof(old_sock));
+    char *old_user_value = getenv("USER");
+    char old_user[256] = {0};
+    bool had_user = old_user_value != NULL;
+    if (had_user) snprintf(old_user, sizeof(old_user), "%s", old_user_value);
+
+    const char *user = "yabai_angry_status";
+    setenv("USER", user, 1);
+    snprintf(g_sa_socket_file, sizeof(g_sa_socket_file), SA_SOCKET_PATH_FMT, user);
+    unlink(g_sa_socket_file);
+
+    struct angry_sa_server server;
+    if (version) angry_sa_server_begin_handshake(&server, version, attrib);
+
+    int pipefd[2];
+    bool piped = pipe(pipefd) == 0;
+    fflush(stdout);
+    int saved_stdout = dup(STDOUT_FILENO);
+    if (piped) {
+        dup2(pipefd[1], STDOUT_FILENO);
+        close(pipefd[1]);
+    }
+
+    int code = scripting_addition_status();
+
+    fflush(stdout);
+    if (piped) {
+        dup2(saved_stdout, STDOUT_FILENO);
+        ssize_t n = read(pipefd[0], out, out_len - 1);
+        close(pipefd[0]);
+        out[n > 0 ? n : 0] = '\0';
+    } else {
+        if (out_len) out[0] = '\0';
+    }
+    close(saved_stdout);
+
+    if (version) angry_sa_server_end(&server);
+    if (had_user) setenv("USER", old_user, 1); else unsetenv("USER");
+    memcpy(g_sa_socket_file, old_sock, sizeof(old_sock));
+    unlink(g_sa_socket_file);
+    return code;
+}
+
+ANGRY_TEST(reportsScriptingAdditionStatusFromHandshake)
+{
+    char healthy[256] = {0}, outdated[256] = {0}, unsupported[256] = {0}, missing[256] = {0};
+    int healthy_code = angry_scripting_addition_status(OSAX_VERSION, OSAX_ATTRIB_ALL, healthy, sizeof(healthy));
+    int outdated_code = angry_scripting_addition_status("0.0.0", OSAX_ATTRIB_ALL, outdated, sizeof(outdated));
+    int unsupported_code = angry_scripting_addition_status(OSAX_VERSION, 0, unsupported, sizeof(unsupported));
+    int missing_code = angry_scripting_addition_status(NULL, 0, missing, sizeof(missing));
+
+    ANGRY_ASSERT_ALL("expected --check-sa status to report healthy, outdated, unsupported, and missing payloads",
+                     healthy_code == 0 && strstr(healthy, "loaded and healthy") != NULL,
+                     outdated_code == 1 && strstr(outdated, "outdated payload") != NULL,
+                     unsupported_code == 1 && strstr(unsupported, "missing support") != NULL,
+                     missing_code == 1 && strstr(missing, "not loaded") != NULL);
+}

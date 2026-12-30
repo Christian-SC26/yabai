@@ -115,6 +115,30 @@ ANGRY_TEST(parsesResizeHandleForCardinalAndCornerDirections) {
                      abs_h == HANDLE_ABS);
 }
 
+ANGRY_TEST(parsesResizeAmountsInPointsAndPercentOfExtent) {
+    float amount = 0.0f;
+    bool points = parse_resize_amount("25.5", 1000.0f, &amount) && amount == 25.5f;
+    bool percent = parse_resize_amount("25%", 1000.0f, &amount) && amount == 250.0f;
+    bool negative = parse_resize_amount("-10%", 800.0f, &amount) && amount == -80.0f;
+    bool malformed = !parse_resize_amount("10%%", 800.0f, &amount) &&
+                     !parse_resize_amount("abc", 800.0f, &amount);
+
+    char handle[MAXLEN] = {0};
+    float dx = 0.0f, dy = 0.0f;
+    struct window win = { .id = angry_test_window() };
+    bool parsed = parse_resize_value("top:10%:5", &win, handle, &dx, &dy);
+    CGRect bounds = CGDisplayBounds(window_display_id(win.id));
+
+    ANGRY_ASSERT_ALL("expected resize amounts to accept points and display percentages and reject malformed values",
+                     points,
+                     percent,
+                     negative,
+                     malformed,
+                     parsed && string_equals(handle, "top"),
+                     fabs((double)dx - bounds.size.width * 0.10) < 0.01,
+                     fabs((double)dy - 5.0) < 0.001);
+}
+
 ANGRY_TEST(parsesLabelValidatingReservedIdentifiers) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
@@ -700,4 +724,37 @@ ANGRY_TEST(parsesRuleSpecifyingIdentifierFilter)
     rule_destroy(&r);
     fclose(f);
     ANGRY_ASSERT_ALL("parse_rule failed to parse an identifier matcher", ok, flagged, stored);
+}
+
+ANGRY_TEST(deminimizesLastMinimizedWindowAndFocusesIt)
+{
+    struct application app = { .pid = getpid(), .name = "deminimize_app" };
+    AXUIElementRef ref = AXUIElementCreateApplication(getpid());
+    struct window win = { .id = 95201, .application = &app, .ref = ref };
+    window_set_flag(&win, WINDOW_MINIMIZE);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    int saved_count = g_window_manager.minimized_window_count;
+    uint32_t saved_stack[array_count(g_window_manager.minimized_window_stack)];
+    memcpy(saved_stack, g_window_manager.minimized_window_stack, sizeof(saved_stack));
+    window_manager_push_minimized_window(&g_window_manager, win.id);
+
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "window\0--deminimize\0last\0\0";
+    handle_message(f, msg);
+    fclose(f);
+
+    bool deminimized = strcmp(g_mock_ax_bool_attribute, "AXMinimized") == 0 && !g_mock_ax_bool_value;
+    bool focused = g_mock_front_process_wid == win.id;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_window_manager.minimized_window_count = saved_count;
+    memcpy(g_window_manager.minimized_window_stack, saved_stack, sizeof(saved_stack));
+    CFRelease(ref);
+
+    ANGRY_ASSERT_ALL("expected --deminimize last to restore the most recently minimized window and focus it",
+                     deminimized,
+                     focused,
+                     strstr(buf, "error") == NULL);
 }

@@ -503,6 +503,37 @@ uint64_t SLSManagedDisplayGetCurrentSpace(int cid, CFStringRef uuid)
     return r ? r(cid, uuid) : 0;
 }
 
+static bool g_mock_window_bounds_active;
+static CGError g_mock_window_bounds_error;
+static CGRect g_mock_window_bounds;
+static CGError g_mock_window_screen_bounds_error;
+static CGRect g_mock_window_screen_bounds;
+CGError SLSGetWindowBounds(int cid, uint32_t wid, CGRect *frame)
+{
+    if (g_mock_window_bounds_active) {
+        if (g_mock_window_bounds_error != kCGErrorSuccess) return g_mock_window_bounds_error;
+        if (frame) *frame = g_mock_window_bounds;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, uint32_t, CGRect *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetWindowBounds");
+    return r ? r(cid, wid, frame) : kCGErrorFailure;
+}
+
+CGError SLSGetScreenRectForWindow(int cid, uint32_t wid, CGRect *rect)
+{
+    if (g_mock_window_bounds_active) {
+        if (g_mock_window_screen_bounds_error != kCGErrorSuccess) return g_mock_window_screen_bounds_error;
+        if (rect) *rect = g_mock_window_screen_bounds;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, uint32_t, CGRect *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetScreenRectForWindow");
+    return r ? r(cid, wid, rect) : kCGErrorFailure;
+}
+
 //
 // NOTE: a test can put single windows on spaces of its own; any other window
 // is on the fake active space when there is one, and where WindowServer says
@@ -852,6 +883,9 @@ struct angry_sa_server
     pthread_t thread;
     char payload[1024];
     int length;
+    bool handshake;
+    char handshake_version[64];
+    uint32_t handshake_attrib;
 };
 
 static bool g_mock_sa_skip_shadow;
@@ -864,6 +898,15 @@ static void *angry_sa_server_run(void *context)
     int client = accept(server->fd, NULL, NULL);
     if (client == -1) return NULL;
     server->length = (int)recv(client, server->payload, sizeof(server->payload), 0);
+    if (server->handshake) {
+        char reply[128] = {0};
+        size_t version_len = strlen(server->handshake_version) + 1;
+        memcpy(reply, server->handshake_version, version_len);
+        memcpy(reply + version_len, &server->handshake_attrib, sizeof(uint32_t));
+        send(client, reply, version_len + sizeof(uint32_t), 0);
+        close(client);
+        return NULL;
+    }
     char done = 1;
     send(client, &done, 1, 0);
     close(client);
@@ -874,9 +917,8 @@ static void *angry_sa_server_run(void *context)
     return NULL;
 }
 
-static void angry_sa_server_begin(struct angry_sa_server *server)
+static void angry_sa_server_prepare(struct angry_sa_server *server)
 {
-    memset(server, 0, sizeof(*server));
     unlink(g_sa_socket_file);
     struct sockaddr_un addr = { .sun_family = AF_UNIX };
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", g_sa_socket_file);
@@ -884,6 +926,21 @@ static void angry_sa_server_begin(struct angry_sa_server *server)
     bind(server->fd, (struct sockaddr *) &addr, sizeof(addr));
     listen(server->fd, 1);
     pthread_create(&server->thread, NULL, angry_sa_server_run, server);
+}
+
+static void angry_sa_server_begin(struct angry_sa_server *server)
+{
+    memset(server, 0, sizeof(*server));
+    angry_sa_server_prepare(server);
+}
+
+static void angry_sa_server_begin_handshake(struct angry_sa_server *server, const char *version, uint32_t attrib)
+{
+    memset(server, 0, sizeof(*server));
+    server->handshake = true;
+    snprintf(server->handshake_version, sizeof(server->handshake_version), "%s", version);
+    server->handshake_attrib = attrib;
+    angry_sa_server_prepare(server);
 }
 
 static void angry_sa_server_end(struct angry_sa_server *server)
@@ -1798,7 +1855,14 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(matchesWindowByCachedAccessibilityIdentifier)                   \
     ANGRY_ENTRY(formatsWindowIdentifierUsingTemporaryStorage)                   \
     ANGRY_ENTRY(readsAccessibilityIdentifierFromWindowElement)                  \
-    ANGRY_ENTRY(serializesWindowIdentifierInQueryOutput)
+    ANGRY_ENTRY(serializesWindowIdentifierInQueryOutput)                       \
+    ANGRY_ENTRY(restoresSourceSpaceLastFocusedWindowAfterMinimize)             \
+    ANGRY_ENTRY(recordsLastFocusedWindowOnTabHandover)                         \
+    ANGRY_ENTRY(clearsStaleTileOnMouseUpFlagDuringSpaceValidation)             \
+    ANGRY_ENTRY(parsesResizeAmountsInPointsAndPercentOfExtent)                 \
+    ANGRY_ENTRY(deminimizesLastMinimizedWindowAndFocusesIt)                    \
+    ANGRY_ENTRY(identifiesPictureInPictureWindowByOversizedBounds)             \
+    ANGRY_ENTRY(reportsScriptingAdditionStatusFromHandshake)
 
 static struct test {
     char *name;
@@ -1872,6 +1936,11 @@ static void tests_reset_shared_state(void)
     g_mock_ax_fullscreen_button = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
+    g_mock_window_bounds_active = false;
+    g_mock_window_bounds_error = kCGErrorSuccess;
+    g_mock_window_bounds = CGRectZero;
+    g_mock_window_screen_bounds_error = kCGErrorSuccess;
+    g_mock_window_screen_bounds = CGRectZero;
     g_mock_dispatch_after = false;
     g_mock_dispatch_after_count = 0;
     g_mock_window_at_point_active = false;

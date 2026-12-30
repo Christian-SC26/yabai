@@ -2676,15 +2676,56 @@ ANGRY_TEST(keepsWindowWaitingForMouseUpOutOfManagement)
 
 ANGRY_TEST(clearsTileOnMouseUpFlagWhenDragFinishes)
 {
-    struct window win = { .id = 95502 };
+    uint64_t sid = 0x7E579001ULL;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = 4410, .name = "drag_app" };
+    struct window win = { .id = 95502, .application = &app, .is_root = true,
+                          .ref = (AXUIElementRef)CFRetain(CFSTR("dummy")) };
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
     window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
-    window_manager_add_window(&g_window_manager, &win);
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, sid);
 
     tile_windows_created_during_drag();
     bool cleared = !window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    bool managed = window_manager_find_managed_window(&g_window_manager, &win) == view;
+    int window_count = view->root ? view->root->window_count : 0;
 
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
     table_remove(&g_window_manager.window, &win.id);
-    ANGRY_ASSERT(cleared, "expected MOUSE_UP housekeeping to clear the deferred tiling flag");
+    CFRelease(win.ref);
+    ANGRY_ASSERT_ALL("expected MOUSE_UP housekeeping to clear the deferred tiling flag and tile the eligible window",
+                     cleared,
+                     managed,
+                     window_count == 1);
+}
+
+ANGRY_TEST(clearsStaleTileOnMouseUpFlagDuringSpaceValidation)
+{
+    uint64_t sid = 0x7E579002ULL;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = 4411, .name = "stale_drag_app" };
+    struct window win = { .id = 95503, .application = &app, .is_root = true,
+                          .ref = (AXUIElementRef)CFRetain(CFSTR("dummy")) };
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+    window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, sid);
+
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, view, &win.id, 1);
+    bool cleared = !window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    bool managed = window_manager_find_managed_window(&g_window_manager, &win) == view;
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    CFRelease(win.ref);
+    ANGRY_ASSERT_ALL("expected validation to clear a deferred tiling flag left behind after the mouse button came up",
+                     cleared,
+                     managed);
 }
 
 ANGRY_TEST(matchesWindowByCachedAccessibilityIdentifier)
