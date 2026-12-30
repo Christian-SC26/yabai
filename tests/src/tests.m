@@ -1576,6 +1576,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(setsNormalWindowOpacityDirectly)                                \
     ANGRY_ENTRY(remembersRequestedWindowLayer)                                  \
     ANGRY_ENTRY(findsRankOfWindowInWindowList)                                  \
+    ANGRY_ENTRY(skipsStickyAndIneligibleWindowsWhenFindingFocusableWindow)      \
     ANGRY_ENTRY(createsWindowProxySkippingNullImage)                            \
     ANGRY_ENTRY(destroysWindowProxyCleaningUpResources)                         \
     ANGRY_ENTRY(processesWindowAnimationListStepInThreadProc)                  \

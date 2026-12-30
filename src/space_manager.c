@@ -1,4 +1,5 @@
 extern struct window_manager g_window_manager;
+extern struct process_manager g_process_manager;
 extern struct event_loop g_event_loop;
 extern int g_connection;
 
@@ -1328,7 +1329,9 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
     if (by_user) {
         __atomic_store_n(&g_mission_control_user_space_focus_time, now, __ATOMIC_RELEASE);
     }
-    if (!window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, sid, 1, 0)) {
+
+    bool has_focusable_window = window_manager_find_focusable_window_on_space(&g_window_manager, sid) != NULL;
+    if (!has_focusable_window) {
         __atomic_store_n(&__last_empty_space_focus_time, now, __ATOMIC_RELEASE);
     }
 
@@ -1336,6 +1339,15 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
     if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration, g_space_manager.space_animation)) {
         if (cur_did != new_did) {
             display_manager_focus_display(new_did, sid);
+        } else if (!has_focusable_window) {
+            //
+            // NOTE: a same-display switch only swaps the visible space; it never changes the
+            // frontmost application. If the destination space has no focusable window (sticky
+            // windows such as an Arc PiP are skipped), the previously frontmost application
+            // keeps its key window on the old space, and macOS bounces back to it. Drop the
+            // front process to Finder with no key window so we land on the empty space instead.
+            //
+            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
         }
     } else {
         if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_SCRIPTING_ADDITION;
@@ -1381,13 +1393,19 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
         return result;
     }
 
-    __atomic_store_n(&__last_space_change_time, read_os_timer(), __ATOMIC_RELEASE);
-    if (!window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, sid, 1, 0)) {
-        __atomic_store_n(&__last_empty_space_focus_time, read_os_timer(), __ATOMIC_RELEASE);
+    uint64_t now = read_os_timer();
+    __atomic_store_n(&__last_space_change_time, now, __ATOMIC_RELEASE);
+
+    bool has_focusable_window = window_manager_find_focusable_window_on_space(&g_window_manager, sid) != NULL;
+    if (!has_focusable_window) {
+        __atomic_store_n(&__last_empty_space_focus_time, now, __ATOMIC_RELEASE);
     }
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
     if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration, g_space_manager.space_animation)) {
+        if (!has_focusable_window) {
+            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
+        }
         return SPACE_OP_ERROR_SUCCESS;
     }
 
