@@ -2666,6 +2666,47 @@ ANGRY_TEST(dropsLingeringFloatWhenWindowIsTrackedAgain)
     ANGRY_ASSERT(dropped, "expected tracking a window again to drop its lingering floating window record");
 }
 
+ANGRY_TEST(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)
+{
+    uint64_t hidden_sid = 0x7E579201ULL;
+    uint64_t visible_sid = 0x7E579202ULL;
+    struct lingering_window *saved_lingering = g_window_manager.lingering_float_window;
+    bool saved_hidden_float_follows_space = g_window_manager.hidden_float_follows_space;
+    g_window_manager.lingering_float_window = NULL;
+    g_window_manager.hidden_float_follows_space = true;
+    g_mock_active_space = visible_sid;
+
+    angry_place_window(95510, hidden_sid);
+    angry_set_window_owner(95510, 77);
+    angry_set_window_ordered_in(95510, 0);
+    buf_push(g_window_manager.lingering_float_window, ((struct lingering_window) { .id = 95510, .connection = 77 }));
+
+    angry_set_window_owner(95511, 88);
+    buf_push(g_window_manager.lingering_float_window, ((struct lingering_window) { .id = 95511, .connection = 77 }));
+
+    struct application app = { .pid = 4412, .name = "hidden_float_app", .is_hidden = true };
+    struct window win = { .id = 95512, .application = &app, .is_eligible = true };
+    window_set_flag(&win, WINDOW_FLOAT);
+    angry_place_window(win.id, hidden_sid);
+    angry_set_window_ordered_in(win.id, 0);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    int bridged_before = g_mock_bridged_operation_count;
+    window_manager_move_hidden_float_windows_to_visible_space(&g_window_manager);
+    int moved = g_mock_bridged_operation_count - bridged_before;
+    bool pruned = buf_len(g_window_manager.lingering_float_window) == 1 &&
+                  g_window_manager.lingering_float_window[0].id == 95510;
+
+    table_remove(&g_window_manager.window, &win.id);
+    buf_free(g_window_manager.lingering_float_window);
+    g_window_manager.lingering_float_window = saved_lingering;
+    g_window_manager.hidden_float_follows_space = saved_hidden_float_follows_space;
+
+    ANGRY_ASSERT_ALL("expected hidden floating windows to follow the visible space while dead lingering owners are pruned",
+                     pruned,
+                     moved == 2);
+}
+
 ANGRY_TEST(keepsWindowWaitingForMouseUpOutOfManagement)
 {
     struct window win = { .is_root = true };
@@ -2715,6 +2756,12 @@ ANGRY_TEST(clearsStaleTileOnMouseUpFlagDuringSpaceValidation)
     table_add(&g_window_manager.window, &win.id, &win);
     angry_place_window(win.id, sid);
 
+    g_mock_left_mouse_button_down = true;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, view, &win.id, 1);
+    bool held = window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP) &&
+                window_manager_find_managed_window(&g_window_manager, &win) == NULL;
+
+    g_mock_left_mouse_button_down = false;
     window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, view, &win.id, 1);
     bool cleared = !window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
     bool managed = window_manager_find_managed_window(&g_window_manager, &win) == view;
@@ -2723,7 +2770,8 @@ ANGRY_TEST(clearsStaleTileOnMouseUpFlagDuringSpaceValidation)
     space_manager_untile_window(view, &win);
     table_remove(&g_window_manager.window, &win.id);
     CFRelease(win.ref);
-    ANGRY_ASSERT_ALL("expected validation to clear a deferred tiling flag left behind after the mouse button came up",
+    ANGRY_ASSERT_ALL("expected validation to keep the flag while the button is held and clear it after release",
+                     held,
                      cleared,
                      managed);
 }

@@ -312,6 +312,14 @@ CGError CGWarpMouseCursorPosition(CGPoint point)
     return kCGErrorSuccess;
 }
 
+static bool g_mock_left_mouse_button_down;
+static int g_mock_button_state_calls;
+bool CGEventSourceButtonState(CGEventSourceStateID stateID, CGMouseButton button)
+{
+    ++g_mock_button_state_calls;
+    return g_mock_left_mouse_button_down;
+}
+
 static int g_mock_event_post_count;
 void CGEventPost(CGEventTapLocation tap, CGEventRef event)
 {
@@ -567,6 +575,27 @@ static int g_mock_window_space_count;
 static void angry_place_window(uint32_t wid, uint64_t sid)
 {
     g_mock_window_space[g_mock_window_space_count++] = (typeof(g_mock_window_space[0])) { wid, sid };
+}
+
+static struct { uint32_t wid; int connection; } g_mock_window_owner[8];
+static int g_mock_window_owner_count;
+
+static void angry_set_window_owner(uint32_t wid, int connection)
+{
+    g_mock_window_owner[g_mock_window_owner_count++] = (typeof(g_mock_window_owner[0])) { wid, connection };
+}
+
+CGError SLSGetWindowOwner(int cid, uint32_t wid, int *wcid)
+{
+    for (int i = 0; i < g_mock_window_owner_count; ++i) {
+        if (g_mock_window_owner[i].wid != wid) continue;
+        if (wcid) *wcid = g_mock_window_owner[i].connection;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, uint32_t, int *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetWindowOwner");
+    return r ? r(cid, wid, wcid) : kCGErrorFailure;
 }
 
 CFArrayRef SLSCopySpacesForWindows(int cid, int selector, CFArrayRef window_list)
@@ -1862,7 +1891,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(parsesResizeAmountsInPointsAndPercentOfExtent)                 \
     ANGRY_ENTRY(deminimizesLastMinimizedWindowAndFocusesIt)                    \
     ANGRY_ENTRY(identifiesPictureInPictureWindowByOversizedBounds)             \
-    ANGRY_ENTRY(reportsScriptingAdditionStatusFromHandshake)
+    ANGRY_ENTRY(reportsScriptingAdditionStatusFromHandshake)                   \
+    ANGRY_ENTRY(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)
 
 static struct test {
     char *name;
@@ -1907,10 +1937,13 @@ static void tests_reset_shared_state(void)
     g_mock_front_process_count = 0;
     g_mock_front_process_wid = 0;
     g_mock_cursor_warp_count = 0;
+    g_mock_left_mouse_button_down = false;
+    g_mock_button_state_calls = 0;
     g_mock_event_post_count = 0;
     g_mock_current_space_set = 0;
     g_mock_window_ordered_in_count = 0;
     g_mock_window_space_count = 0;
+    g_mock_window_owner_count = 0;
     g_mock_mouse_event_count = 0;
     g_mock_front_is_test_process = false;
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));
