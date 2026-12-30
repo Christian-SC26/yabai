@@ -2649,3 +2649,40 @@ ANGRY_TEST(appliesWindowLayerWithoutLoopingOnCyclicRelations)
                      server.calls[1].wid == 94131,
                      server.calls[1].layer == LAYER_NORMAL);
 }
+
+ANGRY_TEST(dropsLingeringFloatWhenWindowIsTrackedAgain)
+{
+    struct lingering_window *saved = g_window_manager.lingering_float_window;
+    g_window_manager.lingering_float_window = NULL;
+    buf_push(g_window_manager.lingering_float_window, ((struct lingering_window) { .id = 95501, .connection = 77 }));
+
+    struct window win = { .id = 95501 };
+    window_manager_add_window(&g_window_manager, &win);
+    bool dropped = buf_len(g_window_manager.lingering_float_window) == 0;
+
+    table_remove(&g_window_manager.window, &win.id);
+    buf_free(g_window_manager.lingering_float_window);
+    g_window_manager.lingering_float_window = saved;
+    ANGRY_ASSERT(dropped, "expected tracking a window again to drop its lingering floating window record");
+}
+
+ANGRY_TEST(keepsWindowWaitingForMouseUpOutOfManagement)
+{
+    struct window win = { .is_root = true };
+    window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    bool manage = window_manager_should_manage_window(&win);
+    ANGRY_ASSERT(!manage, "expected a window created during a drag to wait for mouse up before tiling");
+}
+
+ANGRY_TEST(clearsTileOnMouseUpFlagWhenDragFinishes)
+{
+    struct window win = { .id = 95502 };
+    window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    window_manager_add_window(&g_window_manager, &win);
+
+    tile_windows_created_during_drag();
+    bool cleared = !window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+
+    table_remove(&g_window_manager.window, &win.id);
+    ANGRY_ASSERT(cleared, "expected MOUSE_UP housekeeping to clear the deferred tiling flag");
+}

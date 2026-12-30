@@ -192,6 +192,12 @@ static inline bool configure_settings_and_acquire_lock(void)
         return false;
     }
 
+    // NOTE: macOS deletes old files in /tmp. Then the lock-file is new, and the lock does not find the other instance.
+    if (message_loop_is_active(g_socket_file)) {
+        warn("yabai: another instance of yabai is already running! abort..\n");
+        return false;
+    }
+
     return true;
 }
 #pragma clang diagnostic pop

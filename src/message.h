@@ -2,6 +2,7 @@
 #define MESSAGE_H
 
 void handle_message(FILE *rsp, char *message);
+bool message_loop_is_active(char *socket_path);
 bool message_loop_begin(char *socket_path);
 
 #endif

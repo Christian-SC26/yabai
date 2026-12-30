@@ -112,6 +112,7 @@ struct mouse_state
     bool scroll_pending;
     enum mouse_mode drop_action;
     enum mouse_mode current_action;
+    bool left_button_down;
     CGPoint down_location;
     CGPoint origin_location;
     uint64_t last_moved_time;
@@ -150,6 +151,7 @@ static char *mouse_mode_str[] =
 void mouse_window_info_populate(struct mouse_state *ms, struct mouse_window_info *info);
 bool mouse_gesture_moved(struct mouse_state *ms, CGPoint point);
 enum mouse_drop_action mouse_determine_drop_action(struct mouse_state *ms, struct window_node *src_node, struct window *dst_window, CGPoint point);
+void mouse_clear_feedback(struct mouse_state *ms);
 void mouse_drop_action_stack(struct window_manager *wm, struct view *src_view, struct window *src_window, struct view *dst_view, struct window *dst_window);
 void mouse_drop_action_swap(struct window_manager *wm, struct view *src_view, struct window_node *src_node, struct window *src_window, struct view *dst_view, struct window_node *dst_node, struct window *dst_window);
 void mouse_drop_action_warp(struct window_manager *wm, struct view *src_view, struct window_node *src_node, struct window *src_window, struct view *dst_view, struct window_node *dst_node, struct window *dst_window, enum window_node_split split, enum window_node_child child);

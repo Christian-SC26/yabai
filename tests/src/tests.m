@@ -1776,7 +1776,21 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(appliesWindowLayerSafelyWhenAssociatedWindowsEmpty)             \
     ANGRY_ENTRY(appliesWindowLayerSafelyWhenQueryOrIteratorIsNull)              \
     ANGRY_ENTRY(appliesWindowLayerToNestedChildrenWithinRelationBounds)         \
-    ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)
+    ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)             \
+    ANGRY_ENTRY(configuresFocusRestoreOnOffAndReportsIt)                        \
+    ANGRY_ENTRY(recordsLastFocusedWindowOnSpaceView)                            \
+    ANGRY_ENTRY(restoresRememberedFocusedWindowOnSpace)                         \
+    ANGRY_ENTRY(clearsPendingFocusRestoreAfterSpaceChange)                      \
+    ANGRY_ENTRY(configuresHiddenFloatFollowsSpaceOnOffAndReportsIt)             \
+    ANGRY_ENTRY(dropsLingeringFloatWhenWindowIsTrackedAgain)                    \
+    ANGRY_ENTRY(clearsDragFeedbackWhenItsWindowNodeIsFreed)                     \
+    ANGRY_ENTRY(clearsDragFeedbackWhenItsContentMovesToParent)                  \
+    ANGRY_ENTRY(keepsFullscreenZoomWhenRootChildSplits)                          \
+    ANGRY_ENTRY(keepsFullscreenZoomWhenDeeperNodeSplits)                         \
+    ANGRY_ENTRY(movesParentZoomToNewParentWhenDeeperNodeSplits)                  \
+    ANGRY_ENTRY(keepsWindowWaitingForMouseUpOutOfManagement)                    \
+    ANGRY_ENTRY(clearsTileOnMouseUpFlagWhenDragFinishes)                        \
+    ANGRY_ENTRY(detectsActiveMessageLoopSocket)
 
 static struct test {
     char *name;
@@ -1869,6 +1883,8 @@ static void tests_reset_shared_state(void)
     g_mouse_state.ffm_window_id = 0;
     g_mouse_state.ffm_pending_window_id = 0;
     g_mouse_state.ffm_pending_display_id = 0;
+    g_mouse_state.feedback_node = NULL;
+    g_mouse_state.left_button_down = false;
     g_mock_dock_window_layer18 = false;
     g_mock_posted_event_count = 0;
     g_angry_failed_part = NULL;

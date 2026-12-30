@@ -535,6 +535,23 @@ ANGRY_TEST(configuresFocusFollowsMouseDelayWithFloatAndInt) {
                      strstr(err2, "unknown value") != NULL);
 }
 
+ANGRY_TEST(detectsActiveMessageLoopSocket)
+{
+    char *path = "/tmp/yabai_test_angry_active_sock.socket";
+    unlink(path);
+    bool before = message_loop_is_active(path);
+    bool started = message_loop_begin(path);
+    bool active = message_loop_is_active(path);
+    g_message_loop.is_running = false;
+    close(g_message_loop.sockfd);
+    unlink(path);
+    ANGRY_ASSERT_ALL("expected message_loop_is_active to detect a listening yabai socket",
+                     !before,
+                     started,
+                     active);
+}
+
+
 ANGRY_TEST(configuresScrollEdgeSwitchOnAndOff) {
     bool saved = g_window_manager.scroll_edge_switch;
     window_manager_set_scroll_edge_switch(&g_window_manager, false);
@@ -603,4 +620,68 @@ ANGRY_TEST(escapesLabelsInJson) {
     ANGRY_ASSERT_ALL("labels and scratchpad names must be escaped",
                      strstr(buf, "\"label\":\"a\\\"b\"") != NULL,
                      strstr(buf, "\"scratchpad\":\"c\\\\d\"") != NULL);
+}
+
+ANGRY_TEST(configuresFocusRestoreOnOffAndReportsIt)
+{
+    bool saved = g_space_manager.focus_restore;
+    g_space_manager.focus_restore = false;
+
+    char q0[64] = {0}, q1[64] = {0}, q2[64] = {0}, err[256] = {0}, sink[128] = {0};
+    char query[] = "config\0focus_restore\0\0";
+    char set_on[] = "config\0focus_restore\0on\0\0";
+    char set_off[] = "config\0focus_restore\0off\0\0";
+    char set_bad[] = "config\0focus_restore\0maybe\0\0";
+
+    FILE *f;
+    f = fmemopen(q0, sizeof(q0), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_on); fclose(f);
+    bool enabled_on = g_space_manager.focus_restore;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_off); fclose(f);
+    bool enabled_off = g_space_manager.focus_restore;
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(err, sizeof(err), "w"); handle_message(f, set_bad); fclose(f);
+
+    g_space_manager.focus_restore = saved;
+
+    ANGRY_ASSERT_ALL("expected focus_restore to report off by default, toggle on/off, and reject unknown values",
+                     strcmp(q0, "off\n") == 0,
+                     enabled_on == true,
+                     strcmp(q1, "on\n") == 0,
+                     enabled_off == false,
+                     strcmp(q2, "off\n") == 0,
+                     strstr(err, "unknown value") != NULL);
+}
+
+ANGRY_TEST(configuresHiddenFloatFollowsSpaceOnOffAndReportsIt)
+{
+    bool saved = g_window_manager.hidden_float_follows_space;
+    g_window_manager.hidden_float_follows_space = false;
+
+    char q0[64] = {0}, q1[64] = {0}, q2[64] = {0}, err[256] = {0}, sink[128] = {0};
+    char query[] = "config\0window_hidden_float_follows_space\0\0";
+    char set_on[] = "config\0window_hidden_float_follows_space\0on\0\0";
+    char set_off[] = "config\0window_hidden_float_follows_space\0off\0\0";
+    char set_bad[] = "config\0window_hidden_float_follows_space\0maybe\0\0";
+
+    FILE *f;
+    f = fmemopen(q0, sizeof(q0), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_on); fclose(f);
+    bool enabled_on = g_window_manager.hidden_float_follows_space;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_off); fclose(f);
+    bool enabled_off = g_window_manager.hidden_float_follows_space;
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(err, sizeof(err), "w"); handle_message(f, set_bad); fclose(f);
+
+    g_window_manager.hidden_float_follows_space = saved;
+
+    ANGRY_ASSERT_ALL("expected window_hidden_float_follows_space to report off by default, toggle on/off, and reject unknown values",
+                     strcmp(q0, "off\n") == 0,
+                     enabled_on == true,
+                     strcmp(q1, "on\n") == 0,
+                     enabled_off == false,
+                     strcmp(q2, "off\n") == 0,
+                     strstr(err, "unknown value") != NULL);
 }

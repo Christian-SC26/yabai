@@ -308,6 +308,7 @@ struct view
     uint64_t sid;
     struct window_node *root;
     uint32_t last_tiled_wid;
+    uint32_t last_focused_wid;
     uint32_t overflow_wid;
     uint32_t insertion_point;
     enum view_type layout;

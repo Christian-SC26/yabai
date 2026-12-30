@@ -82,6 +82,8 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_FOCUS_LOOP            "focus_loop"
 #define COMMAND_CONFIG_EXTERNAL_BAR          "external_bar"
 #define COMMAND_CONFIG_SKIP_SPACE_ANIMATION  "skip_window_focus_animation"
+#define COMMAND_CONFIG_FOCUS_RESTORE         "focus_restore"
+#define COMMAND_CONFIG_HIDDEN_FLOAT_FOLLOW   "window_hidden_float_follows_space"
 #define COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING "space_gesture_natural_scrolling"
 
 #define SELECTOR_CONFIG_SPACE                "--space"
@@ -1584,6 +1586,28 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
+        } else if (token_equals(command, COMMAND_CONFIG_FOCUS_RESTORE)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_space_manager.focus_restore]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_space_manager.focus_restore = false;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_space_manager.focus_restore = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_HIDDEN_FLOAT_FOLLOW)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.hidden_float_follows_space]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.hidden_float_follows_space = false;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_window_manager.hidden_float_follows_space = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
         } else if (token_equals(command, COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
@@ -2309,7 +2333,17 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
         if (token_equals(command, COMMAND_SPACE_FOCUS)) {
             struct selector selector = parse_space_selector(rsp, &message, acting_sid, false);
             if (selector.did_parse && selector.sid) {
+                uint32_t remembered_wid = g_space_manager.focus_restore ? space_manager_find_view(&g_space_manager, selector.sid)->last_focused_wid : 0;
                 enum space_op_error result = space_manager_focus_space_by_user(selector.sid);
+                if (g_space_manager.focus_restore) {
+                    if (result == SPACE_OP_ERROR_SUCCESS) {
+                        g_space_manager.pending_focus_restore_sid = selector.sid;
+                        g_space_manager.pending_focus_restore_wid = remembered_wid;
+                    } else if (result == SPACE_OP_ERROR_SAME_SPACE && !window_manager_focused_window(&g_window_manager)) {
+                        window_manager_restore_space_focus(&g_window_manager, selector.sid, remembered_wid, 0);
+                        result = SPACE_OP_ERROR_SUCCESS;
+                    }
+                }
                 if (result == SPACE_OP_ERROR_SAME_SPACE) {
                     daemon_fail(rsp, "cannot focus an already focused space.\n");
                 } else if (result == SPACE_OP_ERROR_DISPLAY_IS_ANIMATING) {
@@ -3853,6 +3887,16 @@ static void *message_loop_run(void *context)
     return NULL;
 }
 #pragma clang diagnostic pop
+
+bool message_loop_is_active(char *socket_path)
+{
+    int sockfd;
+    if (!socket_open(&sockfd)) return false;
+
+    bool result = socket_connect(sockfd, socket_path);
+    socket_close(sockfd);
+    return result;
+}
 
 bool message_loop_begin(char *socket_path)
 {

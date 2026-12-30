@@ -343,6 +343,7 @@ bool window_manager_should_manage_window(struct window *window)
     if (window_check_flag(window, WINDOW_FLOAT))    return false;
     if (window_is_sticky(window->id))               return false;
     if (window_check_flag(window, WINDOW_MINIMIZE)) return false;
+    if (window_check_flag(window, WINDOW_TILE_ON_MOUSE_UP)) return false;
     if (window->application->is_hidden)             return false;
 
     return (window_is_standard(window) && window_level_is_standard(window) && window_can_move(window)) || window_check_rule_flag(window, WINDOW_RULE_MANAGED);
@@ -1436,6 +1437,29 @@ struct window *window_manager_find_window_on_space_by_rank_filtering_window(stru
     return result;
 }
 
+bool window_manager_restore_space_focus(struct window_manager *wm, uint64_t sid, uint32_t wid, uint32_t exclude_wid)
+{
+    struct window *window = wid && wid != exclude_wid ? window_manager_find_window(wm, wid) : NULL;
+    if (window && (window_check_flag(window, WINDOW_MINIMIZE) || window->application->is_hidden || (window_space(window->id) != sid && !window_is_sticky(window->id)))) {
+        window = NULL;
+    }
+
+    if (!window) {
+        int count;
+        uint32_t *window_list = space_window_list(sid, &count, false);
+        for (int i = 0; window_list && i < count; ++i) {
+            struct window *candidate = window_manager_find_window(wm, window_list[i]);
+            if (!candidate || candidate->id == exclude_wid || window_check_flag(candidate, WINDOW_MINIMIZE) || candidate->application->is_hidden || !window_manager_is_window_eligible(candidate) || window_is_sticky(candidate->id)) continue;
+
+            window = candidate;
+            break;
+        }
+    }
+
+    if (window) window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
+    return window != NULL;
+}
+
 static inline bool window_manager_window_connection_is_jankyborders(int window_cid)
 {
     static char process_name[PROC_PIDPATHINFO_MAXSIZE];
@@ -2103,6 +2127,7 @@ void window_manager_remove_window(struct window_manager *wm, uint32_t window_id)
 
 void window_manager_add_window(struct window_manager *wm, struct window *window)
 {
+    window_manager_remove_lingering_float_window(wm, window->id);
     table_add(&wm->window, &window->id, window);
 }
 
@@ -3336,7 +3361,8 @@ void window_manager_send_window_to_space(struct space_manager *sm, struct window
     uint64_t src_sid = window_space(window->id);
     if (src_sid == dst_sid) return;
 
-    if ((space_is_visible(src_sid) && (moved_by_rule || wm->focused_window_id == window->id))) {
+    if ((space_is_visible(src_sid) && (moved_by_rule || wm->focused_window_id == window->id)) &&
+        !(sm->focus_restore && window_manager_restore_space_focus(wm, src_sid, wm->last_window_id, window->id))) {
         struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, src_sid, 1, window->id);
         if (next) {
             window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
@@ -3835,11 +3861,13 @@ bool window_manager_toggle_scratchpad_window(struct window_manager *wm, struct w
 mode_0:;
     if (visible_space && ordered_in) {
 mode_1:;
-        struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, sid, 1, window->id);
-        if (next) {
-            window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
-        } else {
-            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
+        if (!(g_space_manager.focus_restore && window_manager_restore_space_focus(wm, sid, wm->last_window_id, window->id))) {
+            struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, sid, 1, window->id);
+            if (next) {
+                window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
+            } else {
+                _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
+            }
         }
         scripting_addition_order_window(window->id, 0, 0);
     } else if (visible_space && !ordered_in) {
@@ -3910,6 +3938,88 @@ void window_manager_scratchpad_recover_windows(void)
     }
 }
 
+static inline bool window_manager_window_is_owned_by_connection(uint32_t window_id, int connection)
+{
+    int window_connection = 0;
+    if (SLSGetWindowOwner(g_connection, window_id, &window_connection) != kCGErrorSuccess) return false;
+
+    return window_connection == connection;
+}
+
+//
+// NOTE(hankun): Some applications (WeChat, Notion, Spotify ..) hide their window instead of closing it. The
+// accessibility API reports such a window as destroyed and we stop tracking it, but the window is still alive
+// in the WindowServer and remains on the space it was hidden on. Remember these windows by id, so that they
+// can still follow the visible space while they are hidden.
+//
+
+void window_manager_add_lingering_float_window(struct window_manager *wm, struct window *window)
+{
+    if (!window->application)                                                                      return;
+    if (!window->is_eligible)                                                                      return;
+    if (!window_check_flag(window, WINDOW_FLOAT))                                                  return;
+    if (!window_manager_window_is_owned_by_connection(window->id, window->application->connection)) return;
+
+    debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
+    window_manager_remove_lingering_float_window(wm, window->id);
+    buf_push(wm->lingering_float_window, ((struct lingering_window) {
+        .id = window->id,
+        .connection = window->application->connection
+    }));
+}
+
+void window_manager_remove_lingering_float_window(struct window_manager *wm, uint32_t window_id)
+{
+    for (int i = buf_len(wm->lingering_float_window) - 1; i >= 0; --i) {
+        if (wm->lingering_float_window[i].id == window_id) {
+            buf_del(wm->lingering_float_window, i);
+        }
+    }
+}
+
+static void window_manager_move_hidden_window_to_visible_space(uint32_t window_id)
+{
+    uint8_t ordered_in = 0;
+    SLSWindowIsOrderedIn(g_connection, window_id, &ordered_in);
+    if (ordered_in) return;
+
+    if (window_is_sticky(window_id)) return;
+
+    uint64_t sid = window_space(window_id);
+    if (!sid || !space_is_user(sid)) return;
+
+    uint64_t visible_sid = display_space_id(space_display_id(sid));
+    if (!visible_sid || visible_sid == sid || !space_is_user(visible_sid)) return;
+
+    debug("%s: moving window %d from space %lld to space %lld\n", __FUNCTION__, window_id, sid, visible_sid);
+    space_manager_move_window_list_to_space(visible_sid, &window_id, 1);
+}
+
+void window_manager_move_hidden_float_windows_to_visible_space(struct window_manager *wm)
+{
+    for (int i = buf_len(wm->lingering_float_window) - 1; i >= 0; --i) {
+        struct lingering_window *lingering_window = &wm->lingering_float_window[i];
+        if (!window_manager_window_is_owned_by_connection(lingering_window->id, lingering_window->connection)) {
+            buf_del(wm->lingering_float_window, i);
+        }
+    }
+
+    if (!wm->hidden_float_follows_space) return;
+
+    for (int i = 0; i < buf_len(wm->lingering_float_window); ++i) {
+        window_manager_move_hidden_window_to_visible_space(wm->lingering_float_window[i].id);
+    }
+
+    table_for (struct window *window, wm->window, {
+        if (!window->application->is_hidden)            continue;
+        if (!window->is_eligible)                       continue;
+        if (!window_check_flag(window, WINDOW_FLOAT))   continue;
+        if (window_check_flag(window, WINDOW_MINIMIZE)) continue;
+
+        window_manager_move_hidden_window_to_visible_space(window->id);
+    })
+}
+
 static void window_manager_validate_windows_on_space(struct window_manager *wm, struct view *view, uint32_t *window_list, int window_count)
 {
     int view_window_count;
@@ -3928,6 +4038,9 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
         if (!found) {
             struct window *window = window_manager_find_window(wm, view_window_list[i]);
             if (!window) continue;
+
+            // NOTE: A window can change space during a drag. It stays in its view until MOUSE_UP.
+            if (window == g_mouse_state.window) continue;
 
             uint8_t ordered_in = 0;
             SLSWindowIsOrderedIn(g_connection, window->id, &ordered_in);
@@ -4194,6 +4307,7 @@ void window_manager_init(struct window_manager *wm)
     wm->stack_indicator_style = STACK_INDICATOR_STYLE_BAR;
     wm->float_layer = FLOAT_LAYER_ABOVE;
     wm->float_front_wid = 0;
+    wm->hidden_float_follows_space = false;
 
     table_init(&wm->application, 150, hash_wm, compare_wm);
     table_init(&wm->window, 150, hash_wm, compare_wm);

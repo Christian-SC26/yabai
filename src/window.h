@@ -153,7 +153,9 @@ enum window_flag
     // right after yabai starts; validation re-checks them and may tile the window after all.
     WINDOW_FLOAT_CAPTURE  = 0x400,
     WINDOW_PENDING_ROLE = 0x800,
-    WINDOW_PENDING_ONE_SHOT = 0x1000
+    WINDOW_PENDING_ONE_SHOT = 0x1000,
+    // NOTE: Created while the left mouse button is down, e.g. from a dragged browser tab. MOUSE_UP tiles it.
+    WINDOW_TILE_ON_MOUSE_UP = 0x2000
 };
 
 enum window_rule_flag

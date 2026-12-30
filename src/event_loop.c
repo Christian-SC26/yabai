@@ -115,6 +115,9 @@ static void window_did_receive_focus(struct window_manager *wm, struct mouse_sta
     ms->ffm_window_id = 0;
     event_loop_cancel_ffm_delay();
 
+    uint64_t focused_sid = window_space(window->id);
+    if (focused_sid) space_manager_find_view(&g_space_manager, focused_sid)->last_focused_wid = window->id;
+
     window_manager_relayer_on_focus(wm, window);
 
     // NOTE: A stack that loses focus turns its indicator grey.
@@ -384,6 +387,11 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
     }
 
     debug("%s: %s (%d)\n", __FUNCTION__, process->name, process->pid);
+
+    bool restore_focus = g_space_manager.focus_restore &&
+                         (g_process_manager.front_pid == process->pid ||
+                         (g_process_manager.last_front_pid == process->pid && !g_window_manager.focused_window_id));
+
     event_signal_push(SIGNAL_APPLICATION_TERMINATED, application);
     set_open_menus(application, 0);
     window_manager_remove_application(&g_window_manager, application->pid);
@@ -471,6 +479,10 @@ static EVENT_HANDLER(APPLICATION_TERMINATED)
 
         window_node_flush(view->root);
         view_clear_flag(view, VIEW_IS_DIRTY);
+    }
+
+    if (restore_focus) {
+        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
     }
 
     update_window_notifications();
@@ -925,6 +937,10 @@ static EVENT_HANDLER(APPLICATION_HIDDEN)
     debug("%s: %s\n", __FUNCTION__, application->name);
     application->is_hidden = true;
 
+    bool restore_focus = g_space_manager.focus_restore &&
+                         (g_process_manager.front_pid == application->pid ||
+                         (g_process_manager.last_front_pid == application->pid && !g_window_manager.focused_window_id));
+
     int window_count;
     struct window **window_list = window_manager_find_application_windows(&g_window_manager, application, &window_count);
 
@@ -973,6 +989,10 @@ static EVENT_HANDLER(APPLICATION_HIDDEN)
 
         window_node_flush(view->root);
         view_clear_flag(view, VIEW_IS_DIRTY);
+    }
+
+    if (restore_focus) {
+        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
     }
 
     event_signal_push(SIGNAL_APPLICATION_HIDDEN, application);
@@ -1073,6 +1093,42 @@ static void tabbed_window_hand_over_float(struct window *from, struct window *to
     }
 }
 
+static uint64_t created_window_space(struct window *window)
+{
+    if (g_window_manager.window_origin_mode == WINDOW_ORIGIN_DEFAULT) {
+        return window_space(window->id);
+    } else if (g_window_manager.window_origin_mode == WINDOW_ORIGIN_FOCUSED) {
+        return g_space_manager.current_space_id;
+    } else /* if (g_window_manager.window_origin_mode == WINDOW_ORIGIN_CURSOR) */ {
+        return space_manager_cursor_space();
+    }
+}
+
+static void tile_created_window_on_space(struct window *window, uint64_t sid)
+{
+    // NOTE: After a drag, the window usually has focus. Place it next to the window that had focus before.
+    uint32_t insertion_point = g_window_manager.focused_window_id == window->id ? g_window_manager.last_window_id : 0;
+
+    struct view *view = space_manager_tile_window_on_space_with_insertion_point(&g_space_manager, window, sid, insertion_point);
+    window_manager_add_managed_window(&g_window_manager, window, view);
+}
+
+static void tile_windows_created_during_drag(void)
+{
+    table_for (struct window *window, g_window_manager.window, {
+        if (window_check_flag(window, WINDOW_TILE_ON_MOUSE_UP)) {
+            window_clear_flag(window, WINDOW_TILE_ON_MOUSE_UP);
+
+            // NOTE: The window can be floating, minimized or tiled since it was created.
+            if (window_manager_should_manage_window(window) &&
+                !window_check_flag(window, WINDOW_TAB_MEMBER) &&
+                !window_manager_find_managed_window(&g_window_manager, window)) {
+                tile_created_window_on_space(window, created_window_space(window));
+            }
+        }
+    })
+}
+
 static EVENT_HANDLER(WINDOW_CREATED)
 {
     uint32_t window_id = ax_window_id(context);
@@ -1133,8 +1189,16 @@ static EVENT_HANDLER(WINDOW_CREATED)
                 sid = space_manager_cursor_space();
             }
 
-            struct view *view = space_manager_tile_window_on_space(&g_space_manager, window, sid);
-            window_manager_add_managed_window(&g_window_manager, window, view);
+            //
+            // NOTE: The user can drag the new window, e.g. a tab that leaves a browser window. A tile would
+            // move the window away from the cursor. left_button_down follows the event queue, so MOUSE_UP is
+            // still to come. The button state covers a MOUSE_UP that was lost.
+            //
+            if (g_mouse_state.left_button_down && CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft)) {
+                window_set_flag(window, WINDOW_TILE_ON_MOUSE_UP);
+            } else {
+                tile_created_window_on_space(window, sid);
+            }
         }
     }
 
@@ -1177,6 +1241,8 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
 
     debug("%s: %s %d\n", __FUNCTION__, window->application->name, window->id);
 
+    bool restore_focus = g_space_manager.focus_restore && window->id == g_window_manager.focused_window_id;
+
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
 
     // NOTE: the 1325/1326 pair normally hands the node to the successor tab before this event, but the
@@ -1212,8 +1278,13 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
 
     window_manager_remove_scratchpad_for_window(&g_window_manager, window, false);
     window_manager_remove_window(&g_window_manager, window->id);
+    window_manager_add_lingering_float_window(&g_window_manager, window);
     window_unobserve(window);
     window_destroy(window);
+
+    if (restore_focus) {
+        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
+    }
 
     update_window_notifications();
 
@@ -1696,6 +1767,10 @@ static EVENT_HANDLER(WINDOW_MINIMIZED)
         window_manager_purify_window(&g_window_manager, window);
     }
 
+    if (g_space_manager.focus_restore && window->id == g_window_manager.focused_window_id) {
+        window_manager_restore_space_focus(&g_window_manager, space_manager_active_space(), g_window_manager.last_window_id, 0);
+    }
+
     event_signal_push(SIGNAL_WINDOW_MINIMIZED, window);
 }
 
@@ -1979,6 +2054,17 @@ static EVENT_HANDLER(SLS_SPACE_DESTROYED)
     }
 }
 
+static void space_did_change_restore_focus(void)
+{
+    uint64_t sid = g_space_manager.pending_focus_restore_sid;
+    if (!sid) return;
+
+    g_space_manager.pending_focus_restore_sid = 0;
+    if (sid == g_space_manager.current_space_id) {
+        window_manager_restore_space_focus(&g_window_manager, sid, g_space_manager.pending_focus_restore_wid, 0);
+    }
+}
+
 static EVENT_HANDLER(SPACE_CHANGED)
 {
     if (mission_control_is_active()) {
@@ -2014,6 +2100,8 @@ static EVENT_HANDLER(SPACE_CHANGED)
 
     debug("%s: %lld\n", __FUNCTION__, g_space_manager.current_space_id);
     struct view *view = space_manager_find_view(&g_space_manager, g_space_manager.current_space_id);
+
+    window_manager_move_hidden_float_windows_to_visible_space(&g_window_manager);
 
     if (space_manager_refresh_application_windows(&g_space_manager)) {
         struct window *focused_window = window_manager_focused_window(&g_window_manager);
@@ -2095,6 +2183,7 @@ static EVENT_HANDLER(SPACE_CHANGED)
         }
     }
 
+    space_did_change_restore_focus();
     event_signal_push(SIGNAL_SPACE_CHANGED, NULL);
 }
 
@@ -2149,6 +2238,7 @@ static EVENT_HANDLER(DISPLAY_CHANGED)
         }
     }
 
+    space_did_change_restore_focus();
     event_signal_push(SIGNAL_DISPLAY_CHANGED, NULL);
 }
 
@@ -2188,6 +2278,8 @@ static EVENT_HANDLER(DISPLAY_RESIZED)
 
 static EVENT_HANDLER(MOUSE_DOWN)
 {
+    if (CGEventGetType(context) == kCGEventLeftMouseDown) g_mouse_state.left_button_down = true;
+
     event_loop_cancel_ffm_delay();
     if (mission_control_is_active())                     goto out;
     if (g_mouse_state.current_action != MOUSE_MODE_NONE) goto out;
@@ -2229,6 +2321,8 @@ out:
 
 static EVENT_HANDLER(MOUSE_UP)
 {
+    mouse_clear_feedback(&g_mouse_state);
+
     if (mission_control_is_active()) goto err;
     if (!g_mouse_state.window)       goto res;
 
@@ -2265,11 +2359,7 @@ static EVENT_HANDLER(MOUSE_UP)
         struct window_node *b_node = window ? view_find_window_node(dst_view, window->id) : NULL;
 
         if (a_node && b_node && a_node != b_node) {
-            if (g_mouse_state.feedback_node) {
-                g_mouse_state.feedback_node->insert_dir = 0;
-                insert_feedback_destroy(g_mouse_state.feedback_node);
-                g_mouse_state.feedback_node = NULL;
-            }
+            mouse_clear_feedback(&g_mouse_state);
 
             enum mouse_drop_action drop_action = mouse_determine_drop_action(&g_mouse_state, a_node, window, point);
             switch (drop_action) {
@@ -2298,9 +2388,20 @@ static EVENT_HANDLER(MOUSE_UP)
         } else if (a_node) {
             mouse_drop_no_target(&g_space_manager, &g_window_manager, src_view, dst_view, g_mouse_state.window, a_node);
         }
-    } else if (cursor_moved && (info.changed_position || info.changed_size)) {
-        if (!g_mouse_state.live_resized) {
-            mouse_drop_try_adjust_bsp_grid(&g_window_manager, src_view, g_mouse_state.window, &info);
+    } else {
+        //
+        // NOTE: The window can be on another space without a change of position, for example when the
+        // user holds it and changes space. Move it to the view of that space.
+        //
+
+        uint64_t window_sid = window_space(g_mouse_state.window->id);
+        if (window_sid && window_sid != src_view->sid) {
+            struct view *dst_view = space_manager_find_view(&g_space_manager, window_sid);
+            mouse_drop_no_target(&g_space_manager, &g_window_manager, src_view, dst_view, g_mouse_state.window, NULL);
+        } else if (cursor_moved && (info.changed_position || info.changed_size)) {
+            if (!g_mouse_state.live_resized) {
+                mouse_drop_try_adjust_bsp_grid(&g_window_manager, src_view, g_mouse_state.window, &info);
+            }
         }
     }
 
@@ -2317,14 +2418,16 @@ static EVENT_HANDLER(MOUSE_UP)
 err:
     g_mouse_state.window = NULL;
 res:
-    if (g_mouse_state.feedback_node) {
-        g_mouse_state.feedback_node->insert_dir = 0;
-        insert_feedback_destroy(g_mouse_state.feedback_node);
-        g_mouse_state.feedback_node = NULL;
-    }
+    mouse_clear_feedback(&g_mouse_state);
 
     g_mouse_state.live_resized = false;
     g_mouse_state.current_action = MOUSE_MODE_NONE;
+
+    if (CGEventGetType(context) == kCGEventLeftMouseUp) {
+        g_mouse_state.left_button_down = false;
+        tile_windows_created_during_drag();
+    }
+
     CFRelease(context);
 }
 
@@ -2420,10 +2523,7 @@ static EVENT_HANDLER(MOUSE_DRAGGED)
         struct window_node *b_node = window ? view_find_window_node(dst_view, window->id) : NULL;
 
         if (a_node && b_node && a_node != b_node) {
-            if (g_mouse_state.feedback_node && g_mouse_state.feedback_node != b_node) {
-                g_mouse_state.feedback_node->insert_dir = 0;
-                insert_feedback_destroy(g_mouse_state.feedback_node);
-            }
+            if (g_mouse_state.feedback_node != b_node) mouse_clear_feedback(&g_mouse_state);
 
             int insert_dir = 0;
             enum mouse_drop_action drop_action = mouse_determine_drop_action(&g_mouse_state, a_node, window, point);
@@ -2467,11 +2567,7 @@ static EVENT_HANDLER(MOUSE_DRAGGED)
                 g_mouse_state.feedback_node = b_node;
             }
         } else if (!b_node) {
-            if (g_mouse_state.feedback_node) {
-                g_mouse_state.feedback_node->insert_dir = 0;
-                insert_feedback_destroy(g_mouse_state.feedback_node);
-                g_mouse_state.feedback_node = NULL;
-            }
+            mouse_clear_feedback(&g_mouse_state);
         }
     }
 

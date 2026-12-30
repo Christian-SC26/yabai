@@ -83,6 +83,12 @@ struct scratchpad
     struct window *window;
 };
 
+struct lingering_window
+{
+    uint32_t id;
+    int connection;
+};
+
 struct window_manager
 {
     AXUIElementRef system_element;
@@ -131,6 +137,8 @@ struct window_manager
     enum float_layer_mode float_layer;
     uint32_t float_front_wid;
     struct scratchpad *scratchpad_window;
+    struct lingering_window *lingering_float_window;
+    bool hidden_float_follows_space;
 };
 
 void window_manager_query_window_rules(FILE *rsp);
@@ -158,6 +166,7 @@ void window_manager_animate_window_list(struct window_capture *window_list, int 
 void window_manager_set_window_frame(struct window *window, float x, float y, float width, float height);
 int window_manager_find_rank_of_window_in_list(uint32_t wid, uint32_t *window_list, int window_count);
 struct window *window_manager_find_window_on_space_by_rank_filtering_window(struct window_manager *wm, uint64_t sid, int rank, uint32_t filter_wid);
+bool window_manager_restore_space_focus(struct window_manager *wm, uint64_t sid, uint32_t wid, uint32_t exclude_wid);
 struct window *window_manager_find_window_at_point_filtering_window(struct window_manager *wm, CGPoint point, uint32_t filter_wid);
 struct window *window_manager_find_window_at_point(struct window_manager *wm, CGPoint point);
 struct window *window_manager_find_window_below_cursor(struct window_manager *wm);
@@ -267,6 +276,9 @@ bool window_manager_toggle_scratchpad_window(struct window_manager *wm, struct w
 bool window_manager_set_scratchpad_for_window(struct window_manager *wm, struct window *window, char *label);
 bool window_manager_remove_scratchpad_for_window(struct window_manager *wm, struct window *window, bool unfloat);
 void window_manager_scratchpad_recover_windows(void);
+void window_manager_add_lingering_float_window(struct window_manager *wm, struct window *window);
+void window_manager_remove_lingering_float_window(struct window_manager *wm, uint32_t window_id);
+void window_manager_move_hidden_float_windows_to_visible_space(struct window_manager *wm);
 void window_manager_wait_for_native_fullscreen_transition(struct window *window);
 void window_manager_validate_and_check_for_windows_on_space(struct space_manager *sm, struct window_manager *wm, uint64_t sid);
 void window_manager_correct_for_mission_control_changes(struct space_manager *sm, struct window_manager *wm);

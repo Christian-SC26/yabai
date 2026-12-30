@@ -57,6 +57,9 @@ struct space_manager
     uint32_t auto_balance;
     struct space_label *labels;
     bool skip_window_focus_animation;
+    bool focus_restore;
+    uint64_t pending_focus_restore_sid;
+    uint32_t pending_focus_restore_wid;
     float space_animation_duration;
     enum space_animation_type space_animation;
     enum space_gesture_natural_scrolling gesture_natural_scrolling;

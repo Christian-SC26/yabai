@@ -106,8 +106,15 @@ void insert_feedback_show(struct window_node *node)
     CFRelease(frame_region);
 }
 
+//
+// NOTE: Call this before a node is freed. It also resets the node that a mouse drag shows
+// feedback for, so that the drag does not keep a pointer to freed memory.
+//
+
 void insert_feedback_destroy(struct window_node *node)
 {
+    if (g_mouse_state.feedback_node == node) g_mouse_state.feedback_node = NULL;
+
     if (node->feedback_window.id) {
         table_remove(&g_window_manager.insert_feedback, &node->feedback_window.wid);
 
@@ -1017,13 +1024,14 @@ static void window_node_split(struct view *view, struct window_node *node, struc
     struct window_node *right = malloc(sizeof(struct window_node));
     memset(right, 0, sizeof(struct window_node));
 
+    // NOTE: The parent of the node can be the root. Then a fullscreen zoom and a parent zoom are the same, so keep the size.
     struct window_node *zoom = !g_space_manager.window_zoom_persist
                              ? NULL
                              : !node->zoom
                              ? NULL
-                             : node->zoom == node->parent && !view_is_linear_layout(view)
-                             ? node
-                             : view->root;
+                             : node->zoom == view->root
+                             ? view->root
+                             : node;
 
     bool place_new_right = window_node_get_child(node) == CHILD_SECOND;
 
