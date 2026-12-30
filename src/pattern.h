@@ -218,18 +218,26 @@ static double pattern_cost(const char *pattern)
         }
 
         int min, max;
+        bool quantified = false;
         if (*cursor == '*') {
             ++cursor;
             atom = pattern_cost_repeat(atom, 0, -1);
+            quantified = true;
         } else if (*cursor == '+') {
             ++cursor;
             atom = pattern_cost_repeat(atom, 1, -1);
+            quantified = true;
         } else if (*cursor == '?') {
             ++cursor;
             atom = pattern_cost_repeat(atom, 0, 1);
+            quantified = true;
         } else if (pattern_parse_bound(&cursor, &min, &max)) {
             atom = pattern_cost_repeat(atom, min, max);
+            quantified = true;
         }
+
+        // A trailing '?' makes the quantifier lazy; it modifies the atom, not a literal.
+        if (quantified && *cursor == '?') ++cursor;
 
         pattern_frame_append(&frames[depth], atom);
         if (pattern_cost_total(frames[depth].branch) > PATTERN_COST_LIMIT) return INFINITY;

@@ -718,3 +718,62 @@ ANGRY_TEST(rejectsNonFiniteNumbersAndInvalidGrids)
                      finite_ok, rejects_infinite, rejects_nan,
                      valid_grid, rejects_negative, rejects_zero_rows, rejects_short);
 }
+
+ANGRY_TEST(rejectsLazyRegexQuantifiersPastCostLimit)
+{
+    size_t repeats = 2000;
+    char *pattern = calloc(repeats * 3 + 1, 1);
+    for (size_t i = 0; i < repeats; ++i) memcpy(pattern + i * 3, "a*?", 3);
+
+    bool too_complex = pattern_cost(pattern) > PATTERN_COST_LIMIT;
+
+    FILE *rsp = tmpfile();
+    regex_t regex = {0};
+    bool valid = pattern_compile(rsp, &regex, "app", "a*b");
+    if (valid) regfree(&regex);
+    fclose(rsp);
+    free(pattern);
+
+    ANGRY_ASSERT_ALL("lazy quantifiers must keep nullable cost accounting and ordinary regexes must compile",
+                     too_complex, valid);
+}
+
+ANGRY_TEST(releasesReplacedSignalPatternsAndText)
+{
+    FILE *rsp = tmpfile();
+    char *text = NULL;
+    regex_t regex = {0};
+    bool valid = false;
+    bool exclude = false;
+
+    bool first = parse_signal_pattern(rsp, &text, &regex, &valid, &exclude, "app", "foo", false);
+    bool second = parse_signal_pattern(rsp, &text, &regex, &valid, &exclude, "app", "bar", true);
+    bool third = parse_signal_pattern(rsp, &text, &regex, &valid, &exclude, "app", "[", false);
+
+    bool release_ok = !valid && !exclude && text && string_equals(text, "[");
+    if (valid) regfree(&regex);
+    free(text);
+    fclose(rsp);
+    ANGRY_ASSERT_ALL("replacing signal keys must free old text and regex and handle invalid replacement",
+                     first, second, !third, release_ok);
+}
+
+ANGRY_TEST(boundsDaemonMessageReadAndReply)
+{
+    int fds[2] = { -1, -1 };
+    bool opened = socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0;
+    bool empty_rejected = opened && daemon_message_read(fds[0], 10) == NULL;
+
+    int short_length = 1;
+    bool wrote = opened && write(fds[1], &short_length, sizeof(short_length)) == sizeof(short_length);
+    bool short_rejected = wrote && daemon_message_read(fds[0], 100) == NULL;
+
+    bool replied = opened && daemon_message_reply(fds[0], "ok", 2, 100);
+    char buf[3] = {0};
+    bool received = replied && read(fds[1], buf, 2) == 2 && buf[0] == 'o' && buf[1] == 'k';
+
+    if (fds[0] >= 0) close(fds[0]);
+    if (fds[1] >= 0) close(fds[1]);
+    ANGRY_ASSERT_ALL("daemon message IO must reject empty/short requests and send replies",
+                     opened, empty_rejected, wrote, short_rejected, replied, received);
+}
