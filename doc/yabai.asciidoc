@@ -543,7 +543,7 @@ COMMAND
     If none specified, focus the selected window instead.
 
 *--refresh*::
-    Search all applications for windows that yabai is not tracking yet and queue them for management. +
+    Search all non-hidden applications for windows that yabai is not tracking yet and queue them for management. +
     Useful when a window was created without an accessibility notification.
 
 *--close* ['<WINDOW_SEL>']::
