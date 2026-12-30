@@ -1525,6 +1525,57 @@ ANGRY_TEST(ordersBspInsertAboveZoomedSibling)
                      b_wid == 11);
 }
 
+ANGRY_TEST(ordersStackLayoutInsertAbovePreviousFrontWindow)
+{
+    struct view *view = view_create(1011);
+    view->layout = VIEW_STACK;
+    struct window first = { .id = 8301 };
+    struct window second = { .id = 8302 };
+
+    view_add_window_node(view, &first);
+    memset(&g_test_scripting_addition_order_window, 0, sizeof(g_test_scripting_addition_order_window));
+    view_add_window_node(view, &second);
+
+    int count = g_test_scripting_addition_order_window.count;
+    uint32_t a_wid = g_test_scripting_addition_order_window.a_wid;
+    int order = g_test_scripting_addition_order_window.order;
+    uint32_t b_wid = g_test_scripting_addition_order_window.b_wid;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("expected a stack layout insert to be ordered above the previous front window",
+                     count == 1,
+                     a_wid == 8302,
+                     order == 1,
+                     b_wid == 8301);
+}
+
+ANGRY_TEST(ordersBspStackInsertAbovePreviousFrontWindow)
+{
+    struct view *view = view_create(1012);
+    view->layout = VIEW_BSP;
+    struct window first = { .id = 8321 };
+    struct window second = { .id = 8322 };
+
+    view_add_window_node(view, &first);
+    view->root->insert_dir = STACK;
+    memset(&g_test_scripting_addition_order_window, 0, sizeof(g_test_scripting_addition_order_window));
+    view_add_window_node_with_insertion_point(view, &second, first.id);
+
+    int count = g_test_scripting_addition_order_window.count;
+    uint32_t a_wid = g_test_scripting_addition_order_window.a_wid;
+    int order = g_test_scripting_addition_order_window.order;
+    uint32_t b_wid = g_test_scripting_addition_order_window.b_wid;
+    bool stacked = view->root->window_count == 2;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("expected a BSP stack insert to be ordered above the previous front window",
+                     stacked,
+                     count == 1,
+                     a_wid == 8322,
+                     order == 1,
+                     b_wid == 8321);
+}
+
 ANGRY_TEST(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)
 {
     struct view *view = angry_split_view(992, SPLIT_ALGO_ALTERNATE);
