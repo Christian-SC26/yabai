@@ -2043,7 +2043,13 @@ void window_manager_focus_window_with_raise(ProcessSerialNumber *window_psn, uin
         }
     }
 
+    //
+    // NOTE: activating the application keeps the menu bar in sync, but it brings the application's
+    // own key window forward; make the requested window key so that keyboard input goes to it.
+    //
+
     _SLPSSetFrontProcessWithOptions(window_psn, window_id, kCPSUserGenerated);
+    window_manager_make_key_window(window_psn, window_id);
     AXUIElementPerformAction(window_ref, kAXRaiseAction);
 }
 #pragma clang diagnostic pop

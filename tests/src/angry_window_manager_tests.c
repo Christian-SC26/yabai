@@ -842,6 +842,19 @@ ANGRY_TEST(postsFiniteEventLocationsToMakeWindowKey)
     ANGRY_ASSERT(finite, "expected key-window events to carry finite event locations");
 }
 
+ANGRY_TEST(makesRequestedWindowKeyWhenFocusingWithRaise)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    AXUIElementRef ref = AXUIElementCreateApplication(getpid());
+    window_manager_focus_window_with_raise(&psn, 9345, ref);
+    CFRelease(ref);
+    bool made_key = ANGRY_ALL(g_mock_front_process_wid == 9345,
+                              g_mock_posted_event_count == 2,
+                              angry_posted_event_window_id(0) == 9345,
+                              angry_posted_event_window_id(1) == 9345);
+    ANGRY_ASSERT(made_key, "expected focusing with raise to make the requested window key");
+}
+
 ANGRY_TEST(dropsWindowThatCannotBeObserved)
 {
     g_mock_ax_cannot_complete = true;
