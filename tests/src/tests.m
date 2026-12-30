@@ -706,8 +706,10 @@ OSStatus _SLPSGetFrontProcess(ProcessSerialNumber *psn)
     return r ? r(psn) : -1;
 }
 
+static int g_mock_slsspace_type = -1;
 int SLSSpaceGetType(int cid, uint64_t sid)
 {
+    if (g_mock_slsspace_type >= 0) return g_mock_slsspace_type;
     if ((sid >> 16) == 0x7E57) return 0;
     typedef int (*real_fn)(int, uint64_t);
     static real_fn r = NULL;
@@ -774,6 +776,17 @@ CGError SLSSetActiveMenuBarDisplayIdentifier(int cid, CFStringRef uuid, CFString
 {
     ++g_mock_set_active_display_calls;
     return kCGErrorSuccess;
+}
+
+static bool g_mock_active_display_id_active = false;
+static uint32_t g_mock_active_display_id_value = 0;
+CFStringRef SLSCopyActiveMenuBarDisplayIdentifier(int cid)
+{
+    if (g_mock_active_display_id_active) return display_uuid(g_mock_active_display_id_value);
+    typedef CFStringRef (*real_fn)(int);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyActiveMenuBarDisplayIdentifier");
+    return r ? r(cid) : NULL;
 }
 
 static bool g_mock_dispatch_after = false;
@@ -1570,6 +1583,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(writesEmptyDisplayArrayAsValidJson)                             \
     ANGRY_ENTRY(queriesOnlyManagedOnlineDisplaysWhenActiveListIsEmpty)          \
     ANGRY_ENTRY(leavesActiveDisplayIdForDisplayChangedHandler)                  \
+    ANGRY_ENTRY(dispatchesDisplayChangedHandlerForNewActiveDisplay)             \
     ANGRY_ENTRY(managesDisplayLabelsSettingAndQueryingAndRemoving)              \
     ANGRY_ENTRY(resolvesMainDisplayUuidMatchingMainDisplayId)                   \
     ANGRY_ENTRY(findsDisplayHoldingTheDock)                                     \
@@ -2047,7 +2061,10 @@ static void tests_reset_shared_state(void)
     g_mock_active_display_count = 0;
     g_mock_online_display_count = 0;
     g_mock_set_active_display_calls = 0;
+    g_mock_active_display_id_active = false;
+    g_mock_active_display_id_value = 0;
     g_mock_managed_displays_active = false;
+    g_mock_slsspace_type = -1;
     g_mock_front_is_test_process = false;
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));
     g_mock_windows_moved_to_space = 0;
