@@ -347,6 +347,8 @@ CGError SLSWindowSetShadowProperties(uint32_t wid, CFDictionaryRef options) { re
 CGError SLSSetWindowTransform(int cid, uint32_t wid, CGAffineTransform t) { return kCGErrorSuccess; }
 CGError SLSDisableUpdate(int cid) { return kCGErrorSuccess; }
 CGError SLSReenableUpdate(int cid) { return kCGErrorSuccess; }
+CGError SLSReleaseConnection(int cid) { return kCGErrorSuccess; }
+CFTypeRef SLSTransactionCreate(int cid) { return CFStringCreateWithCString(NULL, "txn", kCFStringEncodingUTF8); }
 CGError SLSTransactionCommit(CFTypeRef transaction, int synchronous) { return kCGErrorSuccess; }
 
 static int g_mock_ax_write_count;
@@ -985,6 +987,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(suppressesRapidGestureToSameSpace)                              \
     ANGRY_ENTRY(rateLimitsRapidGesturesUnderThreshold)                         \
     ANGRY_ENTRY(clearsPendingSynthesizedGestureOnSpaceChanged)            \
+    ANGRY_ENTRY(rejectsOverlappingGestureWithoutMutatingGuardState)       \
+    ANGRY_ENTRY(allowsGestureAfterPendingSynthesisExpires)                \
+    ANGRY_ENTRY(mapsGestureFailureToScriptingAdditionError)               \
     ANGRY_ENTRY(resolvesActiveSpaceForRunningApplications)                      \
     ANGRY_ENTRY(balancesBspTreeLeafRatiosEquallyForTwoLeaves)                   \
     ANGRY_ENTRY(balancesBspTreeLeafRatiosProportionallyForAsymmetricSubtrees)   \
@@ -1580,6 +1585,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(createsWindowProxySkippingNullImage)                            \
     ANGRY_ENTRY(destroysWindowProxyCleaningUpResources)                         \
     ANGRY_ENTRY(processesWindowAnimationListStepInThreadProc)                  \
+    ANGRY_ENTRY(copiesFinishedAnimationsOutsideTemporaryStorage)               \
     ANGRY_ENTRY(findsClosestManagedWindowInDirection)                          \
     ANGRY_ENTRY(findsPrevManagedWindowOnActiveSpace)                            \
     ANGRY_ENTRY(findsNextManagedWindowOnActiveSpace)                            \
@@ -1890,6 +1896,7 @@ static void tests_reset_shared_state(void)
     g_mission_control_reverted_activations = 0;
     memset(&g_mission_control_active_cache, 0, sizeof(g_mission_control_active_cache));
     __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, 0, __ATOMIC_RELEASE);
 }
 
 static void tests_shuffle(struct test *list, int count, uint32_t seed)

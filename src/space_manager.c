@@ -1110,6 +1110,26 @@ enum space_op_error space_manager_move_space_to_display(struct space_manager *sm
     return SPACE_OP_ERROR_SCRIPTING_ADDITION;
 }
 
+#define PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS (500ULL * 1000000ULL)
+
+static bool space_manager_pending_synthesized_gesture_acquire(uint64_t now)
+{
+    if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, false, true)) {
+        uint64_t expiry = __atomic_load_n(&__pending_synthesized_gesture_expiry, __ATOMIC_ACQUIRE);
+        if (!expiry || now < expiry) return false;
+        if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, true, false)) return false;
+        if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, false, true)) return false;
+    }
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+    return true;
+}
+
+static void space_manager_pending_synthesized_gesture_release(void)
+{
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+}
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
@@ -1122,15 +1142,19 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     uint64_t now = read_os_timer();
     uint64_t dt_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
 
+    if (!space_manager_pending_synthesized_gesture_acquire(now)) return false;
+
     // Guard 1: Duplicate gesture to the same space within 350ms
     if (last_gesture_sid == new_sid && dt_ms < 350) {
         last_gesture_time = now;
+        space_manager_pending_synthesized_gesture_release();
         debug("%s: skipping duplicate gesture to space %lld (dt=%llums)\n", __FUNCTION__, new_sid, dt_ms);
         return true;
     }
 
     // Guard 2: Minimum physical gesture spacing (150ms) to prevent Dock queue storms
     if (dt_ms < 150) {
+        space_manager_pending_synthesized_gesture_release();
         debug("%s: rate-limiting gesture to space %lld (dt=%llums < 150ms)\n", __FUNCTION__, new_sid, dt_ms);
         return false;
     }
@@ -1139,6 +1163,7 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     if (new_sid == prev_gesture_sid && dt_ms < 400) {
         ping_pong_count++;
         if (ping_pong_count >= 2) {
+            space_manager_pending_synthesized_gesture_release();
             debug("%s: ping-pong oscillation detected between spaces %lld and %lld! Blocking loop.\n",
                   __FUNCTION__, last_gesture_sid, new_sid);
             return false;
@@ -1158,10 +1183,9 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     int count = abs(new_index - cur_index);
     if (count == 0) {
         display_manager_focus_display(new_did, new_sid);
+        space_manager_pending_synthesized_gesture_release();
         return true;
     }
-
-    if (!__sync_bool_compare_and_swap(&__pending_synthesized_gesture, false, true)) return false;
 
     CGPoint point = display_center(new_did);
     uint32_t cur_did = display_manager_cursor_display_id();
@@ -1195,12 +1219,15 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
         // a step of a multi-space jump (e.g. 4 -> 1 ending up on space 2).
         //
 
-        bool posted = false;
-        for (int i = 0; i < count; ++i) {
+        bool complete = true;
+        for (int i = 0; i < count && complete; ++i) {
             for (int p = 0; p < 3; ++p) {
                 int phase = phases[p];
                 CGEventRef ev = CGEventCreate(NULL);
-                if (!ev) continue;
+                if (!ev) {
+                    complete = false;
+                    break;
+                }
 
                 CGEventSetIntegerValueField(ev, /* kCGSEventTypeField            */  55, /* kCGSEventDockControl       */ 30);
                 CGEventSetIntegerValueField(ev, /* kCGEventGestureHIDType        */ 110, /* kIOHIDEventTypeDockSwipe   */ 23);
@@ -1218,21 +1245,23 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 
                 CGEventRef augmented = iss_augment_dock_swipe_event(ev);
                 CFRelease(ev);
-                if (!augmented) continue;
+                if (!augmented) {
+                    complete = false;
+                    break;
+                }
 
                 CGEventPost(kCGSessionEventTap, augmented);
                 CFRelease(augmented);
-                posted = true;
             }
         }
-        if (!posted) {
-            __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+        if (!complete) {
+            space_manager_pending_synthesized_gesture_release();
             return false;
         }
     } else {
         CGEventRef event_dock_control = CGEventCreate(NULL);
         if (!event_dock_control) {
-            __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+            space_manager_pending_synthesized_gesture_release();
             return false;
         }
 
@@ -1295,7 +1324,7 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
             display_manager_focus_display(new_did, sid);
         }
     } else {
-        if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_DISPLAY_IS_ANIMATING;
+        if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_SCRIPTING_ADDITION;
     }
 
     return SPACE_OP_ERROR_SUCCESS;

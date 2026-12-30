@@ -477,6 +477,29 @@ ANGRY_TEST(processesWindowAnimationListStepInThreadProc)
     ANGRY_ASSERT(ret == kCVReturnSuccess, "expected animate_window_list_thread_proc to return success");
 }
 
+ANGRY_TEST(copiesFinishedAnimationsOutsideTemporaryStorage)
+{
+    CVDisplayLinkRef link = NULL;
+    CVDisplayLinkCreateWithActiveCGDisplays(&link);
+    ANGRY_ASSERT(link != NULL, "expected a display link for animation callback test");
+
+    ts_reset();
+    struct window_animation_context *ctx = calloc(1, sizeof(struct window_animation_context));
+    ctx->animation_count = 1;
+    ctx->animation_duration = 1.0f;
+    ctx->animation_clock = 1000;
+    ctx->animation_list = calloc(1, sizeof(struct window_animation));
+    ctx->animation_list[0].skip = true;
+
+    CVTimeStamp now = { .hostTime = 1000 };
+    CVTimeStamp out_time = { .hostTime = 1000 + (uint64_t)g_cv_host_clock_frequency };
+    CVReturn ret = window_manager_animate_window_list_thread_proc(link, &now, &out_time, 0, NULL, ctx);
+
+    ANGRY_ASSERT_ALL("finish copy must not use event loop temporary storage",
+                     ret == kCVReturnSuccess,
+                     g_temp_storage.used == 0);
+}
+
 ANGRY_TEST(findsClosestManagedWindowInDirection)
 {
     struct window win = { .id = 9320 };

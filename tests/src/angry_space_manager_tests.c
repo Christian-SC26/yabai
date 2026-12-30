@@ -485,3 +485,66 @@ ANGRY_TEST(backsOffUnresolvedApplicationWindowRefreshAttempts)
     bool fifth = !application_refresh_attempt_is_due(&app);
     ANGRY_ASSERT_ALL("application window refresh retries must back off to powers of two", first, second, third, fourth, fifth, app.refresh_attempts == 5);
 }
+
+ANGRY_TEST(rejectsOverlappingGestureWithoutMutatingGuardState)
+{
+    uint64_t now = read_os_timer();
+    uint64_t before = __atomic_load_n(&__last_space_change_time, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+    bool result = space_manager_focus_space_using_gesture(display_manager_active_display_id(), 0x7E57FFFFULL);
+    uint64_t after = __atomic_load_n(&__last_space_change_time, __ATOMIC_ACQUIRE);
+    space_manager_pending_synthesized_gesture_release();
+    ANGRY_ASSERT_ALL("overlapping gesture must be rejected before guard state changes",
+                     !result,
+                     after == before);
+}
+
+ANGRY_TEST(allowsGestureAfterPendingSynthesisExpires)
+{
+    uint64_t now = read_os_timer();
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, now - 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+    bool acquired = space_manager_pending_synthesized_gesture_acquire(now);
+    uint64_t expiry = __atomic_load_n(&__pending_synthesized_gesture_expiry, __ATOMIC_ACQUIRE);
+    bool blocked = !space_manager_pending_synthesized_gesture_acquire(now);
+    bool pending = __atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE);
+    space_manager_pending_synthesized_gesture_release();
+    bool cleared = !__atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE)
+                && __atomic_load_n(&__pending_synthesized_gesture_expiry, __ATOMIC_ACQUIRE) == 0;
+    ANGRY_ASSERT_ALL("expired pending gesture must let a new gesture through until deadline",
+                     acquired,
+                     blocked,
+                     pending,
+                     expiry > now,
+                     cleared);
+}
+
+ANGRY_TEST(mapsGestureFailureToScriptingAdditionError)
+{
+    uint32_t did = display_manager_active_display_id();
+    uint64_t active_sid = space_manager_active_space();
+    int count = 0;
+    uint64_t *spaces = display_space_list(did, &count);
+    uint64_t target = 0;
+    for (int i = 0; i < count; ++i) {
+        if (spaces[i] != active_sid) {
+            target = spaces[i];
+            break;
+        }
+    }
+    if (!target) return;
+
+    uint64_t now = read_os_timer();
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+    enum space_op_error focus_err = space_manager_focus_space_by_user(target);
+    enum space_op_error switch_err = space_manager_switch_space(target);
+    enum space_op_error display_err = display_manager_focus_space(did, target);
+    space_manager_pending_synthesized_gesture_release();
+
+    ANGRY_ASSERT_ALL("gesture failure must map to scripting addition error consistently",
+                     focus_err == SPACE_OP_ERROR_SCRIPTING_ADDITION,
+                     switch_err == SPACE_OP_ERROR_SCRIPTING_ADDITION,
+                     display_err == SPACE_OP_ERROR_SCRIPTING_ADDITION);
+}

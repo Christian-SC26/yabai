@@ -718,13 +718,13 @@ static CVReturn window_manager_animate_window_list_thread_proc(CVDisplayLinkRef 
     if (t != 1.0f) goto out;
 
     int finish_count = 0;
-    struct window_animation *finish = ts_alloc_list(struct window_animation, animation_count);
+    struct window_animation *finish = animation_count > 0 ? malloc(sizeof(struct window_animation) * animation_count) : NULL;
 
     pthread_mutex_lock(&g_window_manager.window_animations_lock);
     SLSDisableUpdate(context->animation_connection);
     for (int i = 0; i < animation_count; ++i) {
         if (__atomic_load_n(&context->animation_list[i].skip, __ATOMIC_RELAXED)) continue;
-        finish[finish_count++] = context->animation_list[i];
+        if (finish) finish[finish_count++] = context->animation_list[i];
     }
     scripting_addition_swap_window_proxy_out(context->animation_list, context->animation_count);
     for (int i = 0; i < animation_count; ++i) {
@@ -737,7 +737,8 @@ static CVReturn window_manager_animate_window_list_thread_proc(CVDisplayLinkRef 
     SLSReenableUpdate(context->animation_connection);
     pthread_mutex_unlock(&g_window_manager.window_animations_lock);
 
-    if (finish_count) window_manager_notify_jankyborders(finish, finish_count, 1326, false, true);
+    if (finish && finish_count) window_manager_notify_jankyborders(finish, finish_count, 1326, false, true);
+    free(finish);
 
     SLSReleaseConnection(context->animation_connection);
     free(context->animation_list);
