@@ -63,8 +63,8 @@ ANGRY_TEST(postsMirrorChangesAsDisplayRemovedAndAdded) {
     int removed = test_display_change(kCGDisplayRemoveFlag, 0);
     int moved = test_display_change(kCGDisplayMovedFlag | kCGDisplaySetModeFlag, 0);
     int resized = test_display_change(kCGDisplayDesktopShapeChangedFlag, 0);
-    int mirrors = test_display_change((CGDisplayChangeSummaryFlags)0x140a, 1);
-    int unmirrors = test_display_change((CGDisplayChangeSummaryFlags)0x180a, 0);
+    int mirrors = test_display_change((CGDisplayChangeSummaryFlags)(kCGDisplayMovedFlag | kCGDisplaySetModeFlag | kCGDisplayMirrorFlag | kCGDisplayDesktopShapeChangedFlag), 1);
+    int unmirrors = test_display_change((CGDisplayChangeSummaryFlags)(kCGDisplayMovedFlag | kCGDisplaySetModeFlag | kCGDisplayUnMirrorFlag | kCGDisplayDesktopShapeChangedFlag), 0);
     int source = test_display_change(kCGDisplayMirrorFlag | kCGDisplayDesktopShapeChangedFlag, 0);
     ANGRY_ASSERT_ALL("expected display mirroring changes to signal display removal and addition",
                      idle == -1,
@@ -109,6 +109,61 @@ ANGRY_TEST(countsSpacesForActiveDisplay) {
 ANGRY_TEST(returnsZeroSpacesForInvalidDisplayId) {
     int count = display_space_count(0xFFFFFFFF);
     ANGRY_ASSERT(count == 0, "display_space_count returned non-zero for invalid display");
+}
+
+ANGRY_TEST(guardsDisplaySpaceQueriesAndCompactsMissingIds) {
+    uint32_t did = display_manager_main_display_id();
+    CFStringRef uuid = display_uuid(did);
+
+    uint64_t missing_only[] = { 0, 0 };
+    CFArrayRef spaces = angry_make_display_space_ids(missing_only, 2);
+    CFArrayRef displays = angry_make_display_spaces(uuid, spaces);
+    CFRelease(spaces);
+    g_mock_managed_display_spaces = displays;
+    int count = -1;
+    uint64_t *list = display_space_list(did, &count);
+    int count_missing_ids = display_space_count(did);
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+    bool missing_ids_empty = list == NULL && count == 0 && count_missing_ids == 0;
+
+    displays = angry_make_display_spaces(uuid, NULL);
+    g_mock_managed_display_spaces = displays;
+    count = -1;
+    list = display_space_list(did, &count);
+    int count_missing_spaces = display_space_count(did);
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+    bool missing_spaces_empty = list == NULL && count == 0 && count_missing_spaces == 0;
+
+    uint64_t mixed_ids[] = { 0, 7001, 0, 7002 };
+    spaces = angry_make_display_space_ids(mixed_ids, 4);
+    displays = angry_make_display_spaces(NULL, spaces);
+    g_mock_managed_display_spaces = displays;
+    count = -1;
+    list = display_space_list(did, &count);
+    int count_without_identifier = display_space_count(did);
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+    bool missing_identifier_ignored = list == NULL && count == 0 && count_without_identifier == 0;
+
+    displays = angry_make_display_spaces(uuid, spaces);
+    CFRelease(spaces);
+    g_mock_managed_display_spaces = displays;
+    count = -1;
+    list = display_space_list(did, &count);
+    int count_mixed = display_space_count(did);
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+
+    bool compacted = list && count == 2 && count_mixed == 2 && list[0] == 7001 && list[1] == 7002;
+
+    CFRelease(uuid);
+    ANGRY_ASSERT_ALL("expected display space queries to guard missing data and compact valid ids",
+                     missing_ids_empty,
+                     missing_spaces_empty,
+                     missing_identifier_ignored,
+                     compacted);
 }
 
 ANGRY_TEST(resolvesDisplayBoundsConstrainedWithExternalBarPadding) {

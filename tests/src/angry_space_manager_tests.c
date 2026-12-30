@@ -69,6 +69,106 @@ ANGRY_TEST(queriesSpacesForDisplaysToJsonStream) {
                      strstr(buf, "\"id\":"));
 }
 
+static bool angry_is_json_array(const char *text)
+{
+    NSData *data = [NSData dataWithBytes:text length:strlen(text)];
+    id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    return object != nil && [object isKindOfClass:[NSArray class]];
+}
+
+ANGRY_TEST(emitsValidJsonForEmptyAndPartialDisplaySpaceLists)
+{
+    uint32_t did = display_manager_main_display_id();
+    CFStringRef uuid = display_uuid(did);
+    int real_count = 0;
+    uint64_t *real_list = display_space_list(did, &real_count);
+    uint64_t active_sid = real_list && real_count ? real_list[0] : space_manager_active_space();
+
+    CFArrayRef displays = angry_make_display_spaces(uuid, NULL);
+    g_mock_managed_display_spaces = displays;
+
+    char missing_spaces[1024] = {0};
+    FILE *f = fmemopen(missing_spaces, sizeof(missing_spaces), "w");
+    bool ok_missing_spaces = space_manager_query_spaces_for_display(f, did, SPACE_PROPERTY_ID);
+    fclose(f);
+
+    char missing_spaces_all[2048] = {0};
+    f = fmemopen(missing_spaces_all, sizeof(missing_spaces_all), "w");
+    bool ok_missing_spaces_all = space_manager_query_spaces_for_displays(f, SPACE_PROPERTY_ID);
+    fclose(f);
+
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+
+    uint64_t missing_ids[] = { 0, 0 };
+    CFArrayRef spaces = angry_make_display_space_ids(missing_ids, 2);
+    displays = angry_make_display_spaces(uuid, spaces);
+    CFRelease(spaces);
+    g_mock_managed_display_spaces = displays;
+
+    char missing_ids_for_display[1024] = {0};
+    f = fmemopen(missing_ids_for_display, sizeof(missing_ids_for_display), "w");
+    bool ok_missing_ids = space_manager_query_spaces_for_display(f, did, SPACE_PROPERTY_ID);
+    fclose(f);
+
+    char missing_ids_for_displays[2048] = {0};
+    f = fmemopen(missing_ids_for_displays, sizeof(missing_ids_for_displays), "w");
+    bool ok_missing_ids_all = space_manager_query_spaces_for_displays(f, SPACE_PROPERTY_ID);
+    fclose(f);
+
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+
+    uint64_t partial_ids[] = { 0, active_sid, 0 };
+    spaces = angry_make_display_space_ids(partial_ids, 3);
+    displays = angry_make_display_spaces(uuid, spaces);
+    CFRelease(spaces);
+    g_mock_managed_display_spaces = displays;
+
+    char partial_for_displays[2048] = {0};
+    f = fmemopen(partial_for_displays, sizeof(partial_for_displays), "w");
+    bool ok_partial_all = space_manager_query_spaces_for_displays(f, SPACE_PROPERTY_ID);
+    fclose(f);
+
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+    CFRelease(uuid);
+
+    ANGRY_ASSERT_ALL("expected display space queries to emit valid JSON for missing spaces, missing ids and partial lists",
+                     ok_missing_spaces && angry_is_json_array(missing_spaces),
+                     ok_missing_spaces_all && angry_is_json_array(missing_spaces_all),
+                     ok_missing_ids && angry_is_json_array(missing_ids_for_display),
+                     ok_missing_ids_all && angry_is_json_array(missing_ids_for_displays),
+                     ok_partial_all && angry_is_json_array(partial_for_displays),
+                     active_sid != 0 && strstr(partial_for_displays, "\"id\":") != NULL);
+}
+
+ANGRY_TEST(selectsSameDisplayNeighborSpaceForVisibleSpaceReplacement)
+{
+    uint32_t did = display_manager_main_display_id();
+    CFStringRef uuid = display_uuid(did);
+    uint64_t ids[] = { 0x7E571101ULL, 0x7E571102ULL, 0x7E571103ULL };
+    CFArrayRef spaces = angry_make_display_space_ids(ids, 3);
+    CFArrayRef displays = angry_make_display_spaces(uuid, spaces);
+    CFRelease(spaces);
+    g_mock_managed_display_spaces = displays;
+
+    uint64_t prev = space_manager_display_neighbor_space(ids[1], did);
+    uint64_t next = space_manager_display_neighbor_space(ids[0], did);
+    uint64_t last = space_manager_display_neighbor_space(ids[2], did);
+    uint64_t missing = space_manager_display_neighbor_space(0x7E571109ULL, did);
+
+    g_mock_managed_display_spaces = NULL;
+    CFRelease(displays);
+    CFRelease(uuid);
+
+    ANGRY_ASSERT_ALL("expected a visible space replacement to use a same-display neighbour",
+                     prev == ids[0],
+                     next == ids[1],
+                     last == ids[1],
+                     missing == 0);
+}
+
 ANGRY_TEST(returnsSameViewOnRepeatedLookupOfSpace) {
     uint64_t sid = ANGRY_PRIVATE_SID(12);
     struct view *first = space_manager_find_view(&g_space_manager, sid);

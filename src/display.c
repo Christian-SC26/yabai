@@ -241,6 +241,8 @@ out:
 
 uint64_t *display_space_list(uint32_t did, int *count)
 {
+    *count = 0;
+
     uint64_t *space_list = NULL;
 
     CFStringRef uuid = display_uuid(did);
@@ -267,6 +269,7 @@ uint64_t *display_space_list(uint32_t did, int *count)
 
         int spaces_count = CFArrayGetCount(spaces_ref);
         int valid_count = display_space_list_valid_count(spaces_ref);
+        if (!valid_count) continue;
 
         space_list = ts_alloc_list(uint64_t, valid_count);
         *count = 0;

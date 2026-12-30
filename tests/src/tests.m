@@ -581,6 +581,44 @@ CFStringRef SLSCopyManagedDisplayForSpace(int cid, uint64_t sid)
     return r ? r(cid, sid) : NULL;
 }
 
+static CFArrayRef g_mock_managed_display_spaces;
+
+CFArrayRef SLSCopyManagedDisplaySpaces(int cid)
+{
+    if (g_mock_managed_display_spaces) return CFRetain(g_mock_managed_display_spaces);
+    typedef CFArrayRef (*real_fn)(int);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyManagedDisplaySpaces");
+    return r ? r(cid) : NULL;
+}
+
+static CFArrayRef angry_make_display_spaces(CFStringRef identifier, CFArrayRef spaces)
+{
+    CFMutableDictionaryRef display = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (identifier) CFDictionarySetValue(display, CFSTR("Display Identifier"), identifier);
+    if (spaces) CFDictionarySetValue(display, CFSTR("Spaces"), spaces);
+
+    CFArrayRef result = CFArrayCreate(NULL, (const void **)&display, 1, &kCFTypeArrayCallBacks);
+    CFRelease(display);
+    return result;
+}
+
+static CFArrayRef angry_make_display_space_ids(const uint64_t *ids, int count)
+{
+    CFMutableArrayRef spaces = CFArrayCreateMutable(NULL, count, &kCFTypeArrayCallBacks);
+    for (int i = 0; i < count; ++i) {
+        CFMutableDictionaryRef space = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        if (ids[i]) {
+            CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &ids[i]);
+            CFDictionarySetValue(space, i % 2 ? CFSTR("id64") : CFSTR("ManagedSpaceID"), number);
+            CFRelease(number);
+        }
+        CFArrayAppendValue(spaces, space);
+        CFRelease(space);
+    }
+    return spaces;
+}
+
 //
 // NOTE: a test can make its own process the front process, so that code which
 // asks WindowServer for the front application finds one the test registered.
@@ -1245,6 +1283,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(serializesIndividualDisplayPropertyFields)                      \
     ANGRY_ENTRY(countsSpacesForActiveDisplay)                                   \
     ANGRY_ENTRY(returnsZeroSpacesForInvalidDisplayId)                           \
+    ANGRY_ENTRY(guardsDisplaySpaceQueriesAndCompactsMissingIds)                 \
     ANGRY_ENTRY(resolvesDisplayBoundsConstrainedWithExternalBarPadding)          \
     ANGRY_ENTRY(convertsDisplayIdToUuidAndBack)                                 \
     ANGRY_ENTRY(identifiesSystemSpaceAccurately)                                 \
@@ -1274,6 +1313,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(returnsNullWhenSearchingDirectionalNodeOnInvalidSpace)          \
     ANGRY_ENTRY(selectsZoomedWindowAtItsVisibleAreaAndSkipsOccludedSiblings)    \
     ANGRY_ENTRY(findsFullscreenZoomedWindowAndStopsDirectionalFocusFromIt)      \
+    ANGRY_ENTRY(keepsScrollColumnsNavigableThroughZoomedColumn)                 \
+    ANGRY_ENTRY(treatsAccordionZoomAsCoveringLayoutOnlyWhileShown)              \
     ANGRY_ENTRY(allocatesAndPopulatesWindowListFromLeafNodes)                   \
     ANGRY_ENTRY(evaluatesViewIsInvalidWhenValidFlagIsUnset)                      \
     ANGRY_ENTRY(marksViewDirtyWhenFlushingInvisibleSpace)                       \
@@ -1385,6 +1426,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(queriesSpacesForWindowToJsonStream)                             \
     ANGRY_ENTRY(queriesSpacesForDisplayToJsonStream)                            \
     ANGRY_ENTRY(queriesSpacesForDisplaysToJsonStream)                           \
+    ANGRY_ENTRY(emitsValidJsonForEmptyAndPartialDisplaySpaceLists)              \
+    ANGRY_ENTRY(selectsSameDisplayNeighborSpaceForVisibleSpaceReplacement)      \
     ANGRY_ENTRY(returnsSameViewOnRepeatedLookupOfSpace)                         \
     ANGRY_ENTRY(marksViewInvalidForSpace)                                       \
     ANGRY_ENTRY(updatesOnlyViewsOfRequestedLayout)                              \
@@ -1830,6 +1873,10 @@ static void tests_reset_shared_state(void)
     g_mock_current_space_set = 0;
     g_mock_window_ordered_in_count = 0;
     g_mock_window_space_count = 0;
+    if (g_mock_managed_display_spaces) {
+        CFRelease(g_mock_managed_display_spaces);
+        g_mock_managed_display_spaces = NULL;
+    }
     g_mock_mouse_event_count = 0;
     g_mock_front_is_test_process = false;
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));

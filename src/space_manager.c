@@ -50,19 +50,25 @@ bool space_manager_query_spaces_for_display(FILE *rsp, uint32_t did, uint64_t fl
 {
     TIME_FUNCTION;
 
-    int space_count;
+    int space_count = 0;
     uint64_t *space_list = display_space_list(did, &space_count);
-    if (!space_list) return false;
+    if (!space_list) {
+        CFStringRef uuid = display_uuid(did);
+        if (!uuid) return false;
+        CFRelease(uuid);
+    }
 
     fprintf(rsp, "[");
-    for (int i = 0; i < space_count; ++i) {
+    bool first = true;
+    for (int i = 0; space_list && i < space_count; ++i) {
         struct view *view = space_manager_query_view(&g_space_manager, space_list[i]);
         if (!view) continue;
 
+        if (!first) fprintf(rsp, ",");
         view_serialize(rsp, view, flags);
-        fprintf(rsp, "%c", i < space_count - 1 ? ',' : ']');
+        first = false;
     }
-    fprintf(rsp, "\n");
+    fprintf(rsp, "]\n");
 
     return true;
 }
@@ -76,8 +82,9 @@ bool space_manager_query_spaces_for_displays(FILE *rsp, uint64_t flags)
     if (!display_list) return false;
 
     fprintf(rsp, "[");
+    bool first = true;
     for (int i = 0; i < display_count; ++i) {
-        int space_count;
+        int space_count = 0;
         uint64_t *space_list = display_space_list(display_list[i], &space_count);
         if (!space_list) continue;
 
@@ -85,13 +92,12 @@ bool space_manager_query_spaces_for_displays(FILE *rsp, uint64_t flags)
             struct view *view = space_manager_query_view(&g_space_manager, space_list[j]);
             if (!view) continue;
 
+            if (!first) fprintf(rsp, ",");
             view_serialize(rsp, view, flags);
-            if (j < space_count - 1) fprintf(rsp, ",");
+            first = false;
         }
-
-        fprintf(rsp, "%c", i < display_count - 1 ? ',' : ']');
     }
-    fprintf(rsp, "\n");
+    fprintf(rsp, "]\n");
 
     return true;
 }
