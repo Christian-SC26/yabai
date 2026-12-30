@@ -1549,6 +1549,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(answersConfigQueryReceivedOnDaemonSocket)                       \
     ANGRY_ENTRY(abortsWhenClientSendMessageReceivesNoArguments)                 \
     ANGRY_ENTRY(printsVersionAndExitsInParseArguments)                          \
+    ANGRY_ENTRY(packsClientRequestAndPrintsFailureReply)                        \
+    ANGRY_ENTRY(readsLargeClientReplyAndSurvivesRefusedSend)                    \
     ANGRY_ENTRY(recoversPendingWindowFromApplicationList)                      \
     ANGRY_ENTRY(allowsExplicitManageWithMissingSubrole)                        \
     ANGRY_ENTRY(preservesFocusedOpacityDuringRecovery)                         \
