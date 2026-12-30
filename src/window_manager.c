@@ -114,9 +114,11 @@ void window_manager_apply_manage_rule_effects_to_window(struct space_manager *sm
 {
     if (effects->manage == RULE_PROP_ON) {
         window_set_rule_flag(window, WINDOW_RULE_MANAGED);
+        window_clear_rule_flag(window, WINDOW_RULE_EXPLICIT_TILE);
         window_manager_make_window_floating(sm, wm, window, false, true);
     } else if (effects->manage == RULE_PROP_OFF) {
         window_clear_rule_flag(window, WINDOW_RULE_MANAGED);
+        window_clear_rule_flag(window, WINDOW_RULE_EXPLICIT_TILE);
         window_manager_make_window_floating(sm, wm, window, true, true);
     }
 }

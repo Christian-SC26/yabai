@@ -1548,7 +1548,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(rejectsLayoutChangeOfMissingSpace)                              \
     ANGRY_ENTRY(rejectsToggleOfMissingWindow)                                   \
     ANGRY_ENTRY(togglesFloatingWindowIntoTileWithManagedRule)                   \
-    ANGRY_ENTRY(togglesTiledWindowToFloatClearingManagedRule)                   \
+    ANGRY_ENTRY(preservesManageOnRuleAfterFloatToggle)                          \
+    ANGRY_ENTRY(clearsExplicitManagedRuleAfterFloatRoundTrip)                   \
     ANGRY_ENTRY(dispatchesQueryDomainEmittingFormattedJson)                     \
     ANGRY_ENTRY(dispatchesRuleDomainListingActiveRules)                         \
     ANGRY_ENTRY(dispatchesSignalDomainListingRegisteredSignals)                 \

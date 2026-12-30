@@ -167,7 +167,10 @@ enum window_rule_flag
     WINDOW_RULE_MFF        = 0x04,
     WINDOW_RULE_MFF_VALUE  = 0x08,
     WINDOW_RULE_FFM        = 0x10,
-    WINDOW_RULE_FFM_VALUE  = 0x20
+    WINDOW_RULE_FFM_VALUE  = 0x20,
+    // NOTE: WINDOW_RULE_MANAGED was added by an explicit float-to-tile toggle;
+    // floating that window again clears both flags.
+    WINDOW_RULE_EXPLICIT_TILE = 0x40
 };
 
 static inline bool window_check_flag(struct window *w, enum window_flag x) { return w->flags & x; }

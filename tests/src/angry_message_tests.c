@@ -578,6 +578,7 @@ ANGRY_TEST(togglesFloatingWindowIntoTileWithManagedRule)
     fclose(f);
 
     bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool explicit_tile = window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
     bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == view;
     bool floated = window_check_flag(&win, WINDOW_FLOAT);
 
@@ -588,21 +589,33 @@ ANGRY_TEST(togglesFloatingWindowIntoTileWithManagedRule)
 
     ANGRY_ASSERT_ALL("expected toggling a floating window to tile it with the managed rule set",
                      managed_rule,
+                     explicit_tile,
                      tiled,
                      !floated);
 }
 
-ANGRY_TEST(togglesTiledWindowToFloatClearingManagedRule)
+ANGRY_TEST(preservesManageOnRuleAfterFloatToggle)
 {
     uint64_t sid = 0x7E576002ULL;
     g_mock_active_space = sid;
     struct view *view = space_manager_find_view(&g_space_manager, sid);
     view->layout = VIEW_BSP;
-    struct application app = { .pid = getpid(), .name = "float_app" };
-    struct window win = { .id = 95602, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    struct application app = { .pid = getpid(), .name = "managed_app" };
+    struct window win = { .id = 95602, .application = &app, .is_root = true, .role = kAXWindowRole, .subrole = CFSTR("AXUnknown") };
+    window_set_flag(&win, WINDOW_FLOAT);
     table_add(&g_window_manager.window, &win.id, &win);
-    space_manager_tile_window_on_space(&g_space_manager, &win, sid);
-    window_manager_add_managed_window(&g_window_manager, &win, view);
+
+    struct rule rule = { .flags = RULE_ROLE_VALID | RULE_SUBROLE_VALID, .effects = { .manage = RULE_PROP_ON } };
+    regcomp(&rule.role_regex, "^AXWindow$", REG_EXTENDED);
+    regcomp(&rule.subrole_regex, "^AXUnknown$", REG_EXTENDED);
+    rule_add(&rule);
+    window_manager_apply_manage_rules_to_window(&g_space_manager, &g_window_manager, &win, "", "AXWindow", "AXUnknown", false, buf_len(g_window_manager.rules));
+    int rule_index = buf_len(g_window_manager.rules) - 1;
+    rule_remove_by_index(rule_index);
+
+    bool tiled_by_rule = window_manager_find_managed_window(&g_window_manager, &win) == view &&
+                         window_check_rule_flag(&win, WINDOW_RULE_MANAGED) &&
+                         !window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
 
     char buf[256] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
@@ -612,16 +625,70 @@ ANGRY_TEST(togglesTiledWindowToFloatClearingManagedRule)
     fclose(f);
 
     bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool explicit_tile = window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
     bool tiled = window_manager_find_managed_window(&g_window_manager, &win) != NULL;
     bool floated = window_check_flag(&win, WINDOW_FLOAT);
+    bool eligible = window_manager_is_window_eligible(&win);
 
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
     table_remove(&g_window_manager.window, &win.id);
     g_mock_active_space = 0;
 
-    ANGRY_ASSERT_ALL("expected toggling a tiled window to float it and clear the managed rule",
-                     !managed_rule,
+    ANGRY_ASSERT_ALL("expected a manage=on nonstandard window to stay eligible after toggling it to float",
+                     tiled_by_rule,
+                     managed_rule,
+                     !explicit_tile,
                      !tiled,
-                     floated);
+                     floated,
+                     eligible);
+}
+
+ANGRY_TEST(clearsExplicitManagedRuleAfterFloatRoundTrip)
+{
+    uint64_t sid = 0x7E576003ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = getpid(), .name = "float_app" };
+    struct window win = { .id = 95603, .application = &app, .is_root = true };
+    window_set_flag(&win, WINDOW_FLOAT);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "95603\0--toggle\0float\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool tiled_with_explicit_rule = window_manager_find_managed_window(&g_window_manager, &win) == view &&
+                                    window_check_rule_flag(&win, WINDOW_RULE_MANAGED) &&
+                                    window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE) &&
+                                    !window_check_flag(&win, WINDOW_FLOAT);
+
+    f = fmemopen(buf, sizeof(buf), "w");
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool explicit_tile = window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) != NULL;
+    bool floated = window_check_flag(&win, WINDOW_FLOAT);
+    bool eligible = window_manager_is_window_eligible(&win);
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT_ALL("expected a second float toggle to clear only the explicit managed rule",
+                     tiled_with_explicit_rule,
+                     !managed_rule,
+                     !explicit_tile,
+                     !tiled,
+                     floated,
+                     !eligible);
 }
 
 ANGRY_TEST(detectsActiveMessageLoopSocket)
