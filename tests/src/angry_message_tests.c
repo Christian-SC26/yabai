@@ -559,6 +559,71 @@ ANGRY_TEST(configuresFocusFollowsMouseDelayWithFloatAndInt) {
                      strstr(err2, "unknown value") != NULL);
 }
 
+ANGRY_TEST(togglesFloatingWindowIntoTileWithManagedRule)
+{
+    uint64_t sid = 0x7E576001ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = getpid(), .name = "float_app" };
+    struct window win = { .id = 95601, .application = &app, .is_root = true };
+    window_set_flag(&win, WINDOW_FLOAT);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "95601\0--toggle\0float\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == view;
+    bool floated = window_check_flag(&win, WINDOW_FLOAT);
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT_ALL("expected toggling a floating window to tile it with the managed rule set",
+                     managed_rule,
+                     tiled,
+                     !floated);
+}
+
+ANGRY_TEST(togglesTiledWindowToFloatClearingManagedRule)
+{
+    uint64_t sid = 0x7E576002ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = getpid(), .name = "float_app" };
+    struct window win = { .id = 95602, .application = &app, .is_root = true, .rule_flags = WINDOW_RULE_MANAGED };
+    table_add(&g_window_manager.window, &win.id, &win);
+    space_manager_tile_window_on_space(&g_space_manager, &win, sid);
+    window_manager_add_managed_window(&g_window_manager, &win, view);
+
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "95602\0--toggle\0float\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) != NULL;
+    bool floated = window_check_flag(&win, WINDOW_FLOAT);
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT_ALL("expected toggling a tiled window to float it and clear the managed rule",
+                     !managed_rule,
+                     !tiled,
+                     floated);
+}
+
 ANGRY_TEST(detectsActiveMessageLoopSocket)
 {
     char *path = "/tmp/yabai_test_angry_active_sock.socket";
