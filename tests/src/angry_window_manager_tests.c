@@ -1044,6 +1044,19 @@ ANGRY_TEST(unzoomsWindowFromParentNodeOnSecondToggle)
     ANGRY_ASSERT(zoom == NULL, "expected a second toggle to undo the zoom to the parent node");
 }
 
+ANGRY_TEST(onlyOneChildZoomsToParentNode)
+{
+    struct angry_managed_pair pair;
+    angry_managed_pair_begin(&pair, 0x7E575007ULL);
+    window_manager_toggle_window_zoom_parent(&g_window_manager, &pair.first);
+    window_manager_toggle_window_zoom_parent(&g_window_manager, &pair.second);
+    struct window_node *first = view_find_window_node(pair.view, pair.first.id);
+    struct window_node *second = view_find_window_node(pair.view, pair.second.id);
+    bool only_second = first->zoom == NULL && second->zoom == second->parent;
+    angry_managed_pair_end(&pair);
+    ANGRY_ASSERT(only_second, "expected zooming one child to the parent to clear its sibling zoom");
+}
+
 ANGRY_TEST(zoomsWindowToWholeSpace)
 {
     struct angry_managed_pair pair;

@@ -3714,9 +3714,12 @@ void window_manager_toggle_window_zoom_parent(struct window_manager *wm, struct 
             view_set_flag(view, VIEW_IS_DIRTY);
         }
     } else {
+        node->parent->left->zoom = NULL;
+        node->parent->right->zoom = NULL;
+
         node->zoom = node->parent;
         if (space_is_visible(view->sid)) {
-            window_node_flush(node);
+            window_node_flush(node->parent);
             view_update_stack_indicators(view);
         } else {
             view_set_flag(view, VIEW_IS_DIRTY);
