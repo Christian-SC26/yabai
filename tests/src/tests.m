@@ -1786,7 +1786,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(appliesWindowLayerSafelyWhenAssociatedWindowsEmpty)             \
     ANGRY_ENTRY(appliesWindowLayerSafelyWhenQueryOrIteratorIsNull)              \
     ANGRY_ENTRY(appliesWindowLayerToNestedChildrenWithinRelationBounds)         \
-    ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)
+    ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)             \
+    ANGRY_ENTRY(restoresNormalLayerWhenFloatingViewCleared)                     \
+    ANGRY_ENTRY(restoresNormalLayerWhenViewDestroyed)
 
 static struct test {
     char *name;

@@ -2673,6 +2673,66 @@ ANGRY_TEST(appliesWindowLayerWithoutLoopingOnCyclicRelations)
                      server.calls[1].layer == LAYER_NORMAL);
 }
 
+ANGRY_TEST(restoresNormalLayerWhenFloatingViewCleared)
+{
+    uint64_t sid = space_manager_active_space();
+    struct application app = { .pid = 4414 };
+    struct window win = { .id = 94014, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    root->window_count = 1;
+    root->window_list[0] = root->window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_FLOAT, .root = root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    view_clear(&view);
+
+    angry_layer_sa_server_end(&server);
+    bool removed = window_manager_find_managed_window(&g_window_manager, &win) == NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected clearing a floating space view to restore the normal layer for its windows",
+                     removed,
+                     root->window_count == 0,
+                     server.count == 1,
+                     server.calls[0].wid == win.id,
+                     server.calls[0].layer == LAYER_NORMAL);
+}
+
+ANGRY_TEST(restoresNormalLayerWhenViewDestroyed)
+{
+    struct application app = { .pid = 4415 };
+    struct window win = { .id = 94015, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    root->window_count = 1;
+    root->window_list[0] = root->window_order[0] = win.id;
+    struct view view = { .sid = 0x7E575015ULL, .layout = VIEW_BSP, .root = root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    view_destroy(&view);
+
+    angry_layer_sa_server_end(&server);
+    bool removed = window_manager_find_managed_window(&g_window_manager, &win) == NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected destroying a view to restore the normal layer for its windows",
+                     removed,
+                     server.count == 1,
+                     server.calls[0].wid == win.id,
+                     server.calls[0].layer == LAYER_NORMAL);
+}
+
 ANGRY_TEST(clearsWindowIdPointerBeforeDeferredFree)
 {
     struct window *win = calloc(1, sizeof(struct window));
