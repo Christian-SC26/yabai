@@ -1345,6 +1345,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)            \
     ANGRY_ENTRY(resetsStaleLeafCacheWhenAlgorithmChanges)   \
     ANGRY_ENTRY(preservesPromotedSubtreeOrientationWhenLeafIsRemoved) \
+    ANGRY_ENTRY(refreshesLeftSurvivorAreaAfterWindowRemoval)                \
+    ANGRY_ENTRY(refreshesRightSurvivorAreaAfterWindowRemoval)               \
+    ANGRY_ENTRY(refreshesSubtreeAreaWithoutBalancingAfterWindowRemoval)     \
+    ANGRY_ENTRY(keepsExplicitAutoBalanceWhenRemovingWindow)                 \
+    ANGRY_ENTRY(refreshesEntireViewAfterRemovalBelowRoot)                   \
     ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)           \
     ANGRY_ENTRY(resolvesDisplayOfTestWindow)                                    \
     ANGRY_ENTRY(resolvesSpaceOfTestWindow)                                      \

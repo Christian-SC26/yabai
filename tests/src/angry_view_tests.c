@@ -1644,6 +1644,144 @@ ANGRY_TEST(preservesPromotedSubtreeOrientationWhenLeafIsRemoved)
                      ratio_kept);
 }
 
+//
+// NOTE: Synthetic trees against the real usable bounds of the displays. Never
+// flush these made-up windows: removing a node must refresh geometry without
+// touching the desktop.
+//
+static struct window_node *test_removal_leaf(uint32_t wid, struct window_node *parent)
+{
+    struct window_node *node = calloc(1, sizeof(struct window_node));
+    node->parent = parent;
+    node->window_count = 1;
+    node->window_list[0] = wid;
+    node->window_order[0] = wid;
+    return node;
+}
+
+static bool test_removal_refresh(bool remove_left, bool subtree, bool auto_balance)
+{
+    uint64_t sid = display_space_id(CGMainDisplayID());
+    if (!sid) return false;
+
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    struct view view = {0};
+    view.sid = sid;
+    view.root = root;
+    view.layout = VIEW_BSP;
+    view.auto_balance = auto_balance ? SPLIT_X : SPLIT_NONE;
+    view.left_padding = 10;
+    view.right_padding = 10;
+    view.top_padding = 10;
+    view.bottom_padding = 10;
+    view.window_gap = 6;
+    view_set_flag(&view, VIEW_ENABLE_PADDING);
+    view_set_flag(&view, VIEW_ENABLE_GAP);
+
+    root->split = SPLIT_X;
+    root->ratio = 0.37f;
+    root->left = test_removal_leaf(0x7fffffe1, root);
+    root->right = test_removal_leaf(0x7fffffe2, root);
+    struct window_node *survivor = remove_left ? root->right : root->left;
+    if (subtree) {
+        survivor->window_count = 0;
+        survivor->split = SPLIT_X;
+        survivor->ratio = 0.37f;
+        survivor->left = test_removal_leaf(0x7fffffe3, survivor);
+        survivor->right = test_removal_leaf(0x7fffffe4, survivor);
+    }
+
+    view_update(&view);
+    struct area expected = root->area;
+    // NOTE: model a cached, narrower usable area left by an earlier Dock state.
+    root->area.w -= 56;
+    window_node_update(&view, root);
+    view_clear_flag(&view, VIEW_IS_DIRTY);
+
+    struct window removed = {0};
+    removed.id = remove_left ? 0x7fffffe1 : 0x7fffffe2;
+    struct window_node *changed = view_remove_window_node(&view, &removed);
+    bool ok = changed == root &&
+              fabsf(root->area.x - expected.x) < 0.01f &&
+              fabsf(root->area.y - expected.y) < 0.01f &&
+              fabsf(root->area.w - expected.w) < 0.01f &&
+              fabsf(root->area.h - expected.h) < 0.01f &&
+              view_is_dirty(&view) && !view_is_invalid(&view) &&
+              view_find_window_node(&view, removed.id) == NULL;
+    if (subtree) {
+        ok = ok && root->left && root->right;
+        if (root->left && root->right) {
+            ok = ok && fabsf((root->right->area.x + root->right->area.w) - (expected.x + expected.w)) < 0.01f;
+            if (!auto_balance) ok = ok && fabsf(root->ratio - 0.37f) < 0.001f;
+            free(root->left);
+            free(root->right);
+        }
+    } else {
+        ok = ok && root->window_count == 1;
+    }
+    free(root);
+    return ok;
+}
+
+ANGRY_TEST(refreshesLeftSurvivorAreaAfterWindowRemoval)
+{
+    ANGRY_ASSERT(test_removal_refresh(false, false, false), "removing the right tiled window must refresh the surviving left window area");
+}
+
+ANGRY_TEST(refreshesRightSurvivorAreaAfterWindowRemoval)
+{
+    ANGRY_ASSERT(test_removal_refresh(true, false, false), "removing the left tiled window must refresh the surviving right window area");
+}
+
+ANGRY_TEST(refreshesSubtreeAreaWithoutBalancingAfterWindowRemoval)
+{
+    ANGRY_ASSERT(test_removal_refresh(true, true, false), "removing a tiled window must refresh a surviving subtree without resetting its split ratio");
+}
+
+ANGRY_TEST(keepsExplicitAutoBalanceWhenRemovingWindow)
+{
+    ANGRY_ASSERT(test_removal_refresh(false, true, true), "removing a tiled window must still apply explicit auto_balance");
+}
+
+ANGRY_TEST(refreshesEntireViewAfterRemovalBelowRoot)
+{
+    uint64_t sid = display_space_id(CGMainDisplayID());
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    struct view view = {0};
+    view.sid = sid;
+    view.root = root;
+    view.layout = VIEW_BSP;
+    root->split = SPLIT_X;
+    root->ratio = 0.37f;
+    root->left = calloc(1, sizeof(struct window_node));
+    root->left->parent = root;
+    root->left->split = SPLIT_Y;
+    root->left->ratio = 0.61f;
+    root->left->left = test_removal_leaf(0x7fffffe1, root->left);
+    root->left->right = test_removal_leaf(0x7fffffe2, root->left);
+    root->right = test_removal_leaf(0x7fffffe3, root);
+    view_update(&view);
+    struct area expected = root->right->area;
+    root->area.w -= 56;
+    window_node_update(&view, root);
+
+    struct window removed = {0};
+    removed.id = 0x7fffffe1;
+    bool returned_root = view_remove_window_node(&view, &removed) == root;
+    bool sibling_refreshed = fabsf(root->right->area.x - expected.x) < 0.01f &&
+                             fabsf(root->right->area.w - expected.w) < 0.01f;
+    bool ratio_kept = fabsf(root->ratio - 0.37f) < 0.001f;
+    bool promoted = root->left->window_list[0] == 0x7fffffe2;
+    free(root->left);
+    free(root->right);
+    free(root);
+    ANGRY_ASSERT_ALL("removing a leaf below the root must refresh the whole view",
+                     returned_root,
+                     sibling_refreshed,
+                     ratio_kept,
+                     promoted);
+}
+
 ANGRY_TEST(clearsStaleLeafStateWhenStacking)
 {
     struct view *view = angry_split_view(1009, SPLIT_ALGO_LONGEST_SIDE);
