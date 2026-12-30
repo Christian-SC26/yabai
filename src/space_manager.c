@@ -360,24 +360,20 @@ void space_manager_set_right_padding_for_all_spaces(struct space_manager *sm, in
     })
 }
 
-void space_manager_set_split_type_for_all_spaces(struct space_manager *sm, enum window_node_split split_type)
-{
-    sm->split_type = split_type;
-    table_for (struct view *view, sm->view, {
-        if (!view_check_flag(view, VIEW_SPLIT_TYPE)) {
-            view->split_type = split_type;
-        }
-    })
-}
-
 void space_manager_set_split_algorithm_for_all_spaces(struct space_manager *sm, enum split_algorithm split_algorithm)
 {
+    bool changed = sm->split_algorithm != split_algorithm;
     sm->split_algorithm = split_algorithm;
     table_for (struct view *view, sm->view, {
         if (!view_check_flag(view, VIEW_SPLIT_ALGO)) {
             view->split_algorithm = split_algorithm;
             if (view->layout == VIEW_BSP) {
+                if (changed) view_reset_split_cache(view);
                 view_update(view);
+                if (changed && view->auto_balance != SPLIT_NONE) {
+                    view_balance_window_tree(view, view->auto_balance);
+                    view_update(view);
+                }
                 view_flush(view);
             }
         }
@@ -1589,7 +1585,6 @@ void space_manager_begin(struct space_manager *sm)
     sm->layout = VIEW_FLOAT;
     sm->split_ratio = 0.5f;
     sm->auto_balance = SPLIT_NONE;
-    sm->split_type = SPLIT_AUTO;
     sm->split_algorithm = SPLIT_ALGO_LONGEST_SIDE;
     sm->window_placement = CHILD_SECOND;
     sm->window_insertion_point = INSERT_FOCUSED;

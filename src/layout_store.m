@@ -282,8 +282,8 @@ static struct window_node *layout_store_reconstruct_node(NSDictionary *dict, str
         struct window_node *leaf = malloc(sizeof(struct window_node));
         memset(leaf, 0, sizeof(struct window_node));
         leaf->parent = parent;
-        leaf->child = child;
-        leaf->ratio = 0.5f;
+        leaf->child = CHILD_NONE;
+        leaf->ratio = 0.0f;
         leaf->window_list[0] = matched->id;
         leaf->window_order[0] = matched->id;
         leaf->window_count = 1;
@@ -307,14 +307,14 @@ static struct window_node *layout_store_reconstruct_node(NSDictionary *dict, str
         if (!branch->left) {
             struct window_node *r = branch->right;
             r->parent = parent;
-            r->child = child;
+            r->child = window_node_is_leaf(r) ? CHILD_NONE : child;
             free(branch);
             return r;
         }
         if (!branch->right) {
             struct window_node *l = branch->left;
             l->parent = parent;
-            l->child = child;
+            l->child = window_node_is_leaf(l) ? CHILD_NONE : child;
             free(branch);
             return l;
         }
@@ -382,6 +382,12 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
             return false;
         }
 
+        if (root_dict[@"top_padding"])    view->top_padding    = [layout_store_number(root_dict[@"top_padding"]) intValue];
+        if (root_dict[@"bottom_padding"]) view->bottom_padding = [layout_store_number(root_dict[@"bottom_padding"]) intValue];
+        if (root_dict[@"left_padding"])   view->left_padding   = [layout_store_number(root_dict[@"left_padding"]) intValue];
+        if (root_dict[@"right_padding"])  view->right_padding  = [layout_store_number(root_dict[@"right_padding"]) intValue];
+        if (root_dict[@"window_gap"])     view->window_gap     = [layout_store_number(root_dict[@"window_gap"]) intValue];
+
         view->layout = VIEW_BSP;
 
         if (view->root) {
@@ -389,6 +395,7 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
             window_node_destroy(view->root);
         }
         view->root = new_root;
+        view_update(view);
 
         for (int i = 0; i < avail_count; ++i) {
             if (!used[i]) {
@@ -396,12 +403,6 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
             }
             window_manager_add_managed_window(&g_window_manager, avail[i], view);
         }
-
-        if (root_dict[@"top_padding"])    view->top_padding    = [layout_store_number(root_dict[@"top_padding"]) intValue];
-        if (root_dict[@"bottom_padding"]) view->bottom_padding = [layout_store_number(root_dict[@"bottom_padding"]) intValue];
-        if (root_dict[@"left_padding"])   view->left_padding   = [layout_store_number(root_dict[@"left_padding"]) intValue];
-        if (root_dict[@"right_padding"])  view->right_padding  = [layout_store_number(root_dict[@"right_padding"]) intValue];
-        if (root_dict[@"window_gap"])     view->window_gap     = [layout_store_number(root_dict[@"window_gap"]) intValue];
 
         view_update(view);
         view_flush(view);
@@ -684,6 +685,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                         window_node_destroy(view->root);
                     }
                     view->root = new_root;
+                    view_update(view);
 
                     for (int k = 0; k < space_win_count; ++k) {
                         if (!space_used[k]) {
@@ -698,6 +700,7 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                     }
                     view->root = malloc(sizeof(struct window_node));
                     memset(view->root, 0, sizeof(struct window_node));
+                    view_update(view);
                     for (int k = 0; k < space_win_count; ++k) {
                         view_add_window_node_with_insertion_point(view, space_windows[k], 0);
                         window_manager_add_managed_window(&g_window_manager, space_windows[k], view);

@@ -68,6 +68,38 @@ ANGRY_TEST(reconstructsWindowNodeFromDictionaryWithWrongValueTypes) {
     ANGRY_ASSERT(ok, "reconstruct_node did not skip values of the wrong JSON type");
 }
 
+
+ANGRY_TEST(reconstructsLeafWithoutCachedLayoutState) {
+    NSDictionary *d = @{ @"type": @"leaf", @"apps": @[] };
+    struct window w = { .id = 7402 };
+    struct window *avail[1] = { &w };
+    bool used[1] = { false };
+    struct window_node *n = layout_store_reconstruct_node(d, avail, used, 1, NULL, CHILD_FIRST);
+    bool cleared = n && n->child == CHILD_NONE && n->ratio == 0.0f && n->split == SPLIT_NONE;
+    free(n);
+    ANGRY_ASSERT(cleared, "reconstructed leaf must not retain cached split, ratio or child");
+}
+
+ANGRY_TEST(collapsesSingleChildBranchWithoutStaleLeafChild)
+{
+    NSDictionary *d = @{
+        @"type": @"branch", @"split": @"vertical", @"ratio": @0.5,
+        @"left": @{ @"type": @"leaf", @"apps": @[] },
+        @"right": @{
+            @"type": @"branch", @"split": @"horizontal", @"ratio": @0.5,
+            @"left": @{ @"type": @"leaf", @"apps": @[] },
+            @"right": @{ @"type": @"leaf", @"apps": @[] }
+        }
+    };
+    struct window w = { .id = 7403 };
+    struct window *avail[1] = { &w };
+    bool used[1] = { false };
+    struct window_node *n = layout_store_reconstruct_node(d, avail, used, 1, NULL, CHILD_SECOND);
+    bool cleared = n && window_node_is_leaf(n) && n->child == CHILD_NONE && n->ratio == 0.0f;
+    window_node_destroy(n);
+    ANGRY_ASSERT(cleared, "collapsed single-child branch must not copy a stale child onto its surviving leaf");
+}
+
 ANGRY_TEST(buildsSessionDictionaryCapturingDisplaysAndSpaces) {
     NSDictionary *dict = layout_store_build_session_dict();
     ANGRY_ASSERT_ALL("build_session_dict failed",

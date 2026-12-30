@@ -2888,6 +2888,8 @@ enum window_op_error window_manager_set_window_insertion(struct space_manager *s
         return WINDOW_OP_ERROR_SUCCESS;
     }
 
+    node->split = SPLIT_NONE;
+    node->child = CHILD_NONE;
     if (direction == DIR_NORTH) {
         node->split = SPLIT_X;
         node->child = CHILD_FIRST;
