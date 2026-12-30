@@ -127,6 +127,20 @@ ANGRY_TEST(focusesDisplayWithWindowAtSpecifiedCoordinates) {
     ANGRY_ASSERT(wid == 0, "display_manager_focus_display_with_window_at_point returned non-zero for offscreen point");
 }
 
+ANGRY_TEST(ignoresUntrackedWindowAtPointWhenFocusingDisplay) {
+    AXUIElementRef ref = AXUIElementCreateApplication(getpid());
+    g_mock_ax_window = ref;
+    g_mock_element_at_point_active = true;
+    CGPoint pt = { .x = 100.0, .y = 100.0 };
+    uint32_t wid = display_manager_focus_display_with_window_at_point(pt);
+    g_mock_element_at_point_active = false;
+    g_mock_ax_window = NULL;
+    CFRelease(ref);
+    ANGRY_ASSERT_ALL("expected untracked window at point not to be focused",
+                     wid == 0,
+                     g_mock_front_process_count == 0);
+}
+
 ANGRY_TEST(returnsSameDisplayErrorWhenSpaceDoesNotBelongToDisplay) {
     enum space_op_error err = display_manager_focus_space(9999, 0);
     ANGRY_ASSERT(err == SPACE_OP_ERROR_SAME_DISPLAY, "display_manager_focus_space failed to detect space mismatch");

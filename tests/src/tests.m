@@ -420,8 +420,21 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 static AXUIElementRef g_mock_ax_window;
 static CFStringRef g_mock_ax_identifier;
 static bool g_mock_ax_window_id_zero;
+static bool g_mock_element_at_point_active;
 static void *g_mock_ax_observed_context;
 static int g_mock_ax_removed;
+
+AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, float y, AXUIElementRef *element)
+{
+    if (g_mock_element_at_point_active && g_mock_ax_window) {
+        if (element) *element = CFRetain(g_mock_ax_window);
+        return kAXErrorSuccess;
+    }
+    typedef AXError (*real_fn)(AXUIElementRef, float, float, AXUIElementRef *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "AXUIElementCopyElementAtPosition");
+    return r ? r(application, x, y, element) : kAXErrorFailure;
+}
 
 AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *wid)
 {
@@ -1389,6 +1402,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(reportsKnownDockOrientation)                                    \
     ANGRY_ENTRY(reportsMainDisplayAsNotAnimating)                               \
     ANGRY_ENTRY(focusesDisplayWithWindowAtSpecifiedCoordinates)                \
+    ANGRY_ENTRY(ignoresUntrackedWindowAtPointWhenFocusingDisplay)              \
     ANGRY_ENTRY(returnsSameDisplayErrorWhenSpaceDoesNotBelongToDisplay)         \
     ANGRY_ENTRY(comparesViewsUsingKeyEquality)                                  \
     ANGRY_ENTRY(queriesSpaceToJsonStream)                                       \
@@ -1871,6 +1885,7 @@ static void tests_reset_shared_state(void)
     g_mock_ax_fullscreen_button = false;
     g_mock_ax_identifier = NULL;
     g_mock_ax_window_id_zero = false;
+    g_mock_element_at_point_active = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
     g_mock_dispatch_after = false;

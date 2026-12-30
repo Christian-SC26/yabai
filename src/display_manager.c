@@ -448,6 +448,13 @@ uint32_t display_manager_focus_display_with_window_at_point(CGPoint point)
     uint32_t element_id = ax_window_id(element_ref);
     if (!element_id) goto err_ref;
 
+    //
+    // NOTE: only follow the cursor into windows yabai tracks. Hovering empty desktop on another
+    // display would otherwise focus whatever sits there, such as Notification Center's widgets.
+    //
+
+    if (!window_manager_find_window(&g_window_manager, element_id)) goto err_ref;
+
     SLSGetWindowOwner(g_connection, element_id, &element_connection);
     SLSGetConnectionPSN(element_connection, &element_psn);
     window_manager_focus_window_with_raise(&element_psn, element_id, element_ref);
