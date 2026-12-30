@@ -1416,6 +1416,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(handlesProcessTerminatedEventMarkingProcessTerminated)         \
     ANGRY_ENTRY(returnsErrorWhenProcessEventLacksProcessIdParameter)            \
     ANGRY_ENTRY(skipsHiddenTabWhenResolvingActiveSpaceForPsn)                   \
+    ANGRY_ENTRY(resolvesActiveSpaceForOrderedInFlaggedTabMember)                \
     ANGRY_ENTRY(returnsZeroActiveSpaceForInvalidConnectionId)                   \
     ANGRY_ENTRY(addsRunningProcessesAndCachesFinderPsn)                         \
     ANGRY_ENTRY(initializesProcessManagerInstallingCarbonEventHandler)          \
