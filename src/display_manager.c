@@ -496,7 +496,11 @@ void display_manager_set_active_display_id(uint32_t did)
 
     SLSSetActiveMenuBarDisplayIdentifier(g_connection, uuid, uuid);
     CFRelease(uuid);
-    g_display_manager.current_display_id = did;
+
+    //
+    // NOTE: leave current_display_id to DISPLAY_CHANGED. Setting it here makes that
+    // handler see the display as already active and skip the signal and space update.
+    //
 }
 
 #pragma clang diagnostic push

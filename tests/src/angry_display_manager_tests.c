@@ -24,6 +24,27 @@ ANGRY_TEST(writesEmptyDisplayArrayAsValidJson) {
                      strcmp(buf, "[]\n") == 0);
 }
 
+ANGRY_TEST(leavesActiveDisplayIdForDisplayChangedHandler) {
+    uint32_t did = CGMainDisplayID();
+    uint32_t previous = g_display_manager.current_display_id;
+    int calls_before = g_mock_set_active_display_calls;
+
+    g_display_manager.current_display_id = did;
+    display_manager_set_active_display_id(did);
+    bool early_skipped = g_mock_set_active_display_calls == calls_before;
+
+    g_display_manager.current_display_id = 0;
+    display_manager_set_active_display_id(did);
+    bool not_updated = g_display_manager.current_display_id == 0;
+    bool called = g_mock_set_active_display_calls == calls_before + 1;
+
+    g_display_manager.current_display_id = previous;
+    ANGRY_ASSERT_ALL("set_active_display_id must keep early return but leave current_display_id to DISPLAY_CHANGED",
+                     early_skipped,
+                     not_updated,
+                     called);
+}
+
 ANGRY_TEST(managesDisplayLabelsSettingAndQueryingAndRemoving) {
     uint32_t did = display_manager_main_display_id();
     display_manager_set_label_for_display(&g_display_manager, did, strdup("lbl_angry_test"));

@@ -721,6 +721,13 @@ CGError CGGetOnlineDisplayList(uint32_t maxDisplays, CGDirectDisplayID *onlineDi
     return r ? r(maxDisplays, onlineDisplays, displayCount) : kCGErrorFailure;
 }
 
+static int g_mock_set_active_display_calls = 0;
+CGError SLSSetActiveMenuBarDisplayIdentifier(int cid, CFStringRef uuid, CFStringRef repeat_uuid)
+{
+    ++g_mock_set_active_display_calls;
+    return kCGErrorSuccess;
+}
+
 static bool g_mock_dispatch_after = false;
 static int g_mock_dispatch_after_count = 0;
 void dispatch_after(dispatch_time_t when, dispatch_queue_t queue, dispatch_block_t block)
@@ -1510,6 +1517,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(manipulatesWindowFlagsAndRuleFlagsBitmasks)                     \
     ANGRY_ENTRY(queriesAllActiveDisplaysToJsonStream)                           \
     ANGRY_ENTRY(writesEmptyDisplayArrayAsValidJson)                             \
+    ANGRY_ENTRY(leavesActiveDisplayIdForDisplayChangedHandler)                  \
     ANGRY_ENTRY(managesDisplayLabelsSettingAndQueryingAndRemoving)              \
     ANGRY_ENTRY(resolvesMainDisplayUuidMatchingMainDisplayId)                   \
     ANGRY_ENTRY(findsDisplayHoldingTheDock)                                     \
@@ -1982,6 +1990,7 @@ static void tests_reset_shared_state(void)
     g_mock_window_space_count = 0;
     g_mock_mouse_event_count = 0;
     g_mock_no_displays = false;
+    g_mock_set_active_display_calls = 0;
     g_mock_front_is_test_process = false;
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));
     g_mock_windows_moved_to_space = 0;
