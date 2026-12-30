@@ -1,6 +1,7 @@
 extern struct event_loop g_event_loop;
 extern struct window_manager g_window_manager;
 extern volatile bool __pending_gesture;
+extern volatile uint64_t __pending_gesture_time;
 extern volatile uint64_t __last_gesture_time;
 
 static inline uint8_t mouse_mod_from_cgflags(uint32_t cgflags)
@@ -358,24 +359,32 @@ static MOUSE_HANDLER(mouse_handler)
         int type = CGEventGetIntegerValueField(event, /* kCGEventGestureHIDType */ 110);
         if (type == /* kIOHIDEventTypeDockSwipe */ 23) {
             int motion = CGEventGetIntegerValueField(event, /* kCGEventGestureSwipeMotion */ 123);
-            if (motion == /* kCGGestureMotionHorizontal */ 1 || motion == /* kCGGestureMotionVertical */ 2) {
-                int phase = CGEventGetIntegerValueField(event, /* kCGEventGesturePhase */ 132);
-                if (phase == /* kCGSGesturePhaseBegan */ 1) {
-                    __atomic_store_n(&__pending_gesture, true, __ATOMIC_RELEASE);
-                    if (motion == /* kCGGestureMotionVertical */ 2) {
-                        mission_control_record_state_from_event_tap();
-                    }
-                } else if (phase == /* kCGSGesturePhaseEnded */ 4 || phase == /* kCGSGesturePhaseCancelled */ 8) {
-                    __atomic_store_n(&__pending_gesture, false, __ATOMIC_RELEASE);
-                    __atomic_store_n(&__last_gesture_time, read_os_timer(), __ATOMIC_RELEASE);
-                    if (motion == /* kCGGestureMotionVertical */ 2) {
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.2f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                            event_loop_post(&g_event_loop, MISSION_CONTROL_CHECK_FOR_EXIT, NULL, 0);
-                        });
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                            event_loop_post(&g_event_loop, MISSION_CONTROL_CHECK_FOR_EXIT, NULL, 0);
-                        });
-                    }
+            int phase = CGEventGetIntegerValueField(event, /* kCGEventGesturePhase */ 132);
+            bool began = phase == /* kCGSGesturePhaseBegan */ 1;
+            bool ended = phase == /* kCGSGesturePhaseEnded */ 4 || phase == /* kCGSGesturePhaseCancelled */ 8;
+
+            if (began && (motion == /* kCGGestureMotionHorizontal */ 1 || motion == /* kCGGestureMotionVertical */ 2)) {
+                __atomic_store_n(&__pending_gesture_time, read_os_timer(), __ATOMIC_RELEASE);
+                __atomic_store_n(&__pending_gesture, true, __ATOMIC_RELEASE);
+                if (motion == /* kCGGestureMotionVertical */ 2) {
+                    mission_control_record_state_from_event_tap();
+                }
+            } else if (ended) {
+
+                //
+                // NOTE: End the pending swipe whatever motion its last event reports; it pauses focus
+                // follows mouse, and a horizontal swipe does not always end as a horizontal one.
+                //
+
+                bool was_pending = __atomic_exchange_n(&__pending_gesture, false, __ATOMIC_ACQ_REL);
+                if (was_pending) __atomic_store_n(&__last_gesture_time, read_os_timer(), __ATOMIC_RELEASE);
+                if (motion == /* kCGGestureMotionVertical */ 2) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.2f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        event_loop_post(&g_event_loop, MISSION_CONTROL_CHECK_FOR_EXIT, NULL, 0);
+                    });
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        event_loop_post(&g_event_loop, MISSION_CONTROL_CHECK_FOR_EXIT, NULL, 0);
+                    });
                 }
             }
         }

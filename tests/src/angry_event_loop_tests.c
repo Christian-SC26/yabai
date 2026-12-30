@@ -213,6 +213,64 @@ ANGRY_TEST(countsMenuClosedByObservedApplication)
     ANGRY_ASSERT(app.open_menus == 0, "expected a closed menu to be uncounted for its application");
 }
 
+ANGRY_TEST(keepsOpenMenuCountUntilMenuWindowSeen)
+{
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    event_loop_reset_open_menus();
+
+    struct application app = { .pid = 9985, .name = "menu_app" };
+    table_add(&g_window_manager.application, &app.pid, &app);
+    set_open_menus(&app, 1);
+
+    g_mock_menu_window_list_active = true;
+    g_mock_menu_window_count = 0;
+    menu_count_check();
+
+    bool kept = app.open_menus == 1 && g_window_manager.ffm_mode == FFM_DISABLED;
+
+    table_remove(&g_window_manager.application, &app.pid);
+    event_loop_reset_open_menus();
+    g_window_manager.ffm_mode = saved_mode;
+    g_mock_menu_window_list_active = false;
+
+    ANGRY_ASSERT(kept, "expected the menu count to stay trusted until a popup-menu window was seen on screen");
+}
+
+ANGRY_TEST(discardsStaleOpenMenuCountWhenNoMenuIsOnScreen)
+{
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    event_loop_reset_open_menus();
+
+    struct application app = { .pid = 9986, .name = "menu_app" };
+    table_add(&g_window_manager.application, &app.pid, &app);
+    set_open_menus(&app, 1);
+
+    g_mock_menu_window_list_active = true;
+    g_mock_menu_window_count = 1;
+    menu_count_check();
+    bool counted_with_menu = app.open_menus == 1 && g_window_manager.ffm_mode == FFM_DISABLED;
+
+    g_mock_menu_window_count = 0;
+    menu_count_check();
+    bool rate_limited = app.open_menus == 1;
+
+    menu_check_time = read_os_timer() - read_os_freq();
+    menu_count_check();
+    bool dropped = app.open_menus == 0 && g_window_manager.ffm_mode == FFM_AUTOFOCUS;
+
+    table_remove(&g_window_manager.application, &app.pid);
+    event_loop_reset_open_menus();
+    g_window_manager.ffm_mode = saved_mode;
+    g_mock_menu_window_list_active = false;
+
+    ANGRY_ASSERT_ALL("expected a stale open menu count to be dropped once no menu is on screen",
+                     counted_with_menu,
+                     rate_limited,
+                     dropped);
+}
+
 ANGRY_TEST(answersConfigQueryReceivedOnDaemonSocket)
 {
     int sv[2];
@@ -763,6 +821,85 @@ ANGRY_TEST(focusesWindowImmediatelyWhenFocusFollowsMouseDelayIsZero)
                      ffm_wid == b.id,
                      focused == b.id,
                      pending == 0);
+}
+
+ANGRY_TEST(dropsStalePendingFocusRequestAfterTimeout)
+{
+    struct application app = { .pid = 4508 };
+    struct window a = angry_make_ffm_window(94116, &app);
+    struct window b = angry_make_ffm_window(94117, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.0f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    g_mouse_state.ffm_window_id = a.id;
+    g_mouse_state.ffm_time = read_os_timer() - read_os_freq() * 2;
+    g_mock_window_at_point_active = true;
+    g_mock_window_at_point_wid = b.id;
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t ffm_wid = g_mouse_state.ffm_window_id;
+    uint32_t focused = g_mock_front_process_wid;
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected a focus request that never completed to be dropped so hover focus can proceed",
+                     ffm_wid == b.id,
+                     focused == b.id);
+}
+
+ANGRY_TEST(dropsStalePendingGestureAfterTimeout)
+{
+    struct application app = { .pid = 4509 };
+    struct window a = angry_make_ffm_window(94118, &app);
+    struct window b = angry_make_ffm_window(94119, &app);
+    table_add(&g_window_manager.window, &a.id, &a);
+    table_add(&g_window_manager.window, &b.id, &b);
+
+    enum ffm_mode saved_mode = g_window_manager.ffm_mode;
+    float saved_delay = g_window_manager.ffm_delay;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_window_manager.ffm_mode = FFM_AUTOFOCUS;
+    g_window_manager.ffm_delay = 0.0f;
+    g_window_manager.focused_window_id = a.id;
+    __last_gesture_time = 0;
+    __atomic_store_n(&__pending_gesture, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, read_os_timer() - read_os_freq() * 4, __ATOMIC_RELEASE);
+    g_mock_window_at_point_active = true;
+    g_mock_window_at_point_wid = b.id;
+
+    EVENT_HANDLER_MOUSE_MOVED(angry_make_mouse_event(kCGEventMouseMoved, CGPointMake(200, 200)), 0);
+    uint32_t ffm_wid = g_mouse_state.ffm_window_id;
+    uint32_t focused = g_mock_front_process_wid;
+    bool still_pending = __atomic_load_n(&__pending_gesture, __ATOMIC_ACQUIRE);
+
+    g_window_manager.ffm_mode = saved_mode;
+    g_window_manager.ffm_delay = saved_delay;
+    g_window_manager.focused_window_id = saved_focus;
+    __last_gesture_time = saved_gesture;
+    __atomic_store_n(&__pending_gesture_time, 0, __ATOMIC_RELEASE);
+    table_remove(&g_window_manager.window, &b.id);
+    table_remove(&g_window_manager.window, &a.id);
+
+    ANGRY_ASSERT_ALL("expected a trackpad swipe that never reported its end to be dropped so hover focus can proceed",
+                     !still_pending,
+                     ffm_wid == b.id,
+                     focused == b.id);
 }
 
 ANGRY_TEST(defersWindowFocusUntilHoverDelayExpires)

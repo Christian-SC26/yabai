@@ -774,8 +774,24 @@ AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef elem
 }
 
 static bool g_mock_dock_window_layer18 = false;
+static bool g_mock_menu_window_list_active = false;
+static int g_mock_menu_window_count = 0;
 CFArrayRef CGWindowListCopyWindowInfo(CGWindowListOption option, CGWindowID relativeToWindow)
 {
+    if (g_mock_menu_window_list_active) {
+        int menu_layer = CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey);
+        CFMutableArrayRef arr = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        for (int i = 0; i < g_mock_menu_window_count; ++i) {
+            CFNumberRef layer_num = CFNumberCreate(NULL, kCFNumberIntType, &menu_layer);
+            CFTypeRef keys[] = { (const void *)kCGWindowLayer };
+            CFTypeRef values[] = { (const void *)layer_num };
+            CFDictionaryRef dict = CFDictionaryCreate(NULL, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+            CFArrayAppendValue(arr, dict);
+            CFRelease(dict);
+            CFRelease(layer_num);
+        }
+        return arr;
+    }
     if (g_mock_dock_window_layer18) {
         int layer18 = 18;
         CFNumberRef layer_num = CFNumberCreate(NULL, kCFNumberIntType, &layer18);
@@ -1786,6 +1802,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(keepsStaleWindowReferenceWhenNoLiveElementMatches)              \
     ANGRY_ENTRY(reportsCloseActionFailures)                                     \
     ANGRY_ENTRY(rejectsNullScratchpadMutationTargets)                           \
+    ANGRY_ENTRY(keepsOpenMenuCountUntilMenuWindowSeen)                          \
+    ANGRY_ENTRY(discardsStaleOpenMenuCountWhenNoMenuIsOnScreen)                 \
+    ANGRY_ENTRY(dropsStalePendingFocusRequestAfterTimeout)                      \
+    ANGRY_ENTRY(dropsStalePendingGestureAfterTimeout)                           \
+    ANGRY_ENTRY(endsDockSwipeGestureOnNonMatchingMotion)                        \
     ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)
 
 static struct test {
@@ -1880,9 +1901,15 @@ static void tests_reset_shared_state(void)
     g_mock_window_iterator_index = 0;
     g_mock_ax_cannot_complete = false;
     g_mouse_state.ffm_window_id = 0;
+    g_mouse_state.ffm_time = 0;
     g_mouse_state.ffm_pending_window_id = 0;
     g_mouse_state.ffm_pending_display_id = 0;
+    __atomic_store_n(&__pending_gesture, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, 0, __ATOMIC_RELEASE);
     g_mock_dock_window_layer18 = false;
+    g_mock_menu_window_list_active = false;
+    g_mock_menu_window_count = 0;
+    event_loop_reset_open_menus();
     g_mock_posted_event_count = 0;
     g_angry_failed_part = NULL;
     g_mock_dock_notification[0] = '\0';

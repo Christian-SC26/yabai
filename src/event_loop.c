@@ -10,6 +10,7 @@ extern void *g_workspace_context;
 extern int g_layer_below_window_level;
 volatile bool __pending_window_focus;
 volatile bool __pending_gesture;
+volatile uint64_t __pending_gesture_time;
 volatile uint64_t __last_gesture_time;
 volatile uint64_t __last_cmd_tab_time;
 volatile uint64_t __last_space_change_time;
@@ -35,6 +36,8 @@ void update_window_notifications(void)
 
 static enum ffm_mode ffm_value;
 static int open_menus;
+static bool menu_window_seen;
+static uint64_t menu_check_time;
 
 //
 // NOTE: Menus are counted per application, because an application that terminates
@@ -58,9 +61,71 @@ static void set_open_menus(struct application *application, int count)
     }
 }
 
+static bool menu_window_is_on_screen(void)
+{
+    int menu_level = CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey);
+    CFArrayRef window_list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+    if (!window_list) return true;
+
+    bool found = false;
+    for (int i = 0; i < CFArrayGetCount(window_list); ++i) {
+        CFDictionaryRef dictionary = CFArrayGetValueAtIndex(window_list, i);
+        CFNumberRef layer_ref = CFDictionaryGetValue(dictionary, kCGWindowLayer);
+        if (!layer_ref) continue;
+
+        int layer = 0;
+        CFNumberGetValue(layer_ref, kCFNumberIntType, &layer);
+        if (layer == menu_level) {
+            found = true;
+            break;
+        }
+    }
+
+    CFRelease(window_list);
+    return found;
+}
+
+//
+// NOTE: An application that hangs or stays alive with a menu open may never send
+// kAXMenuClosedNotification, which would leave focus_follows_mouse disabled. While a menu
+// is counted open, look at the WindowServer at most twice a second for a popup-menu window
+// and discard the count when none is on screen.
+//
+
+static void menu_count_check(void)
+{
+    if (open_menus <= 0) return;
+
+    uint64_t now = read_os_timer();
+    if (menu_check_time && ((float) (now - menu_check_time)) * (1000.0f / (float) read_os_freq()) < 500.0f) return;
+    menu_check_time = now;
+
+    if (menu_window_is_on_screen()) {
+        if (!menu_window_seen) {
+            menu_window_seen = true;
+            debug("%s: open menus show up at window level %d; stale menu counts will be dropped\n", __FUNCTION__, CGWindowLevelForKey(kCGPopUpMenuWindowLevelKey));
+        }
+        return;
+    }
+
+    if (!menu_window_seen) return;
+
+    debug("%s: no menu on screen, discarding stale open menu count %d\n", __FUNCTION__, open_menus);
+    table_for (struct application *application, g_window_manager.application, {
+        application->open_menus = 0;
+    })
+    open_menus = 0;
+    if (g_window_manager.ffm_mode == FFM_DISABLED) g_window_manager.ffm_mode = ffm_value;
+}
+
 void event_loop_reset_open_menus(void)
 {
+    table_for (struct application *application, g_window_manager.application, {
+        application->open_menus = 0;
+    })
     open_menus = 0;
+    menu_window_seen = false;
+    menu_check_time = 0;
 }
 
 void event_loop_cancel_ffm_delay(void)
@@ -2616,12 +2681,33 @@ static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
 
 static bool ffm_can_focus(void)
 {
-    if (g_window_manager.ffm_mode == FFM_DISABLED)       return false;
-    if (mission_control_is_active())                     return false;
-    if (g_mouse_state.ffm_window_id)                     return false;
+    menu_count_check();
+
+    if (g_window_manager.ffm_mode == FFM_DISABLED) return false;
+    if (mission_control_is_active())               return false;
+
+    //
+    // NOTE: A focus request pauses focus follows mouse until the window reports focus. If that never
+    // arrives (for example the window moved to another space), give up on it instead of staying paused.
+    //
+
+    if (g_mouse_state.ffm_window_id) {
+        float dt_focus = ((float) read_os_timer() - g_mouse_state.ffm_time) * (1000.0f / (float) read_os_freq());
+        if (dt_focus < 1000.0f) return false;
+        debug("%s: focus request for %d never completed; dropping it\n", __FUNCTION__, g_mouse_state.ffm_window_id);
+        g_mouse_state.ffm_window_id = 0;
+    }
+
     if (g_mouse_state.current_action != MOUSE_MODE_NONE) return false;
 
-    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) return false;
+    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) {
+        uint64_t pending_time = __atomic_load_n(&__pending_gesture_time, __ATOMIC_RELAXED);
+        float dt_gesture = ((float) read_os_timer() - pending_time) * (1000.0f / (float) read_os_freq());
+        if (dt_gesture < 3000.0f) return false;
+        debug("%s: trackpad swipe never reported its end; dropping it\n", __FUNCTION__);
+        __atomic_store_n(&__pending_gesture, false, __ATOMIC_RELEASE);
+    }
+
     uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     float dt = ((float) read_os_timer() - last_gesture_time) * (1000.0f / (float)read_os_freq());
     if (dt < 1250.0f) return false;
@@ -2682,6 +2768,7 @@ static void ffm_focus_window(struct window *window)
 
         window_manager_focus_window_without_raise(&window->application->psn, window->id);
         g_mouse_state.ffm_window_id = window->id;
+        g_mouse_state.ffm_time = read_os_timer();
     } else if (g_window_manager.ffm_mode == FFM_AUTORAISE) {
 
         //
@@ -2718,6 +2805,7 @@ static void ffm_focus_window(struct window *window)
         if (!occludes_window) {
             window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
             g_mouse_state.ffm_window_id = window->id;
+            g_mouse_state.ffm_time = read_os_timer();
         }
     }
 }
@@ -2727,6 +2815,7 @@ static void ffm_focus_display_at_point(uint32_t cursor_did, CGPoint point)
     uint32_t wid = display_manager_focus_display_with_window_at_point(point);
     if (!wid) display_manager_set_active_display_id(cursor_did);
     g_mouse_state.ffm_window_id = wid;
+    g_mouse_state.ffm_time = read_os_timer();
 }
 
 static void ffm_schedule_delay(uint32_t wid, uint32_t did)

@@ -281,6 +281,39 @@ ANGRY_TEST(handlesDockSwipeGestureBeganAndEndedEvents) {
                      ended);
 }
 
+ANGRY_TEST(endsDockSwipeGestureOnNonMatchingMotion) {
+    extern volatile bool __pending_gesture;
+    extern volatile uint64_t __pending_gesture_time;
+    extern volatile uint64_t __last_gesture_time;
+    uint64_t saved_gesture = __last_gesture_time;
+    __atomic_store_n(&__pending_gesture, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&__last_gesture_time, 0, __ATOMIC_RELEASE);
+
+    CGEventRef ev = CGEventCreate(NULL);
+    CGEventSetIntegerValueField(ev, 55, 30);
+    CGEventSetIntegerValueField(ev, 110, 23);
+    CGEventSetIntegerValueField(ev, 123, 1);
+    CGEventSetIntegerValueField(ev, 132, 1);
+    mouse_handler(NULL, 30, ev, &g_mouse_state);
+    bool began = __pending_gesture && __pending_gesture_time != 0;
+
+    __atomic_store_n(&__last_gesture_time, 0, __ATOMIC_RELEASE);
+    CGEventSetIntegerValueField(ev, 123, 3);
+    CGEventSetIntegerValueField(ev, 132, 4);
+    mouse_handler(NULL, 30, ev, &g_mouse_state);
+    bool ended = !__pending_gesture;
+    bool recorded = __last_gesture_time != 0;
+
+    CFRelease(ev);
+    __atomic_store_n(&__last_gesture_time, saved_gesture, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, 0, __ATOMIC_RELEASE);
+    ANGRY_ASSERT_ALL("mouse_handler failed to end a pending gesture whose end reports another motion",
+                     began,
+                     ended,
+                     recorded);
+}
+
 ANGRY_TEST(swapsWindowsAcrossDifferentSpacesUpdatingManagedTable) {
     struct view src_v = { .sid = 1 };
     struct view dst_v = { .sid = 2 };
