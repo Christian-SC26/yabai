@@ -412,27 +412,43 @@ uint32_t *display_manager_active_display_list(int *count)
 
 // Queries still describe managed desktops while every physical display sleeps.
 // Keep active-display semantics unchanged for movement/focus/event consumers.
+static uint32_t display_manager_filter_managed_displays(uint32_t *list, uint32_t count)
+{
+    uint32_t result_count = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        // Exclude mirrors/non-desktop displays that have no managed arrangement.
+        if (display_manager_display_id_arrangement(list[i]) > 0) {
+            list[result_count++] = list[i];
+        }
+    }
+    return result_count;
+}
+
 uint32_t *display_manager_query_display_list(int *count)
 {
     *count = 0;
-    uint32_t *result = display_manager_active_display_list(count);
-    if (*count > 0) return result;
 
     uint32_t capacity = 0;
-    *count = 0;
+    if (CGGetActiveDisplayList(0, NULL, &capacity) == kCGErrorSuccess && capacity > 0) {
+        uint32_t *result = ts_alloc_list(uint32_t, capacity);
+        uint32_t active_count = 0;
+        if (CGGetActiveDisplayList(capacity, result, &active_count) != kCGErrorSuccess) return NULL;
+        if (active_count > capacity) return NULL; // topology changed between calls
+        if (active_count > 0) {
+            *count = display_manager_filter_managed_displays(result, active_count);
+            return result;
+        }
+    }
+
+    capacity = 0;
     if (CGGetOnlineDisplayList(0, NULL, &capacity) != kCGErrorSuccess) return NULL;
 
-    result = ts_alloc_list(uint32_t, capacity + 1);
+    uint32_t *result = ts_alloc_list(uint32_t, capacity + 1);
     uint32_t online_count = 0;
     if (CGGetOnlineDisplayList(capacity, result, &online_count) != kCGErrorSuccess) return NULL;
     if (online_count > capacity) return NULL; // topology changed between calls
 
-    for (uint32_t i = 0; i < online_count; ++i) {
-        // Exclude mirrors/non-desktop displays that have no managed arrangement.
-        if (display_manager_display_id_arrangement(result[i]) > 0) {
-            result[(*count)++] = result[i];
-        }
-    }
+    *count = display_manager_filter_managed_displays(result, online_count);
     return result;
 }
 

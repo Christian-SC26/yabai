@@ -578,6 +578,22 @@ CFArrayRef SLSCopySpacesForWindows(int cid, int selector, CFArrayRef window_list
 // looks like moving to another display.
 //
 static bool g_mock_managed_display_invalid_uuid;
+static bool g_mock_managed_displays_active = false;
+
+CFArrayRef SLSCopyManagedDisplays(int cid)
+{
+    if (g_mock_managed_displays_active) {
+        CFStringRef uuid = display_uuid(CGMainDisplayID());
+        if (!uuid) return CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
+        CFArrayRef arr = CFArrayCreate(NULL, (const void **)&uuid, 1, &kCFTypeArrayCallBacks);
+        CFRelease(uuid);
+        return arr;
+    }
+    typedef CFArrayRef (*real_fn)(int);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyManagedDisplays");
+    return r ? r(cid) : NULL;
+}
 
 CFStringRef SLSCopyManagedDisplayForSpace(int cid, uint64_t sid)
 {
@@ -707,11 +723,30 @@ CGError CGPostMouseEvent(CGPoint position, boolean_t update, CGButtonCount count
 }
 
 static bool g_mock_no_displays = false;
+static bool g_mock_display_lists_active = false;
+static uint32_t g_mock_active_display_ids[8];
+static uint32_t g_mock_active_display_count = 0;
+static uint32_t g_mock_online_display_ids[8];
+static uint32_t g_mock_online_display_count = 0;
+
+static CGError angry_mock_display_list(uint32_t maxDisplays, CGDirectDisplayID *displays, uint32_t *displayCount, uint32_t *ids, uint32_t count)
+{
+    if (displayCount) *displayCount = maxDisplays ? (count < maxDisplays ? count : maxDisplays) : count;
+    if (maxDisplays && displays) {
+        uint32_t copied = count < maxDisplays ? count : maxDisplays;
+        memcpy(displays, ids, copied * sizeof(*ids));
+    }
+    return kCGErrorSuccess;
+}
+
 CGError CGGetActiveDisplayList(uint32_t maxDisplays, CGDirectDisplayID *activeDisplays, uint32_t *displayCount)
 {
     if (g_mock_no_displays) {
         if (displayCount) *displayCount = 0;
         return kCGErrorSuccess;
+    }
+    if (g_mock_display_lists_active) {
+        return angry_mock_display_list(maxDisplays, activeDisplays, displayCount, g_mock_active_display_ids, g_mock_active_display_count);
     }
     typedef CGError (*real_fn)(uint32_t, CGDirectDisplayID *, uint32_t *);
     static real_fn r = NULL;
@@ -724,6 +759,9 @@ CGError CGGetOnlineDisplayList(uint32_t maxDisplays, CGDirectDisplayID *onlineDi
     if (g_mock_no_displays) {
         if (displayCount) *displayCount = 0;
         return kCGErrorSuccess;
+    }
+    if (g_mock_display_lists_active) {
+        return angry_mock_display_list(maxDisplays, onlineDisplays, displayCount, g_mock_online_display_ids, g_mock_online_display_count);
     }
     typedef CGError (*real_fn)(uint32_t, CGDirectDisplayID *, uint32_t *);
     static real_fn r = NULL;
@@ -1529,6 +1567,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(manipulatesWindowFlagsAndRuleFlagsBitmasks)                     \
     ANGRY_ENTRY(queriesAllActiveDisplaysToJsonStream)                           \
     ANGRY_ENTRY(writesEmptyDisplayArrayAsValidJson)                             \
+    ANGRY_ENTRY(queriesOnlyManagedOnlineDisplaysWhenActiveListIsEmpty)          \
     ANGRY_ENTRY(leavesActiveDisplayIdForDisplayChangedHandler)                  \
     ANGRY_ENTRY(managesDisplayLabelsSettingAndQueryingAndRemoving)              \
     ANGRY_ENTRY(resolvesMainDisplayUuidMatchingMainDisplayId)                   \
@@ -2003,7 +2042,11 @@ static void tests_reset_shared_state(void)
     g_mock_spaces_for_windows_malformed = false;
     g_mock_mouse_event_count = 0;
     g_mock_no_displays = false;
+    g_mock_display_lists_active = false;
+    g_mock_active_display_count = 0;
+    g_mock_online_display_count = 0;
     g_mock_set_active_display_calls = 0;
+    g_mock_managed_displays_active = false;
     g_mock_front_is_test_process = false;
     memset(&g_last_follow_to_space, 0, sizeof(g_last_follow_to_space));
     g_mock_windows_moved_to_space = 0;

@@ -24,6 +24,26 @@ ANGRY_TEST(writesEmptyDisplayArrayAsValidJson) {
                      strcmp(buf, "[]\n") == 0);
 }
 
+ANGRY_TEST(queriesOnlyManagedOnlineDisplaysWhenActiveListIsEmpty) {
+    uint32_t managed = CGMainDisplayID();
+    uint32_t unmanaged = 0x7E57D002;
+    g_mock_display_lists_active = true;
+    g_mock_active_display_count = 0;
+    g_mock_online_display_ids[0] = managed;
+    g_mock_online_display_ids[1] = unmanaged;
+    g_mock_online_display_count = 2;
+    g_mock_managed_displays_active = true;
+
+    int count = -1;
+    uint32_t *list = display_manager_query_display_list(&count);
+    bool ok = ANGRY_ALL(list != NULL, count == 1, list && list[0] == managed);
+
+    g_mock_display_lists_active = false;
+    g_mock_online_display_count = 0;
+    g_mock_managed_displays_active = false;
+    ANGRY_ASSERT(ok, "display_manager_query_display_list must filter managed online displays when active list is empty");
+}
+
 ANGRY_TEST(leavesActiveDisplayIdForDisplayChangedHandler) {
     uint32_t did = CGMainDisplayID();
     uint32_t previous = g_display_manager.current_display_id;
