@@ -1531,6 +1531,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(initializesAndRunsEventLoopThreadProcessingEvents)              \
     ANGRY_ENTRY(usesPrivateEventLoopSemaphore)                                  \
     ANGRY_ENTRY(performsSyncWorkOnEventLoopThread)                              \
+    ANGRY_ENTRY(refusesSyncWorkWhenEventLoopNotRunning)                        \
+    ANGRY_ENTRY(returnsFalseWhenSyncEventCannotBeQueued)                       \
     ANGRY_ENTRY(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)  \
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \

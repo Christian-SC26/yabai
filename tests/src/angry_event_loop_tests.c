@@ -82,6 +82,7 @@ struct test_event_loop_sync_state
 static bool test_event_loop_sync_callback(void *context)
 {
     struct test_event_loop_sync_state *state = context;
+    ts_alloc_unaligned(128);
     state->ran = true;
     state->on_event_loop_thread = !pthread_equal(pthread_self(), state->caller);
     return true;
@@ -93,6 +94,7 @@ ANGRY_TEST(performsSyncWorkOnEventLoopThread)
     bool started = event_loop_begin(&loop);
     struct test_event_loop_sync_state state = { .caller = pthread_self() };
     bool performed = started && event_loop_perform_sync(&loop, test_event_loop_sync_callback, &state);
+    bool temp_reset = g_temp_storage.used == 0;
     if (started) {
         loop.is_running = false;
         dispatch_semaphore_signal(loop.semaphore);
@@ -100,11 +102,73 @@ ANGRY_TEST(performsSyncWorkOnEventLoopThread)
         dispatch_release(loop.semaphore);
         munmap(loop.pool.memory, loop.pool.size + getpagesize());
     }
-    ANGRY_ASSERT_ALL("event_loop_perform_sync must run work on the event loop thread and return its result",
+    ANGRY_ASSERT_ALL("event_loop_perform_sync must run work on the event loop thread, flush and reset after it, and return its result",
                      started,
                      performed,
                      state.ran,
-                     state.on_event_loop_thread);
+                     state.on_event_loop_thread,
+                     temp_reset);
+}
+
+ANGRY_TEST(refusesSyncWorkWhenEventLoopNotRunning)
+{
+    struct event_loop loop = {0};
+    struct test_event_loop_sync_state state = { .caller = pthread_self() };
+    bool performed = event_loop_perform_sync(&loop, test_event_loop_sync_callback, &state);
+    ANGRY_ASSERT_ALL("sync work must not run or hang before the event loop starts",
+                     !performed,
+                     !state.ran);
+}
+
+static void *test_event_loop_idle_thread(void *context)
+{
+    dispatch_semaphore_t release = context;
+    dispatch_semaphore_wait(release, DISPATCH_TIME_FOREVER);
+    return NULL;
+}
+
+ANGRY_TEST(returnsFalseWhenSyncEventCannotBeQueued)
+{
+    dispatch_semaphore_t release = dispatch_semaphore_create(0);
+    pthread_t idle = pthread_self();
+    bool thread_started = pthread_create(&idle, NULL, test_event_loop_idle_thread, release) == 0;
+
+    struct event_loop loop = {0};
+    memory_pool_init(&loop.pool, KILOBYTES(16));
+    loop.head = memory_pool_push(&loop.pool, sizeof(struct event));
+    loop.head->next = NULL;
+    loop.tail = loop.head;
+    loop.semaphore = dispatch_semaphore_create(0);
+    loop.thread = idle;
+    loop.is_running = true;
+
+    pthread_t saved_mouse_thread = g_mouse_state.thread;
+    g_mouse_state.thread = pthread_self();
+    int limit = (int)(loop.pool.size / sizeof(struct event)) - 4;
+    bool filled = true;
+    for (int i = 0; i < limit; ++i) {
+        filled &= event_loop_post(&loop, SYSTEM_WOKE, NULL, i);
+    }
+    bool dropped_reported = !event_loop_post(&loop, SYSTEM_WOKE, NULL, 0);
+
+    struct test_event_loop_sync_state state = { .caller = pthread_self() };
+    bool performed = event_loop_perform_sync(&loop, test_event_loop_sync_callback, &state);
+
+    g_mouse_state.thread = saved_mouse_thread;
+    if (thread_started) {
+        dispatch_semaphore_signal(release);
+        pthread_join(idle, NULL);
+    }
+    dispatch_release(release);
+    dispatch_release(loop.semaphore);
+    munmap(loop.pool.memory, loop.pool.size + getpagesize());
+
+    ANGRY_ASSERT_ALL("a full queue must report a dropped event and not leave sync waiting forever",
+                     thread_started,
+                     filled,
+                     dropped_reported,
+                     !performed,
+                     !state.ran);
 }
 
 ANGRY_TEST(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)
