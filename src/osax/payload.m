@@ -178,12 +178,14 @@ static uint64_t image_slide(void)
     return 0;
 }
 
-static uint64_t hex_find_seq(uint64_t baddr, const char *c_pattern)
+static uint64_t hex_find_seq(uint64_t baddr, const char *c_pattern, uint64_t end)
 {
-    if (!baddr || !c_pattern) return 0;
+    if (!baddr || !c_pattern || baddr >= end) return 0;
 
     uint64_t addr = baddr;
     uint64_t pattern_length = (strlen(c_pattern) + 1) / 3;
+    if (end - baddr < pattern_length) return 0;
+    uint64_t last = end - pattern_length;
     char buffer_a[pattern_length];
     char buffer_b[pattern_length];
     memset(buffer_a, 0, sizeof(buffer_a));
@@ -208,7 +210,7 @@ loop:
     for (int counter = 0; counter < pattern_length; ++counter) {
         if ((buffer_b[counter] == 0) && (((char *)addr)[counter] != buffer_a[counter])) {
             addr = (uint64_t)((char *)addr + 1);
-            if (addr - baddr < 0x1286a0) {
+            if (addr - baddr < 0x1286a0 && addr <= last) {
                 goto loop;
             } else {
                 return 0;
@@ -303,9 +305,16 @@ static void init_instances()
     NSOperatingSystemVersion os_version = [[NSProcessInfo processInfo] operatingSystemVersion];
     if (!verify_os_version(os_version)) return;
 
-    uint64_t baseaddr = static_base_address() + image_slide();
+    uint64_t slide = image_slide();
+    const struct section_64 *text = getsectbyname("__TEXT", "__text");
+    if (!text) {
+        NSLog(@"[yabai-sa] could not locate __TEXT,__text section! spaces functionality will not work!");
+        return;
+    }
+    uint64_t text_end = text->addr + slide + text->size;
+    uint64_t baseaddr = static_base_address() + slide;
 
-    uint64_t dock_spaces_addr = hex_find_seq(baseaddr + get_dock_spaces_offset(os_version), get_dock_spaces_pattern(os_version));
+    uint64_t dock_spaces_addr = hex_find_seq(baseaddr + get_dock_spaces_offset(os_version), get_dock_spaces_pattern(os_version), text_end);
     if (dock_spaces_addr == 0) {
         dock_spaces = nil;
         NSLog(@"[yabai-sa] could not locate pointer to dock.spaces! spaces functionality will not work!");
@@ -321,7 +330,7 @@ static void init_instances()
 #endif
     }
 
-    uint64_t dppm_addr = hex_find_seq(baseaddr + get_dppm_offset(os_version), get_dppm_pattern(os_version));
+    uint64_t dppm_addr = hex_find_seq(baseaddr + get_dppm_offset(os_version), get_dppm_pattern(os_version), text_end);
     if (dppm_addr == 0) {
         dp_desktop_picture_manager = nil;
         NSLog(@"[yabai-sa] could not locate pointer to dppm! moving spaces will not work!");
@@ -357,7 +366,7 @@ static void init_instances()
 #endif
     }
 
-    uint64_t add_space_addr = hex_find_seq(baseaddr + get_add_space_offset(os_version), get_add_space_pattern(os_version));
+    uint64_t add_space_addr = hex_find_seq(baseaddr + get_add_space_offset(os_version), get_add_space_pattern(os_version), text_end);
     if (add_space_addr == 0x0) {
         NSLog(@"[yabai-sa] failed to get pointer to addSpace function..");
         add_space_fp = 0;
@@ -370,7 +379,7 @@ static void init_instances()
 #endif
     }
 
-    uint64_t remove_space_addr = hex_find_seq(baseaddr + get_remove_space_offset(os_version), get_remove_space_pattern(os_version));
+    uint64_t remove_space_addr = hex_find_seq(baseaddr + get_remove_space_offset(os_version), get_remove_space_pattern(os_version), text_end);
     if (remove_space_addr == 0x0) {
         NSLog(@"[yabai-sa] failed to get pointer to removeSpace function..");
         remove_space_fp = 0;
@@ -383,7 +392,7 @@ static void init_instances()
 #endif
     }
 
-    uint64_t move_space_addr = hex_find_seq(baseaddr + get_move_space_offset(os_version), get_move_space_pattern(os_version));
+    uint64_t move_space_addr = hex_find_seq(baseaddr + get_move_space_offset(os_version), get_move_space_pattern(os_version), text_end);
     if (move_space_addr == 0x0) {
         NSLog(@"[yabai-sa] failed to get pointer to moveSpace function..");
         move_space_fp = 0;
@@ -396,7 +405,7 @@ static void init_instances()
 #endif
     }
 
-    uint64_t set_front_window_addr = hex_find_seq(baseaddr + get_set_front_window_offset(os_version), get_set_front_window_pattern(os_version));
+    uint64_t set_front_window_addr = hex_find_seq(baseaddr + get_set_front_window_offset(os_version), get_set_front_window_pattern(os_version), text_end);
     if (set_front_window_addr == 0x0) {
         NSLog(@"[yabai-sa] failed to get pointer to setFrontWindow function..");
         set_front_window_fp = 0;
@@ -418,7 +427,7 @@ static void init_instances()
     sls_space_move = is_macos_27_2 && dock_spaces != nil && move_space_fp == 0;
     if (sls_space_move) NSLog(@"[yabai-sa] moving spaces through the WindowServer..");
 
-    animation_time_addr = hex_find_seq(baseaddr + get_fix_animation_offset(os_version), get_fix_animation_pattern(os_version));
+    animation_time_addr = hex_find_seq(baseaddr + get_fix_animation_offset(os_version), get_fix_animation_pattern(os_version), text_end);
     if (animation_time_addr == 0x0) {
         NSLog(@"[yabai-sa] failed to get pointer to animation-time..");
     } else {
@@ -1142,11 +1151,12 @@ static void do_window_scale(char *message, char *end)
     if (!wid) return;
 
     CGRect frame = {};
-    SLSGetWindowBounds(SLSMainConnectionID(), wid, &frame);
+    if (SLSGetWindowBounds(SLSMainConnectionID(), wid, &frame) != 0) return;
     CGAffineTransform original_transform = CGAffineTransformMakeTranslation(-frame.origin.x, -frame.origin.y);
 
+    // Without the current transform we cannot tell whether to scale or restore.
     CGAffineTransform current_transform;
-    SLSGetWindowTransform(SLSMainConnectionID(), wid, &current_transform);
+    if (SLSGetWindowTransform(SLSMainConnectionID(), wid, &current_transform) != 0) return;
 
     if (CGAffineTransformEqualToTransform(current_transform, original_transform)) {
         float dx, dy, dw, dh;
@@ -1155,8 +1165,16 @@ static void do_window_scale(char *message, char *end)
         unpack(dw);
         unpack(dh);
 
-        int target_width  = dw / 4;
-        int target_height = target_width / (frame.size.width/frame.size.height);
+        if (!isfinite(dx) || !isfinite(dy) || !(dw >= 4.0f && dw <= 65536.0f)) return;
+        if (!(frame.size.width > 0 && frame.size.height > 0)) return;
+        if (!isfinite(frame.size.width) || !isfinite(frame.size.height)) return;
+
+        // A window much wider than high would scale to no height, by an
+        // infinite factor; one much higher than wide, past what an int holds.
+        int target_width = dw / 4;
+        double height = target_width / (frame.size.width/frame.size.height);
+        if (!(height >= 1.0 && height <= 65536.0)) return;
+        int target_height = height;
 
         float x_scale = frame.size.width/target_width;
         float y_scale = frame.size.height/target_height;
@@ -1646,20 +1664,46 @@ static void handle_message(int sockfd, char *message, int length)
     }
 }
 
+//
+// NOTE: A daemon gives up on a request after a second, so a peer has as long
+// to send all of it. Each read waits only for the time left: one that stops
+// sending, stopped in a debugger for instance, or sends a byte at a time,
+// cannot hold the only thread that serves the daemon.
+//
+
+#define PAYLOAD_READ_TIMEOUT_NS 1000000000ULL
+
+// One read that waits until `deadline` at the latest; -1 once it has passed,
+// or when the peer has gone and the wait cannot be set.
+static ssize_t payload_read_until(int sockfd, void *bytes, size_t length, uint64_t deadline)
+{
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (now >= deadline) return -1;
+
+    // A zero timeout would wait forever.
+    uint64_t left = deadline - now;
+    struct timeval timeout = { .tv_sec = left / 1000000000ULL, .tv_usec = (left % 1000000000ULL) / 1000 };
+    if (!timeout.tv_sec && !timeout.tv_usec) timeout.tv_usec = 1;
+    if (setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) return -1;
+
+    return read(sockfd, bytes, length);
+}
+
 static inline int read_message(int sockfd, char *message)
 {
+    uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + PAYLOAD_READ_TIMEOUT_NS;
     int bytes_read    = 0;
     int bytes_to_read = 0;
 
-    if (read(sockfd, &bytes_to_read, sizeof(int16_t)) == sizeof(int16_t)) {
+    if (payload_read_until(sockfd, &bytes_to_read, sizeof(int16_t), deadline) == sizeof(int16_t)) {
         if (bytes_to_read >= SA_SOCKET_BUFF_LEN) return false;
         if (bytes_to_read <= 0)                  return false;
 
         do {
-            int cur_read = read(sockfd, message+bytes_read, bytes_to_read-bytes_read);
+            ssize_t cur_read = payload_read_until(sockfd, message+bytes_read, bytes_to_read-bytes_read, deadline);
             if (cur_read <= 0) break;
 
-            bytes_read += cur_read;
+            bytes_read += (int) cur_read;
         } while (bytes_read < bytes_to_read);
 
         return bytes_read == bytes_to_read ? bytes_read : 0;

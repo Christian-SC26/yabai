@@ -107,7 +107,7 @@ ANGRY_TEST(failsHandshakeRequestWhenSocketServerIsAbsent)
     snprintf(g_sa_socket_file, sizeof(g_sa_socket_file), "%s", "/tmp/nonexistent_sa.socket");
     char ver[SA_SOCKET_BUFF_LEN] = {0};
     uint32_t attrib = 0;
-    bool connected = scripting_addition_request_handshake(ver, &attrib);
+    bool connected = scripting_addition_request_handshake(ver, sizeof(ver), &attrib, SA_HANDSHAKE_TIMEOUT_NS);
     memcpy(g_sa_socket_file, old_sock, sizeof(old_sock));
     ANGRY_ASSERT(!connected, "expected handshake request to fail when no socket daemon is running");
 }
@@ -387,4 +387,26 @@ ANGRY_TEST(requiresAllThreeProcessUidsToMatchSudoUser)
                      !scripting_addition_proc_owned_by_uid(&foreign_ruid, 501),
                      !scripting_addition_proc_owned_by_uid(&foreign_euid, 501),
                      !scripting_addition_proc_owned_by_uid(NULL, 501));
+}
+
+
+ANGRY_TEST(parsesOnlyCompleteWellFormedHandshakeReplies)
+{
+    char version[8] = {0};
+    uint32_t attrib = 0;
+    char valid[8] = { '1', '.', '0', '\0', 0x01, 0x00, 0x00, 0x00 };
+    bool ok = scripting_addition_parse_handshake(valid, sizeof(valid), version, sizeof(version), &attrib);
+    bool parsed = ok && string_equals(version, "1.0") && attrib == 1;
+
+    char no_zero[3] = { 'a', 'b', 'c' };
+    bool missing_zero = scripting_addition_parse_handshake(no_zero, sizeof(no_zero), version, sizeof(version), &attrib);
+
+    char short_attrib[4] = { '1', '.', '0', '\0' };
+    bool missing_attrib = scripting_addition_parse_handshake(short_attrib, sizeof(short_attrib), version, sizeof(version), &attrib);
+
+    char small_version[2] = {0};
+    bool too_small = scripting_addition_parse_handshake(valid, sizeof(valid), small_version, sizeof(small_version), &attrib);
+
+    ANGRY_ASSERT_ALL("handshake parser must accept a complete reply and reject partial or oversized fields",
+                     parsed, !missing_zero, !missing_attrib, !too_small);
 }

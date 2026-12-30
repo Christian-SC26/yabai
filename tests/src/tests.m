@@ -1025,6 +1025,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(populatesCurrentUserLaunchdPlistPath)                           \
     ANGRY_ENTRY(populatesLegacyCurrentUserLaunchdPlistPath)                     \
     ANGRY_ENTRY(executesSimpleBinaryViaSafeExecReturningZero)                   \
+    ANGRY_ENTRY(rejectsNonFiniteNumbersAndInvalidGrids)                   \
     ANGRY_ENTRY(initializesNotificationCenterDelegateAndIcon)                   \
     ANGRY_ENTRY(computesEaseInSineBoundaryValues)                               \
     ANGRY_ENTRY(computesEaseOutSineBoundaryValues)                              \
@@ -1499,6 +1500,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(removesOsaxInstallationReturningStatusCode)                     \
     ANGRY_ENTRY(handlesOsaxInstallationFailureGracefully)                       \
     ANGRY_ENTRY(failsHandshakeRequestWhenSocketServerIsAbsent)                  \
+    ANGRY_ENTRY(parsesOnlyCompleteWellFormedHandshakeReplies)             \
     ANGRY_ENTRY(returnsExpectedAttributesForOperatingSystemVersion)             \
     ANGRY_ENTRY(performsValidationFailingWhenSocketIsAbsent)                    \
     ANGRY_ENTRY(ordersWindowsWithMessagesThatAnOutdatedPayloadKnows)            \

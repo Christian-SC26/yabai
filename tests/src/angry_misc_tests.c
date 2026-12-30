@@ -696,3 +696,25 @@ ANGRY_TEST(skipsRunningExecutableOnPath)
     rmdir("/tmp/yabai_test_path_d");
     ANGRY_ASSERT(newer == NULL, "expected the running executable on PATH to be skipped");
 }
+
+
+ANGRY_TEST(rejectsNonFiniteNumbersAndInvalidGrids)
+{
+    struct token_value finite = { .type = TOKEN_TYPE_FLOAT, .float_value = 0.5f };
+    struct token_value infinite = { .type = TOKEN_TYPE_FLOAT, .float_value = INFINITY };
+    struct token_value nan = { .type = TOKEN_TYPE_FLOAT, .float_value = NAN };
+    bool finite_ok = token_value_to_float(&finite) && finite.float_value == 0.5f;
+    bool rejects_infinite = !token_value_to_float(&infinite);
+    bool rejects_nan = !token_value_to_float(&nan);
+
+    unsigned grid[6] = {0};
+    bool valid_grid = parse_grid("2:2:0:0:1:1", grid) &&
+                      grid[0] == 2 && grid[1] == 2 && grid[5] == 1;
+    bool rejects_negative = !parse_grid("2:2:-1:0:1:1", grid);
+    bool rejects_zero_rows = !parse_grid("0:2:0:0:1:1", grid);
+    bool rejects_short = !parse_grid("2:2:0:0:1", grid);
+
+    ANGRY_ASSERT_ALL("numeric and grid parsing must reject non-finite and invalid values",
+                     finite_ok, rejects_infinite, rejects_nan,
+                     valid_grid, rejects_negative, rejects_zero_rows, rejects_short);
+}
