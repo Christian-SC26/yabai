@@ -1272,6 +1272,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(locatesLastLeafNodeInDeepBspTree)                               \
     ANGRY_ENTRY(locatesPreviousLeafNodeInBspTree)                               \
     ANGRY_ENTRY(returnsNullWhenSearchingDirectionalNodeOnInvalidSpace)          \
+    ANGRY_ENTRY(selectsZoomedWindowAtItsVisibleAreaAndSkipsOccludedSiblings)    \
+    ANGRY_ENTRY(findsFullscreenZoomedWindowAndStopsDirectionalFocusFromIt)      \
     ANGRY_ENTRY(allocatesAndPopulatesWindowListFromLeafNodes)                   \
     ANGRY_ENTRY(evaluatesViewIsInvalidWhenValidFlagIsUnset)                      \
     ANGRY_ENTRY(marksViewDirtyWhenFlushingInvisibleSpace)                       \
