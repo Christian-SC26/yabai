@@ -709,6 +709,7 @@ static void do_space_create(char *message, char *end)
             }
             id new_space = [[space_class alloc] init];
             asm__call_add_space(new_space, display_space, add_space_fp);
+            [new_space release];
         }
         CFRelease(display_uuid);
     });
