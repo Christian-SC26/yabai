@@ -1226,8 +1226,6 @@ static EVENT_HANDLER(WINDOW_DESTROYED)
     window_manager_report_untracked_windows(&g_window_manager, application, "window destroyed");
 }
 
-#define WINDOW_FOCUS_FROM_TAB 1
-
 // NOTE: window_space reports a space for a hidden tab, so ordered-in is the only reliable test for one.
 // Moving a tab out to its own window posts no create and no 1326 -- 815 is the only signal it happened.
 static bool tabbed_window_follow_float(struct window *window)
@@ -1305,6 +1303,11 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
 {
     __atomic_store_n(&__pending_window_focus, false, __ATOMIC_RELEASE);
     uint32_t window_id = (uint32_t)(intptr_t) context;
+
+    if (param1 == WINDOW_FOCUS_REPLAY && g_window_manager.focused_window_request_id != window_id) {
+        debug("%s: %d lost focus to a newer request, ignoring replay..\n", __FUNCTION__, window_id);
+        return;
+    }
 
     struct window *window = window_manager_find_window(&g_window_manager, window_id);
     if (!window) {
@@ -1765,7 +1768,7 @@ static EVENT_HANDLER(WINDOW_DEMINIMIZED)
     bool lost_focused = window_manager_find_lost_focused_event(&g_window_manager, window->id);
     window_manager_remove_lost_focused_event(&g_window_manager, window->id);
     if (lost_focused) {
-        event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window->id, 0);
+        event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window->id, WINDOW_FOCUS_REPLAY);
     }
 
     event_signal_push(SIGNAL_WINDOW_DEMINIMIZED, window);

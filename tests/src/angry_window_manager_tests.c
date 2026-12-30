@@ -771,9 +771,11 @@ ANGRY_TEST(tracksLostFrontSwitchedEventInTable)
 
 ANGRY_TEST(tracksLostFocusedEventInTable)
 {
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
     window_manager_add_lost_focused_event(&g_window_manager, 9336);
     bool found = window_manager_find_lost_focused_event(&g_window_manager, 9336);
     window_manager_remove_lost_focused_event(&g_window_manager, 9336);
+    g_window_manager.focused_window_request_id = saved_request;
     ANGRY_ASSERT_ALL("expected focused event to be tracked and removed",
                      found,
                      !window_manager_find_lost_focused_event(&g_window_manager, 9336));

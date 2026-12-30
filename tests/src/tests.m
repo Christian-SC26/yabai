@@ -1539,6 +1539,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
     ANGRY_ENTRY(doesNotReplayLostFocusSupersededByNewerFocus)                   \
+    ANGRY_ENTRY(rejectsQueuedLostFocusReplayAfterNewerFocus)                   \
     ANGRY_ENTRY(dropsViewOfDestroyedSpace)                                      \
     ANGRY_ENTRY(removesWindowDestroyedJustBeforeItsApplication)                 \
     ANGRY_ENTRY(keepsResizeGestureMovedAfterDragReturnsNearOrigin)              \
@@ -1888,6 +1889,7 @@ static void tests_reset_shared_state(void)
     g_mouse_state.ffm_window_id = 0;
     g_mouse_state.ffm_pending_window_id = 0;
     g_mouse_state.ffm_pending_display_id = 0;
+    g_window_manager.focused_window_request_id = 0;
     g_mock_dock_window_layer18 = false;
     g_mock_posted_event_count = 0;
     g_angry_failed_part = NULL;

@@ -2101,7 +2101,7 @@ static void window_manager_replay_lost_focused_event(struct window_manager *wm, 
 {
     bool replay = window_manager_find_lost_focused_event(wm, window_id);
     window_manager_remove_lost_focused_event(wm, window_id);
-    if (replay) event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window_id, 0);
+    if (replay) event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window_id, WINDOW_FOCUS_REPLAY);
 }
 
 struct window *window_manager_find_window(struct window_manager *wm, uint32_t window_id)

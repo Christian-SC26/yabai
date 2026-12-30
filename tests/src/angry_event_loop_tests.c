@@ -130,9 +130,11 @@ ANGRY_TEST(remembersFrontSwitchOfApplicationNotYetObserved)
 
 ANGRY_TEST(remembersFocusOfWindowNotYetObserved)
 {
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
     EVENT_HANDLER_WINDOW_FOCUSED((void *)(intptr_t)9996, 0);
     bool remembered = window_manager_find_lost_focused_event(&g_window_manager, 9996);
     window_manager_remove_lost_focused_event(&g_window_manager, 9996);
+    g_window_manager.focused_window_request_id = saved_request;
     ANGRY_ASSERT(remembered, "expected the focus event to be kept until the window is observed");
 }
 
@@ -769,13 +771,14 @@ ANGRY_TEST(doesNotReplayLostFocusSupersededByNewerFocus)
     window_did_receive_focus(&g_window_manager, &g_mouse_state, &win);
     struct event *before = g_event_loop.tail;
     window_manager_replay_lost_focused_event(&g_window_manager, 94061);
-    bool stale_skipped = g_event_loop.tail == before &&
-                         !window_manager_find_lost_focused_event(&g_window_manager, 94061);
+    bool stale_skipped = g_event_loop.tail == before;
+    bool stale_removed = table_find(&g_window_manager.window_lost_focused_event, &(uint32_t) { 94061 }) == NULL;
 
     window_manager_add_lost_focused_event(&g_window_manager, 94062);
     window_manager_replay_lost_focused_event(&g_window_manager, 94062);
     bool current_replayed = g_event_loop.tail != before &&
                             g_event_loop.tail->type == WINDOW_FOCUSED &&
+                            g_event_loop.tail->param1 == WINDOW_FOCUS_REPLAY &&
                             g_event_loop.tail->context == (void *)(intptr_t) 94062;
 
     g_window_manager.focused_window_id = saved_focus;
@@ -787,7 +790,79 @@ ANGRY_TEST(doesNotReplayLostFocusSupersededByNewerFocus)
 
     ANGRY_ASSERT_ALL("lost focus superseded by newer focus must not replay",
                      stale_skipped,
+                     stale_removed,
                      current_replayed);
+}
+
+ANGRY_TEST(rejectsQueuedLostFocusReplayAfterNewerFocus)
+{
+    uint64_t sid = 0x7E578016ULL;
+    g_mock_active_space = sid;
+    uint64_t saved_space = g_space_manager.current_space_id;
+    g_space_manager.current_space_id = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_FLOAT;
+
+    struct application app = { .pid = getpid() };
+    GetCurrentProcess(&app.psn);
+    g_mock_front_is_test_process = true;
+    struct window old = { .id = 94070, .application = &app };
+    struct window newer = { .id = 94071, .application = &app };
+    old.id_ptr = &old.id;
+    newer.id_ptr = &newer.id;
+    table_add(&g_window_manager.window, &old.id, &old);
+    table_add(&g_window_manager.window, &newer.id, &newer);
+    angry_place_window(old.id, sid);
+    angry_place_window(newer.id, sid);
+
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
+    uint32_t saved_last = g_window_manager.last_window_id;
+    uint32_t saved_unseen = g_window_manager.unseen_focused_window_id;
+    ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
+    uint32_t saved_ffm = g_mouse_state.ffm_window_id;
+    g_window_manager.focused_window_id = 0;
+    g_window_manager.focused_window_request_id = 0;
+    g_window_manager.last_window_id = 0;
+    g_window_manager.unseen_focused_window_id = 0;
+    g_window_manager.focused_window_psn = (ProcessSerialNumber) { 0, 0 };
+    g_mouse_state.ffm_window_id = 0;
+
+    window_manager_add_lost_focused_event(&g_window_manager, old.id);
+    event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) newer.id, 0);
+    struct event *newer_event = g_event_loop.tail;
+    window_manager_replay_lost_focused_event(&g_window_manager, old.id);
+    struct event *replay_event = g_event_loop.tail;
+    bool queued_order = newer_event != replay_event &&
+                        newer_event->type == WINDOW_FOCUSED && newer_event->param1 == 0 &&
+                        replay_event->type == WINDOW_FOCUSED && replay_event->param1 == WINDOW_FOCUS_REPLAY &&
+                        (uint32_t)(intptr_t) replay_event->context == old.id;
+
+    EVENT_HANDLER_WINDOW_FOCUSED(newer_event->context, newer_event->param1);
+    bool newer_focused = g_window_manager.focused_window_id == newer.id &&
+                         g_window_manager.focused_window_request_id == newer.id;
+    EVENT_HANDLER_WINDOW_FOCUSED(replay_event->context, replay_event->param1);
+    bool replay_ignored = g_window_manager.focused_window_id == newer.id &&
+                          g_window_manager.focused_window_request_id == newer.id;
+
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
+    g_window_manager.last_window_id = saved_last;
+    g_window_manager.unseen_focused_window_id = saved_unseen;
+    g_window_manager.focused_window_psn = saved_psn;
+    g_mouse_state.ffm_window_id = saved_ffm;
+    g_space_manager.current_space_id = saved_space;
+    g_mock_front_is_test_process = false;
+    table_remove(&g_window_manager.managed_window, &newer.id);
+    table_remove(&g_window_manager.managed_window, &old.id);
+    table_remove(&g_window_manager.window, &newer.id);
+    table_remove(&g_window_manager.window, &old.id);
+    view_clear(view);
+
+    ANGRY_ASSERT_ALL("expected queued lost focus replay to lose to the newer focus event",
+                     queued_order,
+                     newer_focused,
+                     replay_ignored);
 }
 
 ANGRY_TEST(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)
@@ -826,6 +901,7 @@ ANGRY_TEST(raisesFocusedWindowInStackBeforeLayout)
     table_add(&g_window_manager.managed_window, &below.id, &view);
 
     uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
     uint32_t saved_last  = g_window_manager.last_window_id;
     ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
     g_window_manager.focused_window_id = top.id;
@@ -836,6 +912,7 @@ ANGRY_TEST(raisesFocusedWindowInStackBeforeLayout)
     g_linear_order_list = NULL;
 
     g_window_manager.focused_window_id  = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
     g_window_manager.last_window_id     = saved_last;
     g_window_manager.focused_window_psn = saved_psn;
     table_remove(&g_window_manager.managed_window, &below.id);
@@ -861,12 +938,14 @@ ANGRY_TEST(relayoutsAccordionWhenWindowReceivesFocus)
     table_add(&g_window_manager.managed_window, &second.id, &view);
 
     uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
     uint32_t saved_last  = g_window_manager.last_window_id;
     ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
     g_window_manager.focused_window_id = first.id;
     window_did_receive_focus(&g_window_manager, &g_mouse_state, &second);
 
     g_window_manager.focused_window_id  = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
     g_window_manager.last_window_id     = saved_last;
     g_window_manager.focused_window_psn = saved_psn;
     table_remove(&g_window_manager.managed_window, &second.id);
@@ -1166,6 +1245,7 @@ ANGRY_TEST(cancelsPendingHoverOnMouseDownAndFocusChange)
     enum ffm_mode saved_mode = g_window_manager.ffm_mode;
     float saved_delay = g_window_manager.ffm_delay;
     uint32_t saved_focus = g_window_manager.focused_window_id;
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
     uint32_t saved_last = g_window_manager.last_window_id;
     ProcessSerialNumber saved_psn = g_window_manager.focused_window_psn;
     uint64_t saved_gesture = __last_gesture_time;
@@ -1192,6 +1272,7 @@ ANGRY_TEST(cancelsPendingHoverOnMouseDownAndFocusChange)
     g_window_manager.ffm_mode = saved_mode;
     g_window_manager.ffm_delay = saved_delay;
     g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.focused_window_request_id = saved_request;
     g_window_manager.last_window_id = saved_last;
     g_window_manager.focused_window_psn = saved_psn;
     __last_gesture_time = saved_gesture;
