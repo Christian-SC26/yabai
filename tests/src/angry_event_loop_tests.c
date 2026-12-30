@@ -71,6 +71,42 @@ ANGRY_TEST(usesPrivateEventLoopSemaphore)
                      events_ok);
 }
 
+
+struct test_event_loop_sync_state
+{
+    pthread_t caller;
+    bool ran;
+    bool on_event_loop_thread;
+};
+
+static bool test_event_loop_sync_callback(void *context)
+{
+    struct test_event_loop_sync_state *state = context;
+    state->ran = true;
+    state->on_event_loop_thread = !pthread_equal(pthread_self(), state->caller);
+    return true;
+}
+
+ANGRY_TEST(performsSyncWorkOnEventLoopThread)
+{
+    struct event_loop loop = {0};
+    bool started = event_loop_begin(&loop);
+    struct test_event_loop_sync_state state = { .caller = pthread_self() };
+    bool performed = started && event_loop_perform_sync(&loop, test_event_loop_sync_callback, &state);
+    if (started) {
+        loop.is_running = false;
+        dispatch_semaphore_signal(loop.semaphore);
+        pthread_join(loop.thread, NULL);
+        dispatch_release(loop.semaphore);
+        munmap(loop.pool.memory, loop.pool.size + getpagesize());
+    }
+    ANGRY_ASSERT_ALL("event_loop_perform_sync must run work on the event loop thread and return its result",
+                     started,
+                     performed,
+                     state.ran,
+                     state.on_event_loop_thread);
+}
+
 ANGRY_TEST(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)
 {
     struct process term_p = { .pid = 9991, .terminated = true, .name = "term" };

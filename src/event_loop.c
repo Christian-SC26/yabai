@@ -3351,6 +3351,20 @@ static EVENT_HANDLER(DAEMON_MESSAGE)
 }
 #pragma clang diagnostic pop
 
+struct event_loop_sync_context
+{
+    bool (*function)(void *);
+    void *context;
+    bool result;
+    dispatch_semaphore_t completion;
+};
+
+static EVENT_HANDLER(EVENT_LOOP_SYNC)
+{
+    (void) context;
+    (void) param1;
+}
+
 static void *event_loop_run(void *context)
 {
     struct event *head, *next;
@@ -3370,6 +3384,9 @@ static void *event_loop_run(void *context)
             __atomic_sub_fetch(&event_loop->count, 1, __ATOMIC_RELEASE);
 
             enum event_type type = __atomic_load_n(&next->type, __ATOMIC_RELAXED);
+            struct event_loop_sync_context *sync = type == EVENT_LOOP_SYNC
+                                                  ? __atomic_load_n(&next->context, __ATOMIC_RELAXED)
+                                                  : NULL;
             if (type == MOUSE_DRAGGED || type == MOUSE_MOVED) {
                 struct event *peek;
                 while ((peek = __atomic_load_n(&next->next, __ATOMIC_RELAXED)) != NULL) {
@@ -3392,6 +3409,11 @@ static void *event_loop_run(void *context)
             ts_reset();
 
             profile_end_and_print();
+
+            if (sync) {
+                sync->result = sync->function(sync->context);
+                dispatch_semaphore_signal(sync->completion);
+            }
         }
 
 empty:
@@ -3462,6 +3484,25 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
     __sync_bool_compare_and_swap(&event_loop->tail, tail, new_tail);
 
     dispatch_semaphore_signal(event_loop->semaphore);
+}
+
+bool event_loop_perform_sync(struct event_loop *event_loop, bool (*function)(void *), void *context)
+{
+    if (!event_loop->is_running || pthread_equal(pthread_self(), event_loop->thread)) return function(context);
+
+    struct event_loop_sync_context sync = {
+        .function = function,
+        .context = context,
+        .result = false,
+        .completion = dispatch_semaphore_create(0),
+    };
+    if (!sync.completion) return false;
+
+    event_loop_post(event_loop, EVENT_LOOP_SYNC, &sync, 0);
+    dispatch_semaphore_wait(sync.completion, DISPATCH_TIME_FOREVER);
+    dispatch_release(sync.completion);
+
+    return sync.result;
 }
 
 // The wake-ups go through a semaphore of this process alone. A named one

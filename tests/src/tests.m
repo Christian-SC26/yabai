@@ -1530,6 +1530,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(processesWindowDidReceiveFocusUpdatingWindowManagerState)       \
     ANGRY_ENTRY(initializesAndRunsEventLoopThreadProcessingEvents)              \
     ANGRY_ENTRY(usesPrivateEventLoopSemaphore)                                  \
+    ANGRY_ENTRY(performsSyncWorkOnEventLoopThread)                              \
     ANGRY_ENTRY(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)  \
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \

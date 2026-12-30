@@ -62,7 +62,8 @@
     EVENT_TYPE_ENTRY(SYSTEM_WOKE) \
     EVENT_TYPE_ENTRY(RFS_LOAD_RESULT) \
     EVENT_TYPE_ENTRY(RFS_LOADED) \
-    EVENT_TYPE_ENTRY(DAEMON_MESSAGE)
+    EVENT_TYPE_ENTRY(DAEMON_MESSAGE) \
+    EVENT_TYPE_ENTRY(EVENT_LOOP_SYNC)
 
 enum event_type
 {
@@ -93,6 +94,7 @@ struct event_loop
 static bool event_loop_init(struct event_loop *event_loop);
 bool event_loop_begin(struct event_loop *event_loop);
 void event_loop_post(struct event_loop *event_loop, enum event_type type, void *context, int param1);
+bool event_loop_perform_sync(struct event_loop *event_loop, bool (*function)(void *), void *context);
 void update_window_notifications(void);
 void event_loop_reset_open_menus(void);
 void event_loop_cancel_ffm_delay(void);
