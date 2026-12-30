@@ -1434,6 +1434,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(splitsAlongLongestSideWhenConfigured)                           \
     ANGRY_ENTRY(splitsAcrossShortestSideWhenConfigured)                         \
     ANGRY_ENTRY(usesGoldenRatioForGoldenAlgorithm)                              \
+    ANGRY_ENTRY(ordersBspInsertAboveZoomedSibling)                              \
     ANGRY_ENTRY(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)            \
     ANGRY_ENTRY(alternatesSplitAxisByDepthForSpiralAlgorithm)                   \
     ANGRY_ENTRY(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)        \

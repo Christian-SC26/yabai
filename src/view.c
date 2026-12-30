@@ -3539,6 +3539,30 @@ void view_stack_window_node(struct window_node *node, struct window *window)
     stack_indicator_update(NULL, node);
 }
 
+static void view_order_window_after_insert(struct view *view, struct window *window)
+{
+    if (view->layout != VIEW_BSP && view->layout != VIEW_STACK) return;
+
+    struct window_node *node = view_find_window_node(view, window->id);
+    if (!node) return;
+
+    if (node->window_count > 1) {
+        if (node->window_order[0] == window->id) {
+            scripting_addition_order_window(window->id, 1, node->window_order[1]);
+        }
+
+        return;
+    }
+
+    if (view->layout != VIEW_BSP || !node->parent) return;
+
+    struct window_node *sibling = window_node_is_left_child(node)
+                                ? node->parent->right
+                                : node->parent->left;
+    if (!sibling || !window_node_is_leaf(sibling) || !sibling->window_count) return;
+
+    scripting_addition_order_window(window->id, 1, sibling->window_order[0]);
+}
 
 struct window_node *view_add_window_node_with_insertion_point(struct view *view, struct window *window, uint32_t insertion_point)
 {
@@ -3580,6 +3604,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
                     leaf->split = SPLIT_NONE;
                     leaf->child = CHILD_NONE;
                     view_stack_window_node(leaf, window);
+                    view_order_window_after_insert(view, window);
                     return leaf;
                 }
             }
@@ -3605,6 +3630,8 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
 
         struct window_node *new_node = leaf;
         window_node_split(view, leaf, window);
+        view_order_window_after_insert(view, window);
+
         if (view_is_linear_layout(view)) {
             view_update(view);
         } else if (view->auto_balance != SPLIT_NONE) {
@@ -3623,6 +3650,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
         if (view->root->window_count >= NODE_MAX_WINDOW_COUNT) return NULL;
 
         view_stack_window_node(view->root, window);
+        view_order_window_after_insert(view, window);
         return view->root;
     }
 

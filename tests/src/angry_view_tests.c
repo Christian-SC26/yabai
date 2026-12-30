@@ -1476,6 +1476,55 @@ ANGRY_TEST(usesGoldenRatioForGoldenAlgorithm)
                      left_w == 618.0f);
 }
 
+ANGRY_TEST(ordersBspInsertAboveZoomedSibling)
+{
+    bool saved_persist = g_space_manager.window_zoom_persist;
+    enum window_node_child saved_placement = g_space_manager.window_placement;
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.window_zoom_persist = true;
+    g_space_manager.window_placement = CHILD_SECOND;
+    g_space_manager.split_ratio = 0.5f;
+
+    struct view view = { .layout = VIEW_BSP };
+    struct window_node root = { .split = SPLIT_Y, .ratio = 0.5f, .area = { 0, 0, 100, 100 } };
+    struct window_node left = { .parent = &root, .area = { 0, 0, 50, 100 }, .window_count = 1, .window_list = { 11 }, .window_order = { 11 }, .zoom = &root };
+    struct window_node right = { .parent = &root, .area = { 50, 0, 50, 100 }, .window_count = 1, .window_list = { 33 }, .window_order = { 33 } };
+    root.left = &left;
+    root.right = &right;
+    view.root = &root;
+    view.insertion_point = 11;
+
+    memset(&g_test_scripting_addition_order_window, 0, sizeof(g_test_scripting_addition_order_window));
+
+    struct window window = { .id = 22 };
+    view_add_window_node_with_insertion_point(&view, &window, 0);
+    struct window_node *old_node = view_find_window_node(&view, 11);
+    struct window_node *new_node = view_find_window_node(&view, 22);
+    bool zoomed = old_node && old_node->zoom == &root;
+
+    int count = g_test_scripting_addition_order_window.count;
+    uint32_t a_wid = g_test_scripting_addition_order_window.a_wid;
+    int order = g_test_scripting_addition_order_window.order;
+    uint32_t b_wid = g_test_scripting_addition_order_window.b_wid;
+
+    if (old_node) {
+        free(left.left);
+        free(left.right);
+    }
+
+    g_space_manager.window_zoom_persist = saved_persist;
+    g_space_manager.window_placement = saved_placement;
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("expected a BSP insert beside a zoomed sibling to be ordered above it",
+                     new_node != NULL,
+                     zoomed,
+                     count == 1,
+                     a_wid == 22,
+                     order == 1,
+                     b_wid == 11);
+}
+
 ANGRY_TEST(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)
 {
     struct view *view = angry_split_view(992, SPLIT_ALGO_ALTERNATE);
