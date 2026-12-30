@@ -828,6 +828,20 @@ ANGRY_TEST(addressesKeyWindowEventsToWindow)
     ANGRY_ASSERT(addressed, "expected both key-window events to carry the window id");
 }
 
+ANGRY_TEST(postsFiniteEventLocationsToMakeWindowKey)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    window_manager_make_key_window(&psn, 9344);
+    double expected = -1e6;
+    bool finite = true;
+    for (int offset = 0x10; offset <= 0x28; offset += 8) {
+        double location = 0;
+        memcpy(&location, g_mock_posted_events[0] + offset, sizeof(double));
+        if (location != expected) finite = false;
+    }
+    ANGRY_ASSERT(finite, "expected key-window events to carry finite event locations");
+}
+
 ANGRY_TEST(dropsWindowThatCannotBeObserved)
 {
     g_mock_ax_cannot_complete = true;

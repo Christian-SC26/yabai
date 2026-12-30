@@ -1627,6 +1627,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(findsWindowsBelongingToApplication)                             \
     ANGRY_ENTRY(postsTwoEventsToMakeWindowKey)                                  \
     ANGRY_ENTRY(addressesKeyWindowEventsToWindow)                               \
+    ANGRY_ENTRY(postsFiniteEventLocationsToMakeWindowKey)                       \
     ANGRY_ENTRY(dropsWindowThatCannotBeObserved)                                \
     ANGRY_ENTRY(addsApplicationWindowsSafely)                                   \
     ANGRY_ENTRY(addsExistingApplicationWindowsSafely)                           \
