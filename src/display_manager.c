@@ -96,10 +96,20 @@ CFStringRef display_manager_active_display_uuid(void)
 uint32_t display_manager_active_display_id(void)
 {
     CFStringRef uuid = display_manager_active_display_uuid();
-    assert(uuid);
+    uint32_t result = 0;
 
-    uint32_t result = display_id(uuid);
-    CFRelease(uuid);
+    if (uuid) {
+        result = display_id(uuid);
+        CFRelease(uuid);
+    }
+
+    //
+    // NOTE: while displays re-probe at wake there can be no menu-bar display.
+    // Keep the last known display instead of crashing.
+    //
+
+    if (!result) result = g_display_manager.current_display_id;
+    if (!result) result = display_manager_main_display_id();
 
     return result;
 }
@@ -360,7 +370,7 @@ bool display_manager_active_display_is_animating(void)
         workspace_is_macos_ventura())
     {
         CFStringRef uuid = display_manager_active_display_uuid();
-        assert(uuid);
+        if (!uuid) return false;
 
         bool result = SLSManagedDisplayIsAnimating(g_connection, uuid);
         CFRelease(uuid);
