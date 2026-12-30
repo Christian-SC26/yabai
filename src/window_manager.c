@@ -247,7 +247,6 @@ static void window_manager_restart_mouse_handler(enum ffm_mode mode, uint8_t scr
     if (mode != FFM_DISABLED || edge_switch) mask |= MOUSE_EVENT_MASK_FFM;
     if (scroll_modifier != MOUSE_MOD_NONE)   mask |= MOUSE_EVENT_MASK_SCROLL;
 
-    event_loop_reset_open_menus();
     mouse_handler_end(&g_mouse_state);
     mouse_handler_begin(&g_mouse_state, mask);
 }
@@ -255,6 +254,7 @@ static void window_manager_restart_mouse_handler(enum ffm_mode mode, uint8_t scr
 void window_manager_set_focus_follows_mouse(struct window_manager *wm, enum ffm_mode mode)
 {
     event_loop_cancel_ffm_delay();
+    event_loop_reset_open_menus();
     __atomic_store_n(&g_mouse_state.ffm_enabled, mode != FFM_DISABLED, __ATOMIC_RELEASE);
     window_manager_restart_mouse_handler(mode, g_mouse_state.scroll_modifier, wm->scroll_edge_switch);
     wm->ffm_mode = mode;
@@ -267,6 +267,7 @@ void window_manager_set_scroll_edge_switch(struct window_manager *wm, bool enabl
     __atomic_store_n(&g_mouse_state.edge_switch_enabled, enabled, __ATOMIC_RELEASE);
 
     if (was_enabled != enabled && wm->ffm_mode == FFM_DISABLED) {
+        event_loop_reset_open_menus();
         window_manager_restart_mouse_handler(wm->ffm_mode, g_mouse_state.scroll_modifier, enabled);
     }
 }
@@ -276,7 +277,10 @@ void window_manager_set_mouse_scroll_modifier(struct window_manager *wm, uint8_t
     bool was_enabled = g_mouse_state.scroll_modifier != MOUSE_MOD_NONE;
     bool is_enabled  = modifier != MOUSE_MOD_NONE;
 
-    if (was_enabled != is_enabled) window_manager_restart_mouse_handler(wm->ffm_mode, modifier, wm->scroll_edge_switch);
+    if (was_enabled != is_enabled) {
+        event_loop_reset_open_menus();
+        window_manager_restart_mouse_handler(wm->ffm_mode, modifier, wm->scroll_edge_switch);
+    }
     g_mouse_state.scroll_modifier = modifier;
 }
 

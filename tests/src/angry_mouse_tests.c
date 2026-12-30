@@ -314,6 +314,25 @@ ANGRY_TEST(endsDockSwipeGestureOnNonMatchingMotion) {
                      recorded);
 }
 
+ANGRY_TEST(expiresPendingGestureOnMouseMovedWhileFfmDisabled) {
+    extern volatile bool __pending_gesture;
+    extern volatile uint64_t __pending_gesture_time;
+    extern volatile uint64_t __last_gesture_time;
+    uint64_t saved_gesture = __last_gesture_time;
+    __atomic_store_n(&__pending_gesture, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, read_os_timer() - read_os_freq() * 4, __ATOMIC_RELEASE);
+
+    struct mouse_state ms = { .modifier = MOUSE_MOD_FN, .ffm_enabled = false };
+    CGEventRef ev = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, (CGPoint){50, 50}, 0);
+    mouse_handler(NULL, kCGEventMouseMoved, ev, &ms);
+    bool cleared = !__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+
+    CFRelease(ev);
+    __atomic_store_n(&__last_gesture_time, saved_gesture, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, 0, __ATOMIC_RELEASE);
+    ANGRY_ASSERT(cleared, "expected mouse movement to expire a stale swipe even while focus follows mouse is disabled");
+}
+
 ANGRY_TEST(swapsWindowsAcrossDifferentSpacesUpdatingManagedTable) {
     struct view src_v = { .sid = 1 };
     struct view dst_v = { .sid = 2 };

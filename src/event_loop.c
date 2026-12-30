@@ -38,6 +38,9 @@ static enum ffm_mode ffm_value;
 static int open_menus;
 static bool menu_window_seen;
 static uint64_t menu_check_time;
+static uint64_t menu_open_time;
+
+#define MENU_UNOBSERVED_TIMEOUT_MS 3000.0f
 
 //
 // NOTE: Menus are counted per application, because an application that terminates
@@ -56,8 +59,12 @@ static void set_open_menus(struct application *application, int count)
         ffm_value = g_window_manager.ffm_mode;
         g_window_manager.ffm_mode = FFM_DISABLED;
         event_loop_cancel_ffm_delay();
+        menu_window_seen = false;
+        menu_open_time = read_os_timer();
     } else if (previous > 0 && open_menus == 0) {
         g_window_manager.ffm_mode = ffm_value;
+        menu_window_seen = false;
+        menu_open_time = 0;
     }
 }
 
@@ -108,23 +115,34 @@ static void menu_count_check(void)
         return;
     }
 
-    if (!menu_window_seen) return;
+    if (!menu_window_seen) {
+        float dt = ((float) (now - menu_open_time)) * (1000.0f / (float) read_os_freq());
+        if (dt < MENU_UNOBSERVED_TIMEOUT_MS) return;
+        debug("%s: no popup-menu window seen for open menu count %d after %.1fs; discarding stale count\n", __FUNCTION__, open_menus, dt / 1000.0f);
+    } else {
+        debug("%s: no menu on screen, discarding stale open menu count %d\n", __FUNCTION__, open_menus);
+    }
 
-    debug("%s: no menu on screen, discarding stale open menu count %d\n", __FUNCTION__, open_menus);
-    table_for (struct application *application, g_window_manager.application, {
-        application->open_menus = 0;
-    })
-    open_menus = 0;
-    if (g_window_manager.ffm_mode == FFM_DISABLED) g_window_manager.ffm_mode = ffm_value;
-}
-
-void event_loop_reset_open_menus(void)
-{
     table_for (struct application *application, g_window_manager.application, {
         application->open_menus = 0;
     })
     open_menus = 0;
     menu_window_seen = false;
+    menu_open_time = 0;
+    if (g_window_manager.ffm_mode == FFM_DISABLED) g_window_manager.ffm_mode = ffm_value;
+}
+
+void event_loop_reset_open_menus(void)
+{
+    if (open_menus > 0 && g_window_manager.ffm_mode == FFM_DISABLED) {
+        g_window_manager.ffm_mode = ffm_value;
+    }
+    table_for (struct application *application, g_window_manager.application, {
+        application->open_menus = 0;
+    })
+    open_menus = 0;
+    menu_window_seen = false;
+    menu_open_time = 0;
     menu_check_time = 0;
 }
 
@@ -135,6 +153,19 @@ void event_loop_cancel_ffm_delay(void)
     g_mouse_state.ffm_pending_window_id = 0;
     g_mouse_state.ffm_pending_display_id = 0;
     g_mouse_state.ffm_pending_generation = (int)((uint32_t)g_mouse_state.ffm_pending_generation + 1);
+}
+
+bool event_loop_pending_gesture_active(void)
+{
+    if (!__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) return false;
+
+    uint64_t pending_time = __atomic_load_n(&__pending_gesture_time, __ATOMIC_RELAXED);
+    float dt = ((float) read_os_timer() - pending_time) * (1000.0f / (float) read_os_freq());
+    if (dt < 3000.0f) return true;
+
+    debug("%s: trackpad swipe never reported its end; dropping it\n", __FUNCTION__);
+    __atomic_store_n(&__pending_gesture, false, __ATOMIC_RELEASE);
+    return false;
 }
 
 // NOTE: tabs of one group share a frame, and a window of the same application in the same frame that
@@ -557,7 +588,7 @@ static void application_follow_to_space(uint64_t target_sid, ProcessSerialNumber
 {
     uint64_t now = read_os_timer();
 
-    bool gesture_in_progress = __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+    bool gesture_in_progress = event_loop_pending_gesture_active();
     uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
     bool in_mc = mission_control_is_active();
@@ -2682,6 +2713,7 @@ static EVENT_HANDLER(MOUSE_SCROLL_TRACKED)
 static bool ffm_can_focus(void)
 {
     menu_count_check();
+    event_loop_pending_gesture_active();
 
     if (g_window_manager.ffm_mode == FFM_DISABLED) return false;
     if (mission_control_is_active())               return false;
@@ -2700,13 +2732,7 @@ static bool ffm_can_focus(void)
 
     if (g_mouse_state.current_action != MOUSE_MODE_NONE) return false;
 
-    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) {
-        uint64_t pending_time = __atomic_load_n(&__pending_gesture_time, __ATOMIC_RELAXED);
-        float dt_gesture = ((float) read_os_timer() - pending_time) * (1000.0f / (float) read_os_freq());
-        if (dt_gesture < 3000.0f) return false;
-        debug("%s: trackpad swipe never reported its end; dropping it\n", __FUNCTION__);
-        __atomic_store_n(&__pending_gesture, false, __ATOMIC_RELEASE);
-    }
+    if (event_loop_pending_gesture_active()) return false;
 
     uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     float dt = ((float) read_os_timer() - last_gesture_time) * (1000.0f / (float)read_os_freq());
@@ -2918,7 +2944,7 @@ static EVENT_HANDLER(MOUSE_EDGE_PUSH)
     if (mission_control_is_active())          return;
     if (g_mouse_state.current_action != MOUSE_MODE_NONE) return;
     if (open_menus > 0)                       return;
-    if (__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED)) return;
+    if (event_loop_pending_gesture_active()) return;
     if (window_manager_is_window_sliding(g_window_manager.focused_window_id)) return;
 
     int dir = param1;
@@ -3167,7 +3193,7 @@ static EVENT_HANDLER(MISSION_CONTROL_RESTORE_FOCUS)
     uint64_t now = read_os_timer();
     uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
-    bool exited_via_gesture = dt_gesture_ms < 800 || __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+    bool exited_via_gesture = dt_gesture_ms < 800 || event_loop_pending_gesture_active();
     bool is_cancellation = !mouse_clicked;
 
     //
@@ -3273,7 +3299,7 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
 
     uint64_t exit_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
     uint64_t dt_exit_gesture_ms = (exit_now > exit_gesture_time) ? (exit_now - exit_gesture_time) / 1000000ULL : 0;
-    bool exit_via_gesture = dt_exit_gesture_ms < 800 || __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+    bool exit_via_gesture = dt_exit_gesture_ms < 800 || event_loop_pending_gesture_active();
 
     //
     // When Mission Control opens, macOS may show another space by itself. A window on that space under a resting

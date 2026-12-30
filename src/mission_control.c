@@ -10,7 +10,6 @@ enum mission_control_mode
 extern struct event_loop g_event_loop;
 extern enum mission_control_mode g_mission_control_mode;
 extern volatile uint64_t __last_cmd_tab_time;
-extern volatile bool __pending_gesture;
 extern volatile uint64_t __last_gesture_time;
 extern struct window_manager g_window_manager;
 extern struct space_manager g_space_manager;
@@ -231,6 +230,7 @@ static inline bool mission_control_is_active(void)
 {
     static pthread_mutex_t mc_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+    bool gesture_in_progress = event_loop_pending_gesture_active();
     pthread_mutex_lock(&mc_mutex);
 
     uint64_t now = read_os_timer();
@@ -277,7 +277,6 @@ static inline bool mission_control_is_active(void)
         g_mission_control_active_cache.absent_start_time = 0;
         in_mc = true;
     } else {
-        bool gesture_in_progress = __atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
         uint64_t last_gesture_time = __atomic_load_n(&__last_gesture_time, __ATOMIC_RELAXED);
         uint64_t dt_gesture_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
 

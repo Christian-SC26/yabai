@@ -1807,6 +1807,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dropsStalePendingFocusRequestAfterTimeout)                      \
     ANGRY_ENTRY(dropsStalePendingGestureAfterTimeout)                           \
     ANGRY_ENTRY(endsDockSwipeGestureOnNonMatchingMotion)                        \
+    ANGRY_ENTRY(expiresPendingGestureOnMouseMovedWhileFfmDisabled)              \
+    ANGRY_ENTRY(expiresPendingGestureBeforeMissionControlCheck)                 \
+    ANGRY_ENTRY(resetsMenuObservationBetweenEpisodes)                           \
+    ANGRY_ENTRY(discardsUnobservedOpenMenuCountAfterGrace)                      \
+    ANGRY_ENTRY(restoresFfmModeWhenMenuResetClearsStaleCount)                   \
     ANGRY_ENTRY(rejectsWindowRefreshWithExtraArguments)                         \
     ANGRY_ENTRY(queuesUntrackedWindowsOnWindowRefreshWithoutFocusedWindow)     \
     ANGRY_ENTRY(appliesWindowLayerWithoutLoopingOnCyclicRelations)
