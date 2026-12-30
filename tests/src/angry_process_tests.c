@@ -144,6 +144,28 @@ ANGRY_TEST(returnsErrorWhenProcessEventLacksProcessIdParameter) {
     ANGRY_ASSERT(status == -1, "process_handler should return -1 when kEventParamProcessID is missing");
 }
 
+ANGRY_TEST(skipsHiddenTabWhenResolvingActiveSpaceForPsn) {
+    uint32_t wid = 94199;
+    struct window tab = { .id = wid };
+    window_set_flag(&tab, WINDOW_TAB_MEMBER);
+    table_add(&g_window_manager.window, &tab.id, &tab);
+    angry_place_window(wid, 0x7E5750AAULL);
+
+    g_mock_managed_display_spaces_mode = 5;
+    g_mock_space_windows_mode = 3;
+    g_mock_associated_windows_active = true;
+    g_mock_window_relation_count = 1;
+    g_mock_window_relations[0] = (typeof(g_mock_window_relations[0])) { .parent = 0, .child = wid };
+
+    uint64_t sid = process_manager_active_space_for_psn(g_connection);
+
+    g_mock_managed_display_spaces_mode = 0;
+    g_mock_space_windows_mode = 0;
+    g_mock_associated_windows_active = false;
+    table_remove(&g_window_manager.window, &tab.id);
+    ANGRY_ASSERT(sid == 0, "process_manager_active_space_for_psn must skip hidden native tabs with stale spaces");
+}
+
 ANGRY_TEST(returnsZeroActiveSpaceForInvalidConnectionId) {
     uint64_t sid = process_manager_active_space_for_psn(0);
     ANGRY_ASSERT(sid == 0, "process_manager_active_space_for_psn should return 0 for invalid connection");
