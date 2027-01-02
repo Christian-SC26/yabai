@@ -666,25 +666,34 @@ static void do_space_destroy(char *message, char *end)
     CFStringRef display_uuid = SLSCopyManagedDisplayForSpace(SLSMainConnectionID(), space_id);
     if (!display_uuid) return;
 
-    uint64_t active_space_id = SLSManagedDisplayGetCurrentSpace(SLSMainConnectionID(), display_uuid);
-
-    id space = space_for_display_with_id(display_uuid, space_id);
-    id display_space = display_space_for_display_uuid(display_uuid);
-
-    if (space == nil || display_space == nil) {
-        CFRelease(display_uuid);
-        return;
-    }
+    //
+    // NOTE: the Dock changes its spaces on the main thread, and can replace the object of a display when one of its spaces
+    // is removed. Look everything up there, hold on to it during the call, and look the display up again afterwards: the
+    // Dock crashes when the current space is written to an object that is gone.
+    //
 
     dispatch_sync(dispatch_get_main_queue(), ^{
-        ((remove_space_call) remove_space_fp)(space, display_space, dock_spaces, space_id, space_id);
-    });
+        id space = [space_for_display_with_id(display_uuid, space_id) retain];
+        id display_space = [display_space_for_display_uuid(display_uuid) retain];
 
-    if (active_space_id == space_id) {
-        uint64_t dest_space_id = SLSManagedDisplayGetCurrentSpace(SLSMainConnectionID(), display_uuid);
-        id dest_space = space_for_display_with_id(display_uuid, dest_space_id);
-        set_ivar_value(display_space, "_currentSpace", [dest_space retain]);
-    }
+        if (space != nil && display_space != nil) {
+            bool is_active = SLSManagedDisplayGetCurrentSpace(SLSMainConnectionID(), display_uuid) == space_id;
+
+            ((remove_space_call) remove_space_fp)(space, display_space, dock_spaces, space_id, space_id);
+
+            if (is_active) {
+                uint64_t dest_space_id = SLSManagedDisplayGetCurrentSpace(SLSMainConnectionID(), display_uuid);
+                id dest_space = space_for_display_with_id(display_uuid, dest_space_id);
+                id dest_display_space = display_space_for_display_uuid(display_uuid);
+                if (dest_space != nil && dest_display_space != nil) {
+                    set_ivar_value(dest_display_space, "_currentSpace", [dest_space retain]);
+                }
+            }
+        }
+
+        [display_space release];
+        [space release];
+    });
 
     CFRelease(display_uuid);
 }
