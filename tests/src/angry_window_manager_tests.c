@@ -384,6 +384,27 @@ ANGRY_TEST(ignoresRealFullscreenWindowWhenManaging)
     ANGRY_ASSERT(!manage, "expected a real fullscreen window not to be managed");
 }
 
+ANGRY_TEST(ignoresZeroAreaWindowWhenManaging)
+{
+    struct application app = { .is_hidden = false, .name = "Test" };
+    uint32_t wid = angry_test_window();
+    struct window win = { .id = wid, .is_root = true, .application = &app };
+    win.frame = (CGRect) { { 0, 0 }, { 0, 0 } };
+    bool empty = !window_manager_should_manage_window(&win);
+    win.frame = (CGRect) { { 0, 0 }, { 0, 100 } };
+    bool zero_width = !window_manager_should_manage_window(&win);
+    win.frame = (CGRect) { { 0, 0 }, { 100, 0 } };
+    bool zero_height = !window_manager_should_manage_window(&win);
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+    win.frame = (CGRect) { { 0, 0 }, { 0, 0 } };
+    bool managed_zero = !window_manager_should_manage_window(&win);
+    ANGRY_ASSERT_ALL("zero-area windows must not be managed even when rule-managed",
+                     empty,
+                     zero_width,
+                     zero_height,
+                     managed_zero);
+}
+
 ANGRY_TEST(adjustsWindowRatioReturningErrorOnUnmanagedWindow)
 {
     struct window win = { .id = 9305 };
@@ -750,9 +771,11 @@ ANGRY_TEST(tracksLostFrontSwitchedEventInTable)
 
 ANGRY_TEST(tracksLostFocusedEventInTable)
 {
+    uint32_t saved_request = g_window_manager.focused_window_request_id;
     window_manager_add_lost_focused_event(&g_window_manager, 9336);
     bool found = window_manager_find_lost_focused_event(&g_window_manager, 9336);
     window_manager_remove_lost_focused_event(&g_window_manager, 9336);
+    g_window_manager.focused_window_request_id = saved_request;
     ANGRY_ASSERT_ALL("expected focused event to be tracked and removed",
                      found,
                      !window_manager_find_lost_focused_event(&g_window_manager, 9336));
@@ -803,6 +826,114 @@ ANGRY_TEST(addressesKeyWindowEventsToWindow)
     window_manager_make_key_window(&psn, 9340);
     bool addressed = ANGRY_ALL(angry_posted_event_window_id(0) == 9340, angry_posted_event_window_id(1) == 9340);
     ANGRY_ASSERT(addressed, "expected both key-window events to carry the window id");
+}
+
+ANGRY_TEST(postsFiniteEventLocationsToMakeWindowKey)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    window_manager_make_key_window(&psn, 9344);
+    double expected = -1e6;
+    bool finite = true;
+    for (int offset = 0x10; offset <= 0x28; offset += 8) {
+        double location = 0;
+        memcpy(&location, g_mock_posted_events[0] + offset, sizeof(double));
+        if (location != expected) finite = false;
+    }
+    ANGRY_ASSERT(finite, "expected key-window events to carry finite event locations");
+}
+
+ANGRY_TEST(makesRequestedWindowKeyWhenFocusingWithRaise)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    AXUIElementRef ref = AXUIElementCreateApplication(getpid());
+    window_manager_focus_window_with_raise(&psn, 9345, ref);
+    CFRelease(ref);
+    bool made_key = ANGRY_ALL(g_mock_front_process_wid == 9345,
+                              g_mock_posted_event_count == 2,
+                              angry_posted_event_window_id(0) == 9345,
+                              angry_posted_event_window_id(1) == 9345);
+    ANGRY_ASSERT(made_key, "expected focusing with raise to make the requested window key");
+}
+
+ANGRY_TEST(doesNotRefocusSourceWhenRuleMovesWindowFromOtherSpace)
+{
+    uint64_t src_sid = 0x7E577001ULL;
+    uint64_t dst_sid = 0x7E577002ULL;
+    struct application app = { .pid = 4460, .psn = { 0, 4460 } };
+    struct window win = { .id = 94060, .application = &app, .is_root = true };
+
+    uint64_t saved_current = g_space_manager.current_space_id;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+
+    g_mock_active_space = src_sid;
+    g_space_manager.current_space_id = dst_sid;
+    g_window_manager.focused_window_id = 94099;
+    angry_place_window(win.id, src_sid);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, &win, dst_sid, true);
+
+    bool refocused = g_mock_front_process_count != 0 || g_mock_posted_event_count != 0;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_space_manager.current_space_id = saved_current;
+    g_window_manager.focused_window_id = saved_focused;
+
+    ANGRY_ASSERT(!refocused, "expected a rule-moved window from a non-focused visible space not to refocus its source");
+}
+
+ANGRY_TEST(refocusesSourceWhenFocusedWindowMovesToAnotherSpace)
+{
+    uint64_t src_sid = 0x7E577003ULL;
+    uint64_t dst_sid = 0x7E577004ULL;
+    struct application app = { .pid = 4461, .psn = { 0, 4461 } };
+    struct window win = { .id = 94061, .application = &app, .is_root = true };
+
+    uint64_t saved_current = g_space_manager.current_space_id;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+
+    g_mock_active_space = src_sid;
+    g_space_manager.current_space_id = dst_sid;
+    g_window_manager.focused_window_id = win.id;
+    angry_place_window(win.id, src_sid);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, &win, dst_sid, false);
+
+    bool refocused = g_mock_front_process_count == 1;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_space_manager.current_space_id = saved_current;
+    g_window_manager.focused_window_id = saved_focused;
+
+    ANGRY_ASSERT(refocused, "expected moving a focused window from a visible space to refocus its source");
+}
+
+ANGRY_TEST(refocusesSourceWhenRuleMovesWindowOnCurrentSpace)
+{
+    uint64_t src_sid = 0x7E577005ULL;
+    uint64_t dst_sid = 0x7E577006ULL;
+    struct application app = { .pid = 4462, .psn = { 0, 4462 } };
+    struct window win = { .id = 94062, .application = &app, .is_root = true };
+
+    uint64_t saved_current = g_space_manager.current_space_id;
+    uint32_t saved_focused = g_window_manager.focused_window_id;
+
+    g_mock_active_space = src_sid;
+    g_space_manager.current_space_id = src_sid;
+    g_window_manager.focused_window_id = 94099;
+    angry_place_window(win.id, src_sid);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    window_manager_send_window_to_space(&g_space_manager, &g_window_manager, &win, dst_sid, true);
+
+    bool refocused = g_mock_front_process_count == 1;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_space_manager.current_space_id = saved_current;
+    g_window_manager.focused_window_id = saved_focused;
+
+    ANGRY_ASSERT(refocused, "expected a rule-moved window from the current space to refocus its source");
 }
 
 ANGRY_TEST(dropsWindowThatCannotBeObserved)

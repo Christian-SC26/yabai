@@ -98,11 +98,51 @@ ANGRY_TEST(stopsObservingApplicationOnUnobserve) {
 ANGRY_TEST(postsWindowCreatedEventForCreatedNotification) {
     struct application app = { .pid = 4321 };
     AXUIElementRef ref = AXUIElementCreateApplication(app.pid);
+    g_mock_ax_window = ref;
+    CFIndex retain_count = CFGetRetainCount(ref);
     application_notification_handler(NULL, ref, kAXCreatedNotification, &app);
     struct event *e = angry_last_posted_event();
-    bool posted = e->type == WINDOW_CREATED;
+    bool posted = e->type == WINDOW_CREATED && e->param1 == 94091 &&
+                  e->context == (void *) ref && CFGetRetainCount(ref) == retain_count + 1;
+    g_mock_ax_window = NULL;
     CFRelease(ref);
-    ANGRY_ASSERT(posted, "expected a window created event to be posted");
+    ANGRY_ASSERT(posted, "expected a window created event retaining its element and carrying its window id");
+}
+
+ANGRY_TEST(postsWindowCreatedBeforeLaterNotificationsForSameWindow) {
+    struct application app = { .pid = 4321 };
+    AXUIElementRef first = AXUIElementCreateApplication(app.pid);
+    AXUIElementRef second = AXUIElementCreateApplication(app.pid + 1);
+    g_mock_ax_window = first;
+    struct event *before = g_event_loop.tail;
+    application_notification_handler(NULL, first, kAXCreatedNotification, &app);
+    application_notification_handler(NULL, second, kAXCreatedNotification, &app);
+    application_notification_handler(NULL, first, kAXWindowResizedNotification, &app);
+    struct event *created_first = before->next;
+    struct event *created_second = created_first ? created_first->next : NULL;
+    struct event *resized_first = created_second ? created_second->next : NULL;
+    bool ordered = ANGRY_ALL(created_first && created_first->type == WINDOW_CREATED && created_first->param1 == 94091,
+                             created_second && created_second->type == WINDOW_CREATED && created_second->param1 == 94092,
+                             resized_first && resized_first->type == WINDOW_RESIZED && (uint32_t)(intptr_t) resized_first->context == 94091);
+    g_mock_ax_window = NULL;
+    CFRelease(first);
+    CFRelease(second);
+    ANGRY_ASSERT(ordered, "expected window creation to keep notification order for each window");
+}
+
+ANGRY_TEST(ignoresCreatedNotificationWithoutWindowID) {
+    struct application app = { .pid = 4321 };
+    AXUIElementRef ref = AXUIElementCreateApplication(app.pid);
+    g_mock_ax_window = ref;
+    g_mock_ax_window_id_zero = true;
+    struct event *before = g_event_loop.tail;
+    CFIndex retain_count = CFGetRetainCount(ref);
+    application_notification_handler(NULL, ref, kAXCreatedNotification, &app);
+    bool unchanged = g_event_loop.tail == before && CFGetRetainCount(ref) == retain_count;
+    g_mock_ax_window = NULL;
+    g_mock_ax_window_id_zero = false;
+    CFRelease(ref);
+    ANGRY_ASSERT(unchanged, "created notifications without a usable window id must be dropped without retaining the element");
 }
 
 ANGRY_TEST(postsWindowFocusedEventForFocusedWindowChange) {

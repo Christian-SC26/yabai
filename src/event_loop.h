@@ -5,6 +5,9 @@
 
 #define EVENT_HANDLER(event_type) void EVENT_HANDLER_##event_type(void *context, int param1)
 
+#define WINDOW_FOCUS_FROM_TAB 1
+#define WINDOW_FOCUS_REPLAY 2
+
 #define EVENT_TYPE_LIST \
     EVENT_TYPE_ENTRY(APPLICATION_LAUNCHED) \
     EVENT_TYPE_ENTRY(APPLICATION_TERMINATED) \

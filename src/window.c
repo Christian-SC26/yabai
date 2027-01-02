@@ -1241,6 +1241,16 @@ struct window *window_create(struct application *application, AXUIElementRef win
     window->title = window_title(window);
     window->is_root = !window_parent(window->id) || window_is_root(window);
 
+    if (string_equals(application->name, "Finder")) {
+        CFTypeRef identifier = NULL;
+        if (AXUIElementCopyAttributeValue(window_ref, kAXIdentifierAttribute, &identifier) == kAXErrorSuccess) {
+            if (identifier && CFGetTypeID(identifier) == CFStringGetTypeID() && CFEqual(identifier, CFSTR("Progress"))) {
+                window_set_flag(window, WINDOW_FLOAT);
+            }
+            if (identifier) CFRelease(identifier);
+        }
+    }
+
     if (window_shadow(window->id)) {
         window_set_flag(window, WINDOW_SHADOW);
     }

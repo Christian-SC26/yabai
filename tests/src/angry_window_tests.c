@@ -78,6 +78,50 @@ ANGRY_TEST(formatsWindowTitleUsingTemporaryStorage) {
     ANGRY_ASSERT(string_equals(t, "Angry Test Title"), "window_title_ts returned mismatched title");
 }
 
+ANGRY_TEST(formatsWindowTitleWithUnpairedSurrogateUsingTemporaryStorage) {
+    UniChar chars[] = { 'A', 0xD83D };
+    CFStringRef title = CFStringCreateWithCharacters(NULL, chars, 2);
+    struct window win = { .title = title };
+    char *t = window_title_ts(&win);
+    bool valid = t && string_equals(t, "A\xEF\xBF\xBD");
+    CFRelease(title);
+    ANGRY_ASSERT(valid, "window title with unpaired surrogate must emit U+FFFD");
+}
+
+static struct window *finder_window_with_identifier(struct application *app, CFStringRef identifier)
+{
+    AXUIElementRef ref = AXUIElementCreateApplication(94091);
+    g_mock_ax_window = ref;
+    g_mock_ax_read = true;
+    g_mock_ax_frame = CGRectMake(100, 100, 300, 200);
+    g_mock_ax_identifier = identifier;
+    struct window *window = window_create(app, ref, 94091);
+    g_mock_ax_window = NULL;
+    g_mock_ax_read = false;
+    g_mock_ax_identifier = NULL;
+    return window;
+}
+
+ANGRY_TEST(floatsFinderProgressWindows) {
+    struct application app = { .pid = getpid(), .name = "Finder" };
+    struct window *window = finder_window_with_identifier(&app, CFSTR("Progress"));
+    bool floating = window && window_check_flag(window, WINDOW_FLOAT);
+    if (window) window_destroy(window);
+    ANGRY_ASSERT(floating, "Finder progress windows must be floated before tiling");
+}
+
+ANGRY_TEST(keepsNonProgressFinderWindowsFromFloating) {
+    struct application finder = { .pid = getpid(), .name = "Finder" };
+    struct window *window = finder_window_with_identifier(&finder, CFSTR("Folder"));
+    bool not_floating = window && !window_check_flag(window, WINDOW_FLOAT);
+    if (window) window_destroy(window);
+    struct application firefox = { .pid = getpid(), .name = "Firefox" };
+    struct window *other = finder_window_with_identifier(&firefox, CFSTR("Progress"));
+    bool other_not_floating = other && !window_check_flag(other, WINDOW_FLOAT);
+    if (other) window_destroy(other);
+    ANGRY_ASSERT_ALL("only Finder Progress windows may be floated by the identifier check", not_floating, other_not_floating);
+}
+
 ANGRY_TEST(formatsWindowRoleUsingTemporaryStorage) {
     struct window win = { .role = CFSTR("AXWindow") };
     char *r = window_role_ts(&win);

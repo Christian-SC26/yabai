@@ -345,6 +345,12 @@ bool window_manager_should_manage_window(struct window *window)
     if (window_check_flag(window, WINDOW_MINIMIZE)) return false;
     if (window->application->is_hidden)             return false;
 
+    //
+    // NOTE: Some applications keep an invisible 0x0 window alive. Tiling it reserves a
+    // phantom slot; a window that starts at 0x0 is tiled later if its frame grows.
+    //
+    if (window->frame.size.width <= 0.0f || window->frame.size.height <= 0.0f) return false;
+
     return (window_is_standard(window) && window_level_is_standard(window) && window_can_move(window)) || window_check_rule_flag(window, WINDOW_RULE_MANAGED);
 }
 
@@ -1799,7 +1805,16 @@ void window_manager_make_key_window(ProcessSerialNumber *window_psn, uint32_t wi
     event_bytes[0x04] = 0xf8;
     event_bytes[0x3a] = 0x10;
     memcpy(event_bytes + 0x3c, &window_id, sizeof(uint32_t));
-    memset(event_bytes + 0x20, 0xff, 0x10);
+
+    //
+    // NOTE: the high words below complete zeroed low words into four -1e6 doubles instead of
+    // NaN event locations, which close Chrome PWAs (#2816, #1355).
+    //
+
+    memcpy(event_bytes + 0x14, "\x80\x84\x2e\xc1", 4);
+    memcpy(event_bytes + 0x1c, "\x80\x84\x2e\xc1", 4);
+    memcpy(event_bytes + 0x24, "\x80\x84\x2e\xc1", 4);
+    memcpy(event_bytes + 0x2c, "\x80\x84\x2e\xc1", 4);
 
     event_bytes[0x08] = 0x01;
     SLPSPostEventRecordTo(window_psn, event_bytes);
@@ -2028,7 +2043,13 @@ void window_manager_focus_window_with_raise(ProcessSerialNumber *window_psn, uin
         }
     }
 
+    //
+    // NOTE: activating the application keeps the menu bar in sync, but it brings the application's
+    // own key window forward; make the requested window key so that keyboard input goes to it.
+    //
+
     _SLPSSetFrontProcessWithOptions(window_psn, window_id, kCPSUserGenerated);
+    window_manager_make_key_window(window_psn, window_id);
     AXUIElementPerformAction(window_ref, kAXRaiseAction);
 }
 #pragma clang diagnostic pop
@@ -2077,7 +2098,7 @@ void window_manager_add_lost_front_switched_event(struct window_manager *wm, pid
 
 bool window_manager_find_lost_focused_event(struct window_manager *wm, uint32_t window_id)
 {
-    return table_find(&wm->window_lost_focused_event, &window_id) != NULL;
+    return wm->focused_window_request_id == window_id && table_find(&wm->window_lost_focused_event, &window_id) != NULL;
 }
 
 void window_manager_remove_lost_focused_event(struct window_manager *wm, uint32_t window_id)
@@ -2087,7 +2108,15 @@ void window_manager_remove_lost_focused_event(struct window_manager *wm, uint32_
 
 void window_manager_add_lost_focused_event(struct window_manager *wm, uint32_t window_id)
 {
+    wm->focused_window_request_id = window_id;
     table_add(&wm->window_lost_focused_event, &window_id, (void *)(intptr_t) 1);
+}
+
+static void window_manager_replay_lost_focused_event(struct window_manager *wm, uint32_t window_id)
+{
+    bool replay = window_manager_find_lost_focused_event(wm, window_id);
+    window_manager_remove_lost_focused_event(wm, window_id);
+    if (replay) event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window_id, WINDOW_FOCUS_REPLAY);
 }
 
 struct window *window_manager_find_window(struct window_manager *wm, uint32_t window_id)
@@ -2165,10 +2194,7 @@ struct window *window_manager_create_and_add_window(struct space_manager *sm, st
         return NULL;
     }
 
-    if (window_manager_find_lost_focused_event(wm, window->id)) {
-        event_loop_post(&g_event_loop, WINDOW_FOCUSED, (void *)(intptr_t) window->id, 0);
-        window_manager_remove_lost_focused_event(wm, window->id);
-    }
+    window_manager_replay_lost_focused_event(wm, window->id);
 
     window_manager_add_window(wm, window);
 
@@ -3337,7 +3363,14 @@ void window_manager_send_window_to_space(struct space_manager *sm, struct window
     uint64_t src_sid = window_space(window->id);
     if (src_sid == dst_sid) return;
 
-    if ((space_is_visible(src_sid) && (moved_by_rule || wm->focused_window_id == window->id))) {
+    //
+    // NOTE: a window that a rule moves away has not taken the focus yet, so its source takes it back only
+    // when the source is the focused space. Otherwise a helper window opened on another display would pull
+    // the focus to that display.
+    //
+
+    if (space_is_visible(src_sid) &&
+        (wm->focused_window_id == window->id || (moved_by_rule && src_sid == sm->current_space_id))) {
         struct window *next = window_manager_find_window_on_space_by_rank_filtering_window(wm, src_sid, 1, window->id);
         if (next) {
             window_manager_focus_window_with_raise(&next->application->psn, next->id, next->ref);
@@ -4253,6 +4286,7 @@ void window_manager_begin(struct space_manager *sm, struct window_manager *wm)
     if (window) {
         wm->last_window_id = window->id;
         wm->focused_window_id = window->id;
+        wm->focused_window_request_id = window->id;
         wm->focused_window_psn = window->application->psn;
         window_manager_set_window_opacity(wm, window, wm->active_window_opacity);
     }

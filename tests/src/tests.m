@@ -418,12 +418,55 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 // (and, if it asks, a fullscreen button) of its own.
 //
 static AXUIElementRef g_mock_ax_window;
+static CFStringRef g_mock_ax_identifier;
+static bool g_mock_ax_window_id_zero;
+static bool g_mock_element_at_point_active;
 static void *g_mock_ax_observed_context;
 static int g_mock_ax_removed;
+
+AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, float y, AXUIElementRef *element)
+{
+    if (g_mock_element_at_point_active && g_mock_ax_window) {
+        if (element) *element = CFRetain(g_mock_ax_window);
+        return kAXErrorSuccess;
+    }
+    typedef AXError (*real_fn)(AXUIElementRef, float, float, AXUIElementRef *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "AXUIElementCopyElementAtPosition");
+    return r ? r(application, x, y, element) : kAXErrorFailure;
+}
+
+CGError SLSGetWindowOwner(int cid, uint32_t wid, int *wcid)
+{
+    if (g_mock_element_at_point_active) {
+        if (wcid) *wcid = 1;
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, uint32_t, int *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetWindowOwner");
+    return r ? r(cid, wid, wcid) : kCGErrorFailure;
+}
+
+CGError SLSGetConnectionPSN(int cid, ProcessSerialNumber *psn)
+{
+    if (g_mock_element_at_point_active) {
+        if (psn) *psn = (ProcessSerialNumber) { 0, 4246 };
+        return kCGErrorSuccess;
+    }
+    typedef CGError (*real_fn)(int, ProcessSerialNumber *);
+    static real_fn r = NULL;
+    if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSGetConnectionPSN");
+    return r ? r(cid, psn) : kCGErrorFailure;
+}
 
 AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *wid)
 {
     if (g_mock_ax_window) {
+        if (g_mock_ax_window_id_zero) {
+            *wid = 0;
+            return kAXErrorSuccess;
+        }
         *wid = element == g_mock_ax_window ? 94091 : 94092;
         return kAXErrorSuccess;
     }
@@ -457,6 +500,7 @@ AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attrib
             return kAXErrorSuccess;
         }
         if (element != g_mock_ax_window) return kAXErrorAttributeUnsupported;
+        if (CFEqual(attribute, kAXIdentifierAttribute) && g_mock_ax_identifier) { *value = CFRetain(g_mock_ax_identifier); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXRoleAttribute))    { *value = CFRetain(kAXWindowRole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXSubroleAttribute)) { *value = CFRetain(kAXStandardWindowSubrole); return kAXErrorSuccess; }
         if (CFEqual(attribute, kAXTitleAttribute))   { *value = CFRetain(CFSTR("Recovered")); return kAXErrorSuccess; }
@@ -1270,6 +1314,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(formatsBooleanJsonValues)                                       \
     ANGRY_ENTRY(determinesRootPrivilegesAccurately)                             \
     ANGRY_ENTRY(copiesCfStringToHeapAllocatedCString)                           \
+    ANGRY_ENTRY(replacesUnpairedStringSurrogatesWhenCopying)                    \
     ANGRY_ENTRY(copiesHeapStringAccurately)                                     \
     ANGRY_ENTRY(clampsCornerRadiiToHalfDimensionBoundary)                       \
     ANGRY_ENTRY(verifiesDirectoryExistenceAccurately)                           \
@@ -1384,6 +1429,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(observesEveryNotificationOfApplication)                         \
     ANGRY_ENTRY(stopsObservingApplicationOnUnobserve)                           \
     ANGRY_ENTRY(postsWindowCreatedEventForCreatedNotification)                  \
+    ANGRY_ENTRY(postsWindowCreatedBeforeLaterNotificationsForSameWindow)       \
+    ANGRY_ENTRY(ignoresCreatedNotificationWithoutWindowID)                      \
     ANGRY_ENTRY(postsWindowFocusedEventForFocusedWindowChange)                  \
     ANGRY_ENTRY(postsWindowMovedEventForMovedNotification)                      \
     ANGRY_ENTRY(postsWindowResizedEventForResizedNotification)                  \
@@ -1631,6 +1678,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(serializesWindowSelectedPropertiesWithoutOptionalAttributes)    \
     ANGRY_ENTRY(formatsWindowTitleUsingTemporaryStorage)                       \
     ANGRY_ENTRY(guardsWindowDisplayIdOnMalformedUuid)                           \
+    ANGRY_ENTRY(formatsWindowTitleWithUnpairedSurrogateUsingTemporaryStorage)   \
+    ANGRY_ENTRY(floatsFinderProgressWindows)                                    \
+    ANGRY_ENTRY(keepsNonProgressFinderWindowsFromFloating)                      \
     ANGRY_ENTRY(formatsWindowRoleUsingTemporaryStorage)                         \
     ANGRY_ENTRY(formatsWindowSubroleUsingTemporaryStorage)                      \
     ANGRY_ENTRY(identifiesRealWindowWithStandardRoleAndSubrole)                  \
@@ -1660,6 +1710,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(reportsKnownDockOrientation)                                    \
     ANGRY_ENTRY(reportsMainDisplayAsNotAnimating)                               \
     ANGRY_ENTRY(focusesDisplayWithWindowAtSpecifiedCoordinates)                \
+    ANGRY_ENTRY(ignoresUntrackedWindowAtPointWhenFocusingDisplay)              \
+    ANGRY_ENTRY(focusesTrackedWindowAtPointWhenFocusingDisplay)                \
     ANGRY_ENTRY(returnsSameDisplayErrorWhenSpaceDoesNotBelongToDisplay)         \
     ANGRY_ENTRY(comparesViewsUsingKeyEquality)                                  \
     ANGRY_ENTRY(queriesSpaceToJsonStream)                                       \
@@ -1814,6 +1866,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesWindowOrderInCommandSafely)                           \
     ANGRY_ENTRY(updatesApplicationOpenMenusCounterAndAdjustsFfm)                \
     ANGRY_ENTRY(processesWindowDidReceiveFocusUpdatingWindowManagerState)       \
+    ANGRY_ENTRY(skipsCursorWarpWhenEitherWindowIsIneligible)                    \
     ANGRY_ENTRY(initializesAndRunsEventLoopThreadProcessingEvents)              \
     ANGRY_ENTRY(usesPrivateEventLoopSemaphore)                                  \
     ANGRY_ENTRY(performsSyncWorkOnEventLoopThread)                              \
@@ -1822,6 +1875,9 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)  \
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
+    ANGRY_ENTRY(doesNotReplayLostFocusSupersededByNewerFocus)                   \
+    ANGRY_ENTRY(rejectsQueuedLostFocusReplayAfterNewerFocus)                   \
+    ANGRY_ENTRY(rejectsQueuedLostFocusReplayAfterNewerFocusDeferredToUnseenSpace) \
     ANGRY_ENTRY(dropsViewOfDestroyedSpace)                                      \
     ANGRY_ENTRY(removesWindowDestroyedJustBeforeItsApplication)                 \
     ANGRY_ENTRY(keepsResizeGestureMovedAfterDragReturnsNearOrigin)              \
@@ -1869,6 +1925,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(togglesGlobalWindowOpacityState)                                \
     ANGRY_ENTRY(evaluatesWhetherWindowShouldBeManaged)                          \
     ANGRY_ENTRY(ignoresRealFullscreenWindowWhenManaging)                       \
+    ANGRY_ENTRY(ignoresZeroAreaWindowWhenManaging)                              \
     ANGRY_ENTRY(adjustsWindowRatioReturningErrorOnUnmanagedWindow)              \
     ANGRY_ENTRY(movesWindowRelativelyForUnmanagedWindow)                        \
     ANGRY_ENTRY(resizesWindowRelativeHandlingUnmanagedWindow)                   \
@@ -1913,6 +1970,11 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(findsWindowsBelongingToApplication)                             \
     ANGRY_ENTRY(postsTwoEventsToMakeWindowKey)                                  \
     ANGRY_ENTRY(addressesKeyWindowEventsToWindow)                               \
+    ANGRY_ENTRY(makesRequestedWindowKeyWhenFocusingWithRaise)                   \
+    ANGRY_ENTRY(postsFiniteEventLocationsToMakeWindowKey)                       \
+    ANGRY_ENTRY(doesNotRefocusSourceWhenRuleMovesWindowFromOtherSpace)          \
+    ANGRY_ENTRY(refocusesSourceWhenFocusedWindowMovesToAnotherSpace)            \
+    ANGRY_ENTRY(refocusesSourceWhenRuleMovesWindowOnCurrentSpace)               \
     ANGRY_ENTRY(dropsWindowThatCannotBeObserved)                                \
     ANGRY_ENTRY(addsApplicationWindowsSafely)                                   \
     ANGRY_ENTRY(addsExistingApplicationWindowsSafely)                           \
@@ -2019,6 +2081,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(ignoresSlsWindowHiddenForHiddenTab)                         \
     ANGRY_ENTRY(ignoresSlsWindowHiddenWhileWindowIsStillOrderedIn)              \
     ANGRY_ENTRY(retilesOrderedInWindowOnSlsWindowVisible)                       \
+    ANGRY_ENTRY(tilesUnmanagedWindowWhenResizeGrowsFromZeroArea)                \
     ANGRY_ENTRY(postsVisibilityEventsFromConnectionHandlerWithoutNativeTabs)    \
     ANGRY_ENTRY(keepsUnfocusedFloatAboveInDefaultMode)                          \
     ANGRY_ENTRY(dropsUnfocusedFloatBelowInFocusedMode)                          \
@@ -2165,6 +2228,9 @@ static void tests_reset_shared_state(void)
     g_mock_ax_read = false;
     g_mock_ax_frame = CGRectZero;
     g_mock_ax_fullscreen_button = false;
+    g_mock_ax_identifier = NULL;
+    g_mock_ax_window_id_zero = false;
+    g_mock_element_at_point_active = false;
     g_mock_fast_usleep = false;
     g_mock_active_space = 0;
     g_mock_managed_display_invalid_uuid = false;
@@ -2190,6 +2256,7 @@ static void tests_reset_shared_state(void)
     g_mouse_state.ffm_window_id = 0;
     g_mouse_state.ffm_pending_window_id = 0;
     g_mouse_state.ffm_pending_display_id = 0;
+    g_window_manager.focused_window_request_id = 0;
     g_mock_dock_window_layer18 = false;
     g_mock_posted_event_count = 0;
     g_angry_failed_part = NULL;
