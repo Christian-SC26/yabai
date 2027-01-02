@@ -2869,9 +2869,29 @@ enum window_op_error window_manager_set_window_insertion(struct space_manager *s
     struct window_node *node = view_find_window_node(view, window->id);
     if (!node) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
 
-    if (view->insertion_point && view->insertion_point != window->id) {
+    if (view_is_master_layout(view)) {
+        struct window_node *master_leaf = view_master_leaf_node(view);
+        if (master_leaf && node == master_leaf && node != view->root && direction != STACK) {
+            insert_feedback_destroy(node);
+            node->insert_dir = 0;
+            node->split = SPLIT_NONE;
+            node->split_override = false;
+            node->child = CHILD_NONE;
+            node = view_find_master_stack_leaf(view);
+            if (!node) return WINDOW_OP_ERROR_INVALID_SRC_NODE;
+        }
+        if (node == view->root && direction != STACK) {
+            enum master_side side = view_effective_master_side(view);
+            if (side == MASTER_SIDE_RIGHT) direction = DIR_WEST;
+            else if (side == MASTER_SIDE_TOP) direction = DIR_SOUTH;
+            else if (side == MASTER_SIDE_BOTTOM) direction = DIR_NORTH;
+            else direction = DIR_EAST;
+        }
+    }
+
+    if (view->insertion_point) {
         struct window_node *insert_node = view_find_window_node(view, view->insertion_point);
-        if (insert_node) {
+        if (insert_node && insert_node != node) {
             insert_feedback_destroy(insert_node);
             insert_node->split = SPLIT_NONE;
             insert_node->split_override = false;

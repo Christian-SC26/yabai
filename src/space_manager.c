@@ -368,12 +368,34 @@ void space_manager_set_split_algorithm_for_all_spaces(struct space_manager *sm, 
         if (!view_check_flag(view, VIEW_SPLIT_ALGO)) {
             view->split_algorithm = split_algorithm;
             if (view->layout == VIEW_BSP) {
-                if (changed) view_reset_split_cache(view);
+                if (changed) {
+                    view->master_layout_valid = false;
+                    view_reset_split_cache(view);
+                }
+                if (split_algorithm == SPLIT_ALGO_MASTER) view_ensure_master_layout(view);
                 view_update(view);
                 if (changed && view->auto_balance != SPLIT_NONE) {
                     view_balance_window_tree(view, view->auto_balance);
                     view_update(view);
                 }
+                view_flush(view);
+            }
+        }
+    })
+}
+
+void space_manager_set_master_side_for_all_spaces(struct space_manager *sm, enum master_side master_side)
+{
+    enum master_side old_side = sm->master_side;
+    bool changed = old_side != master_side;
+    sm->master_side = master_side;
+    table_for (struct view *view, sm->view, {
+        if (!view_check_flag(view, VIEW_MASTER_SIDE)) {
+            view->master_side = master_side;
+            if (changed && view->layout == VIEW_BSP && view_effective_split_algorithm(view) == SPLIT_ALGO_MASTER) {
+                view_refresh_master_layout_for_side_change(view, old_side);
+                if (view->auto_balance != SPLIT_NONE) view_balance_window_tree(view, view->auto_balance);
+                view_update(view);
                 view_flush(view);
             }
         }
@@ -445,7 +467,7 @@ bool space_manager_rotate_space(struct space_manager *sm, uint64_t sid, int degr
     struct view *view = space_manager_find_view(sm, sid);
     if (view->layout != VIEW_BSP) return false;
 
-    window_node_rotate(view->root, degrees);
+    view_rotate_master_stack(view, degrees);
     view_update(view);
     view_flush(view);
 
@@ -457,7 +479,7 @@ bool space_manager_mirror_space(struct space_manager *sm, uint64_t sid, enum win
     struct view *view = space_manager_find_view(sm, sid);
     if (view->layout != VIEW_BSP) return false;
 
-    window_node_mirror(view->root, axis);
+    view_mirror_master_stack(view, axis);
     view_update(view);
     view_flush(view);
 
@@ -484,7 +506,7 @@ bool space_manager_balance_space(struct space_manager *sm, uint64_t sid, uint32_
     if (view->layout == VIEW_SCROLL) {
         view_scroll_reset_columns(view);
     } else {
-        window_node_balance(view->root, axis_flag);
+        view_balance_window_tree(view, axis_flag);
     }
     view_update(view);
     view_flush(view);
@@ -619,12 +641,13 @@ void space_manager_toggle_window_split(struct space_manager *sm, struct window *
     if (view->layout != VIEW_BSP) return;
 
     struct window_node *node = view_find_window_node(view, window->id);
-    if (node && window_node_is_intermediate(node)) {
+    if (node && window_node_is_intermediate(node) &&
+        !view_master_is_structural_node(view, node->parent)) {
         node->parent->split = node->parent->split == SPLIT_Y ? SPLIT_X : SPLIT_Y;
         node->parent->split_override = true;
 
         if (view->auto_balance != SPLIT_NONE) {
-            window_node_balance(view->root, view->auto_balance);
+            view_balance_window_tree(view, view->auto_balance);
             view_update(view);
             view_flush(view);
         } else {
@@ -1587,6 +1610,7 @@ void space_manager_begin(struct space_manager *sm)
     sm->split_ratio = 0.5f;
     sm->auto_balance = SPLIT_NONE;
     sm->split_algorithm = SPLIT_ALGO_LONGEST_SIDE;
+    sm->master_side = MASTER_SIDE_LEFT;
     sm->window_placement = CHILD_SECOND;
     sm->window_insertion_point = INSERT_FOCUSED;
     sm->window_zoom_persist = true;

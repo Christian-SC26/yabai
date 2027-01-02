@@ -16,6 +16,43 @@ static inline id layout_store_number(id value)
     return [value isKindOfClass:[NSNumber class]] || [value isKindOfClass:[NSString class]] ? value : nil;
 }
 
+static bool layout_store_master_side(NSDictionary *dict, enum master_side *side)
+{
+    NSString *name = layout_store_string(dict[@"master_side"]);
+    if (!name) return false;
+    for (int i = 0; i < (int) array_count(master_side_str); ++i) {
+        if ([name isEqualToString:[NSString stringWithUTF8String:master_side_str[i]]]) {
+            *side = (enum master_side) i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void layout_store_prepare_restored_master(struct view *view, NSDictionary *dict)
+{
+    if (!view_is_master_layout(view) || !view->root) return;
+    NSNumber *saved_master = [dict[@"master_layout"] isKindOfClass:[NSNumber class]] ? dict[@"master_layout"] : nil;
+    if (!saved_master || ![saved_master boolValue]) {
+        view->master_layout_valid = false;
+        view_ensure_master_layout(view);
+        return;
+    }
+    enum master_side saved_side = view_effective_master_side(view);
+    if (!layout_store_master_side(dict, &saved_side)) {
+        view->master_layout_valid = false;
+        view_ensure_master_layout(view);
+        return;
+    }
+    if (saved_side == view_effective_master_side(view)) {
+        view->master_layout_valid = true;
+        view_ensure_master_layout(view);
+    } else {
+        view->master_layout_valid = false;
+        view_refresh_master_layout_for_side_change(view, saved_side);
+    }
+}
+
 static NSString *layout_store_resolve_path(const char *name_or_path, uint64_t sid)
 {
     NSString *home = NSHomeDirectory();
@@ -167,6 +204,8 @@ bool layout_store_save(uint64_t sid, const char *name_or_path, char *out_path, s
             @"left_padding": @(view->left_padding),
             @"right_padding": @(view->right_padding),
             @"window_gap": @(view->window_gap),
+            @"master_layout": @(view_is_master_layout(view)),
+            @"master_side": [NSString stringWithUTF8String:master_side_str[view_effective_master_side(view)]],
             @"tree": tree_dict
         };
 
@@ -223,6 +262,8 @@ bool layout_store_dump(uint64_t sid, FILE *rsp, char *err_msg, size_t err_size)
             @"left_padding": @(view->left_padding),
             @"right_padding": @(view->right_padding),
             @"window_gap": @(view->window_gap),
+            @"master_layout": @(view_is_master_layout(view)),
+            @"master_side": [NSString stringWithUTF8String:master_side_str[view_effective_master_side(view)]],
             @"tree": tree_dict
         };
 
@@ -396,6 +437,8 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
             window_node_destroy(view->root);
         }
         view->root = new_root;
+        view->master_layout_valid = false;
+        layout_store_prepare_restored_master(view, root_dict);
         view_update(view);
 
         for (int i = 0; i < avail_count; ++i) {
@@ -405,6 +448,7 @@ bool layout_store_restore(uint64_t sid, const char *name_or_path, char *out_path
             window_manager_add_managed_window(&g_window_manager, avail[i], view);
         }
 
+        view_ensure_master_layout(view);
         view_update(view);
         view_flush(view);
 
@@ -447,6 +491,8 @@ static NSDictionary *layout_store_build_session_dict(void)
             [s_dict setObject:@(view->right_padding) forKey:@"right_padding"];
             [s_dict setObject:@(view->window_gap) forKey:@"window_gap"];
 
+            [s_dict setObject:@(view_is_master_layout(view)) forKey:@"master_layout"];
+            [s_dict setObject:[NSString stringWithUTF8String:master_side_str[view_effective_master_side(view)]] forKey:@"master_side"];
             if (view->layout == VIEW_BSP && view->root && (!window_node_is_leaf(view->root) || window_node_is_occupied(view->root))) {
                 NSDictionary *tree_dict = layout_store_serialize_node(view->root);
                 if (tree_dict) [s_dict setObject:tree_dict forKey:@"tree"];
@@ -686,6 +732,8 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                         window_node_destroy(view->root);
                     }
                     view->root = new_root;
+                    view->master_layout_valid = false;
+                    layout_store_prepare_restored_master(view, s_dict);
                     view_update(view);
 
                     for (int k = 0; k < space_win_count; ++k) {
@@ -701,12 +749,14 @@ bool layout_store_restore_session(const char *name_or_path, char *out_path, size
                     }
                     view->root = malloc(sizeof(struct window_node));
                     memset(view->root, 0, sizeof(struct window_node));
+                    view->master_layout_valid = false;
                     view_update(view);
                     for (int k = 0; k < space_win_count; ++k) {
                         view_add_window_node_with_insertion_point(view, space_windows[k], 0);
                         window_manager_add_managed_window(&g_window_manager, space_windows[k], view);
                     }
                 }
+                view_ensure_master_layout(view);
                 view_update(view);
                 view_flush(view);
             } else if (view->layout == VIEW_STACK || view_is_linear_layout(view)) {

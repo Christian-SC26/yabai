@@ -274,6 +274,7 @@ ANGRY_TEST(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)
     bool automatic = token_to_split_algorithm((struct token) { .text = "auto", .length = 4 }, &algorithm) && algorithm == SPLIT_ALGO_LONGEST_SIDE;
     bool vertical = token_to_split_algorithm((struct token) { .text = "vertical", .length = 8 }, &algorithm) && algorithm == SPLIT_ALGO_VERTICAL;
     bool horizontal = token_to_split_algorithm((struct token) { .text = "horizontal", .length = 10 }, &algorithm) && algorithm == SPLIT_ALGO_HORIZONTAL;
+    bool master = token_to_split_algorithm((struct token) { .text = "master", .length = 6 }, &algorithm) && algorithm == SPLIT_ALGO_MASTER;
     bool unknown = !token_to_split_algorithm((struct token) { .text = "balanced", .length = 8 }, &algorithm);
 
     ANGRY_ASSERT_ALL("split algorithm token mapping must handle aliases and reject unknown values",
@@ -282,6 +283,7 @@ ANGRY_TEST(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)
                      automatic,
                      vertical,
                      horizontal,
+                     master,
                      unknown);
 }
 
@@ -316,6 +318,37 @@ ANGRY_TEST(unifiesSplitAlgorithmWithLegacySplitTypeAlias)
                      vertical,
                      auto_to_longest,
                      auto_keeps_golden);
+}
+
+ANGRY_TEST(mapsMasterSideTokensAndConfig)
+{
+    enum master_side side = MASTER_SIDE_LEFT;
+    bool left = token_to_master_side((struct token) { .text = "left", .length = 4 }, &side) && side == MASTER_SIDE_LEFT;
+    bool right = token_to_master_side((struct token) { .text = "right", .length = 5 }, &side) && side == MASTER_SIDE_RIGHT;
+    bool top = token_to_master_side((struct token) { .text = "top", .length = 3 }, &side) && side == MASTER_SIDE_TOP;
+    bool bottom = token_to_master_side((struct token) { .text = "bottom", .length = 6 }, &side) && side == MASTER_SIDE_BOTTOM;
+    bool center = token_to_master_side((struct token) { .text = "center", .length = 6 }, &side) && side == MASTER_SIDE_CENTER;
+    bool unknown = !token_to_master_side((struct token) { .text = "middle", .length = 6 }, &side);
+
+    enum master_side saved = g_space_manager.master_side;
+    struct token dom = { .text = "config", .length = 6 };
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char set_msg[] = "master_side\0" "right\0\0";
+    handle_domain_config(f, dom, set_msg);
+    fclose(f);
+    bool configured = g_space_manager.master_side == MASTER_SIDE_RIGHT;
+
+    memset(buf, 0, sizeof(buf));
+    f = fmemopen(buf, sizeof(buf), "w");
+    char query_msg[] = "master_side\0\0";
+    handle_domain_config(f, dom, query_msg);
+    fclose(f);
+    bool queried = strstr(buf, "right") != NULL;
+
+    space_manager_set_master_side_for_all_spaces(&g_space_manager, saved);
+    ANGRY_ASSERT_ALL("master_side token mapping, config set, and config query must work",
+                     left, right, top, bottom, center, unknown, configured, queried);
 }
 
 ANGRY_TEST(setsFloatLayerToFocused) {
