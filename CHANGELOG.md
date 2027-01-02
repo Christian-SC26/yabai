@@ -5,9 +5,25 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [7.15.0] - 2027-01-02
 ### Added
+- **`split_algorithm master`**: keeps the first window as the master pane and tiles the others beside it. `master_side` puts it `left` (the default), `right`, `top`, `bottom` or in the `center`, for all spaces or for one ([#49](https://github.com/Christian-SC26/yabai/pull/49))
+- **`split_algorithm spiral` and `dwindle` like in bspwm**: `spiral` rotates the tree around the place where a window is inserted or removed, `dwindle` splits the longer side of each window as it is now. Splits set by hand stay as they are ([#48](https://github.com/Christian-SC26/yabai/pull/48))
+- **`focus_restore`**: when the focused window is closed, minimized, hidden or sent to another space, focus goes back to the window that had it before on that space. `space --focus` also returns to the last focused window there (`off` by default)
+- **`window_hidden_float_follows_space`**: floating windows that are hidden show up on the current space when they come back, instead of switching to the one they were hidden on (`off` by default, needs the scripting addition)
+- **`notch`**: with `notch off`, windows can use the row of the camera while the menu bar is hidden (`on` by default)
+- **`window --refresh`**: looks for windows that yabai missed, because the application did not report them
+- **`window --deminimize last`** brings back the window minimized last and focuses it, and **`window --resize`** takes a percentage of the display (`right:5%:0`)
+- **`identifier` in rules and queries**: the accessibility identifier of a window, for windows that can not be told apart by title. Window queries also have `is-pip`
+- **`yabai --check-sa`** tells whether the scripting addition is loaded and has the right version
 - **`focus_follows_mouse_delay`**: waits for the given number of seconds with the mouse over another window or display before `focus_follows_mouse` switches focus to it (`0.0`, the default, switches immediately). Leaving the window, clicking, scrolling, or changing focus cancels the pending switch ([#45](https://github.com/Christian-SC26/yabai/issues/45))
 - **`scroll_edge_switch`**: switches to the neighboring column in the `scroll` layout when pushing the mouse against the left or right outer edge of the display, including when a column is in `zoom-fullscreen`. Top and bottom corners are ignored so macOS Hot Corners stay out of the way, and edges next to another display are skipped (`off` by default) ([#43](https://github.com/Christian-SC26/yabai/issues/43))
+
+### Changed
+- **`split_type` is now an alias of `split_algorithm`**, which also takes `vertical` and `horizontal`. `split_type` still works. Changing the algorithm of a space lays out its windows anew ([#47](https://github.com/Christian-SC26/yabai/pull/47))
+- **Commands of signals do not use the permissions of yabai anymore**: an action that needs Accessibility or Screen Recording access has to get it for itself. Before, any program could run a command with those of yabai by adding a signal
+- **Mistakes in rules and signals are refused**: a key given twice, a filter that the event does not have (`event=space_changed app=...`), and a regex that would take too long
 
 ### Security
 - **Sudoers row for real fullscreen: please replace it**. The row in the README had no digest, so any program that runs as you could swap `yabai` in `/opt/homebrew/bin` and become root. Set up the new one from [Real fullscreen](README.md#real-fullscreen), and again after every upgrade
@@ -22,16 +38,28 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **`space --layout float`**: the windows go back to their normal layer and get their shadow back
 - **Mistyped commands acting on the active space or window**: after an unknown command, the rest of the message was still carried out, so `space mail --destroy` destroyed the active space and `window foo --close` closed the focused window
 - **Values of commands**: settings that take a fraction also take a whole number (`window_opacity_duration 0`), and a wrong type (`--move foo:1:1`), a grid without rows or columns, a negative duration and a wrong `external_bar` are refused. The selector `recent` fails if the space or display is gone, and `auto_balance` prints the value it was given
-- **JSON of queries**: labels and scratchpad names with quotes made it invalid
+- **JSON of queries**: labels and scratchpad names with quotes made it invalid, and so did a display without spaces, for example while displays wake up
 - **Exit status of `yabai -m`**: an error after other output was not noticed
 - **Focusing a space without the scripting addition**: the command reports it when macOS did not get the swipe
 - **Windows found late**: a window that yabai only finds when its application gains focus gets one-shot rules and raises `window_created`
 - **Rules for real fullscreen**: removing a rule no longer undoes `real-fullscreen=off` of a one-shot rule or of `rule --apply`, and replacing a rule by its label undoes what the old one did
 - **Real fullscreen**: a window in native fullscreen can leave it again, and applications that hide the menu bar themselves are left alone
-- **Dock**: a client that hangs up early could end the Dock, and every message left some memory behind there. `--load-sa` reports a payload that did not start. The version of the scripting addition changes to 2.1.53
+- **Dock**: a client that hangs up early could end the Dock, and every message left some memory behind there. `--load-sa` reports a payload that did not start. The version of the scripting addition changes to 2.1.54
+- **Dock crash after destroying the active space**: seen once. The current space was written to an object that the Dock had already replaced
 - **Config files with a space in their path** were not run when executable
 - **Swapping windows in the `scroll` layout** keeps `zoom-fullscreen`, and `window --ratio` says that it only works in the `bsp` layout
 - **Swapping zoomed windows between two spaces with the `scroll` layout**: each could take the size of the other display, and yabai could crash once one of the spaces was gone
+- **Key focus between windows of one application**: `window --focus` makes the requested window the one that gets the keyboard, and a late report about an older focus change no longer takes it back
+- **Windows that open without a size** do not take a tile until they have one
+- **Windows left untiled**: a window of a space that was not visible at the start is picked up as soon as its space shows
+- **Windows that an application closes and shows again** react to yabai again, when they came back as a new accessibility element
+- **`focus_follows_mouse` stopping for good** after a menu, a swipe or a focus request whose end was never reported
+- **Displays that are connected, wake up or start mirroring** could end yabai or leave windows on the wrong display
+- **Empty spaces and picture-in-picture**: focusing a space that only has a sticky window stays there, instead of going back to the previous space
+- **Layers of windows that are not tiled anymore**: windows stayed below all others after their space was destroyed
+- **Directional commands and `zoom`**: a window covered by a zoomed one is only chosen when nothing else is on that side
+- **Clients that stop halfway** hold yabai up for a second at most, and numbers such as `nan` and `inf` are refused
+- **Repeating `space --focus` without the scripting addition** while the swipe is still going on is not an error
 
 ## [7.14.0] - 2026-12-23
 ### Added
@@ -1208,7 +1236,8 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.14.0...HEAD
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.15.0...HEAD
+[7.15.0]: https://github.com/Christian-SC26/yabai/compare/v7.14.0...v7.15.0
 [7.14.0]: https://github.com/Christian-SC26/yabai/compare/v7.13.0...v7.14.0
 [7.13.0]: https://github.com/Christian-SC26/yabai/compare/v7.12.0...v7.13.0
 [7.12.0]: https://github.com/Christian-SC26/yabai/compare/v7.11.1...v7.12.0
