@@ -92,8 +92,8 @@ struct mouse_state
     CGEventRef consumed_event;
     enum mouse_mode action1;
     enum mouse_mode action2;
-    volatile uint8_t modifier;
-    volatile uint8_t scroll_modifier;
+    uint8_t modifier;
+    uint8_t scroll_modifier;
     volatile bool ffm_enabled;
     volatile bool edge_switch_enabled;
     int edge_side;

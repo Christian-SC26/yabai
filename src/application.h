@@ -82,6 +82,7 @@ struct application
     bool is_observing;
     bool is_hidden;
     bool ax_retry;
+    uint32_t refresh_attempts;
     uint64_t untracked_checked_at;
     int open_menus;
     CGImageRef icon;

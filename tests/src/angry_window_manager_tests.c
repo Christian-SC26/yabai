@@ -498,6 +498,29 @@ ANGRY_TEST(processesWindowAnimationListStepInThreadProc)
     ANGRY_ASSERT(ret == kCVReturnSuccess, "expected animate_window_list_thread_proc to return success");
 }
 
+ANGRY_TEST(copiesFinishedAnimationsOutsideTemporaryStorage)
+{
+    CVDisplayLinkRef link = NULL;
+    CVDisplayLinkCreateWithActiveCGDisplays(&link);
+    ANGRY_ASSERT(link != NULL, "expected a display link for animation callback test");
+
+    ts_reset();
+    struct window_animation_context *ctx = calloc(1, sizeof(struct window_animation_context));
+    ctx->animation_count = 1;
+    ctx->animation_duration = 1.0f;
+    ctx->animation_clock = 1000;
+    ctx->animation_list = calloc(1, sizeof(struct window_animation));
+    ctx->animation_list[0].skip = true;
+
+    CVTimeStamp now = { .hostTime = 1000 };
+    CVTimeStamp out_time = { .hostTime = 1000 + (uint64_t)g_cv_host_clock_frequency };
+    CVReturn ret = window_manager_animate_window_list_thread_proc(link, &now, &out_time, 0, NULL, ctx);
+
+    ANGRY_ASSERT_ALL("finish copy must not use event loop temporary storage",
+                     ret == kCVReturnSuccess,
+                     g_temp_storage.used == 0);
+}
+
 ANGRY_TEST(findsClosestManagedWindowInDirection)
 {
     struct window win = { .id = 9320 };
@@ -1620,6 +1643,67 @@ ANGRY_TEST(untilesOrderedOutWindowDuringSpaceValidation)
                      root.window_count == 0,
                      dirty,
                      g_mock_event_post_count == 0);
+}
+
+ANGRY_TEST(skipsSyntheticDestroyForLiveWindowOffSpace)
+{
+    uint64_t sid = 0x7E575012ULL;
+    struct application app = { .pid = 4412 };
+    struct window win = { .id = 94012, .application = &app, .ref = (AXUIElementRef) CFSTR("live"), .role = kAXWindowRole };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    g_mock_ax_window = win.ref;
+    g_mock_window_on_no_space = true;
+    struct event *before = angry_last_posted_event();
+
+    window_manager_validate_windows_on_space(&g_window_manager, &view, NULL, 0);
+
+    bool still_tracked = window_manager_find_window(&g_window_manager, win.id) != NULL;
+    bool id_kept = win.id_ptr == &win.id;
+    bool no_post = angry_last_posted_event() == before;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected a window on no space with a live AX element not to be destroyed",
+                     still_tracked,
+                     id_kept,
+                     no_post,
+                     root.window_count == 0);
+}
+
+ANGRY_TEST(postsSyntheticDestroyForInvalidAXWindowOffSpace)
+{
+    uint64_t sid = 0x7E575013ULL;
+    struct application app = { .pid = 4413 };
+    struct window win = { .id = 94013, .application = &app, .ref = (AXUIElementRef) CFSTR("gone") };
+    win.id_ptr = &win.id;
+    struct window_node root = { .area = { 0, 0, 800, 600 }, .window_count = 1 };
+    root.window_list[0] = root.window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_BSP, .root = &root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    g_mock_ax_window = win.ref;
+    g_mock_ax_invalid_ui_element = true;
+    g_mock_window_on_no_space = true;
+    struct event *before = angry_last_posted_event();
+
+    window_manager_validate_windows_on_space(&g_window_manager, &view, NULL, 0);
+
+    bool posted = angry_last_posted_event() != before && angry_last_posted_event()->type == WINDOW_DESTROYED;
+    bool id_cleared = win.id_ptr == NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected an invalid AX window on no space to post WINDOW_DESTROYED",
+                     posted,
+                     id_cleared,
+                     root.window_count == 0);
 }
 
 ANGRY_TEST(keepsOrderedInWindowOnSameSpaceDuringSpaceValidation)
@@ -3168,4 +3252,73 @@ ANGRY_TEST(matchesWindowByCachedAccessibilityIdentifier)
     rule_destroy(&rule);
     ANGRY_ASSERT_ALL("expected identifier rules to match cached identifiers and honor exclusion",
                      compiled, included, excluded_by_value, inverted, excluded_match);
+}
+
+ANGRY_TEST(restoresNormalLayerWhenFloatingViewCleared)
+{
+    uint64_t sid = space_manager_active_space();
+    struct application app = { .pid = 4414 };
+    struct window win = { .id = 94014, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    root->window_count = 1;
+    root->window_list[0] = root->window_order[0] = win.id;
+    struct view view = { .sid = sid, .layout = VIEW_FLOAT, .root = root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    view_clear(&view);
+
+    angry_layer_sa_server_end(&server);
+    bool removed = window_manager_find_managed_window(&g_window_manager, &win) == NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected clearing a floating space view to restore the normal layer for its windows",
+                     removed,
+                     root->window_count == 0,
+                     server.count == 1,
+                     server.calls[0].wid == win.id,
+                     server.calls[0].layer == LAYER_NORMAL);
+}
+
+ANGRY_TEST(restoresNormalLayerWhenViewDestroyed)
+{
+    struct application app = { .pid = 4415 };
+    struct window win = { .id = 94015, .application = &app, .is_root = true, .flags = WINDOW_MOVABLE | WINDOW_RESIZABLE };
+    win.id_ptr = &win.id;
+    struct window_node *root = calloc(1, sizeof(struct window_node));
+    root->window_count = 1;
+    root->window_list[0] = root->window_order[0] = win.id;
+    struct view view = { .sid = 0x7E575015ULL, .layout = VIEW_BSP, .root = root };
+
+    table_add(&g_window_manager.window, &win.id, &win);
+    table_add(&g_window_manager.managed_window, &win.id, &view);
+    struct angry_layer_sa_server server;
+    angry_layer_sa_server_begin(&server);
+
+    view_destroy(&view);
+
+    angry_layer_sa_server_end(&server);
+    bool removed = window_manager_find_managed_window(&g_window_manager, &win) == NULL;
+    table_remove(&g_window_manager.managed_window, &win.id);
+    table_remove(&g_window_manager.window, &win.id);
+
+    ANGRY_ASSERT_ALL("expected destroying a view to restore the normal layer for its windows",
+                     removed,
+                     server.count == 1,
+                     server.calls[0].wid == win.id,
+                     server.calls[0].layer == LAYER_NORMAL);
+}
+
+ANGRY_TEST(clearsWindowIdPointerBeforeDeferredFree)
+{
+    struct window *win = calloc(1, sizeof(struct window));
+    win->id = 4242;
+    win->id_ptr = &win->id;
+    window_destroy(win);
+    ANGRY_ASSERT_ALL("window_destroy must clear id and id_ptr before freeing", win->id == 0, win->id_ptr == NULL);
 }

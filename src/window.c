@@ -1390,10 +1390,14 @@ static bool window_refresh_pending_reference(struct window *window)
 void window_destroy(struct window *window)
 {
     window->id = 0;
+    __atomic_store_n(&window->id_ptr, NULL, __ATOMIC_RELEASE);
     if (window->role) CFRelease(window->role);
     if (window->subrole) CFRelease(window->subrole);
     if (window->identifier) CFRelease(window->identifier);
     if (window->title) CFRelease(window->title);
     if (window->ref) CFRelease(window->ref);
-    free(window);
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        free(window);
+    });
 }

@@ -2196,24 +2196,24 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
         } else if (token_equals(command, COMMAND_CONFIG_MOUSE_MOD)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
-                fprintf(rsp, "%s\n", mouse_mod_str[g_mouse_state.modifier]);
+                fprintf(rsp, "%s\n", mouse_mod_str[__atomic_load_n(&g_mouse_state.modifier, __ATOMIC_RELAXED)]);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_ALT)) {
-                g_mouse_state.modifier = MOUSE_MOD_ALT;
+                __atomic_store_n(&g_mouse_state.modifier, MOUSE_MOD_ALT, __ATOMIC_RELAXED);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_SHIFT)) {
-                g_mouse_state.modifier = MOUSE_MOD_SHIFT;
+                __atomic_store_n(&g_mouse_state.modifier, MOUSE_MOD_SHIFT, __ATOMIC_RELAXED);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_CMD)) {
-                g_mouse_state.modifier = MOUSE_MOD_CMD;
+                __atomic_store_n(&g_mouse_state.modifier, MOUSE_MOD_CMD, __ATOMIC_RELAXED);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_CTRL)) {
-                g_mouse_state.modifier = MOUSE_MOD_CTRL;
+                __atomic_store_n(&g_mouse_state.modifier, MOUSE_MOD_CTRL, __ATOMIC_RELAXED);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_FN)) {
-                g_mouse_state.modifier = MOUSE_MOD_FN;
+                __atomic_store_n(&g_mouse_state.modifier, MOUSE_MOD_FN, __ATOMIC_RELAXED);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
         } else if (token_equals(command, COMMAND_CONFIG_MOUSE_SCROLL_MOD)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
-                fprintf(rsp, "%s\n", mouse_mod_str[g_mouse_state.scroll_modifier]);
+                fprintf(rsp, "%s\n", mouse_mod_str[__atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED)]);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_NONE)) {
                 window_manager_set_mouse_scroll_modifier(&g_window_manager, MOUSE_MOD_NONE);
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_MOD_ALT)) {
@@ -3992,6 +3992,8 @@ static void *message_loop_run(void *context)
     while (g_message_loop.is_running) {
         int sockfd = accept(g_message_loop.sockfd, NULL, 0);
         if (sockfd == -1) continue;
+
+        fcntl(sockfd, F_SETFD, FD_CLOEXEC | fcntl(sockfd, F_GETFD));
 
         //
         // NOTE: the message is read, and the response written, on the event loop

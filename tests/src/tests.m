@@ -368,6 +368,8 @@ CGError SLSWindowSetShadowProperties(uint32_t wid, CFDictionaryRef options) { re
 CGError SLSSetWindowTransform(int cid, uint32_t wid, CGAffineTransform t) { return kCGErrorSuccess; }
 CGError SLSDisableUpdate(int cid) { return kCGErrorSuccess; }
 CGError SLSReenableUpdate(int cid) { return kCGErrorSuccess; }
+CGError SLSReleaseConnection(int cid) { return kCGErrorSuccess; }
+CFTypeRef SLSTransactionCreate(int cid) { return CFStringCreateWithCString(NULL, "txn", kCFStringEncodingUTF8); }
 CGError SLSTransactionCommit(CFTypeRef transaction, int synchronous) { return kCGErrorSuccess; }
 
 static int g_mock_ax_write_count;
@@ -442,6 +444,7 @@ static AXUIElementRef g_mock_ax_window;
 static CFStringRef g_mock_ax_identifier;
 static bool g_mock_ax_window_id_zero;
 static bool g_mock_element_at_point_active;
+static bool g_mock_ax_invalid_ui_element;
 static void *g_mock_ax_observed_context;
 static int g_mock_ax_removed;
 
@@ -503,6 +506,7 @@ static bool g_mock_ax_fullscreen_button;
 AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
 {
     if (g_mock_ax_window) {
+        if (g_mock_ax_invalid_ui_element && element == g_mock_ax_window) return kAXErrorInvalidUIElement;
         if (CFEqual(attribute, kAXWindowsAttribute)) {
             const void *refs[] = { element, g_mock_ax_window };
             *value = CFArrayCreate(NULL, refs, 2, &kCFTypeArrayCallBacks);
@@ -537,6 +541,7 @@ int usleep(useconds_t usec)
     return r ? r(usec) : 0;
 }
 
+static bool g_mock_window_on_no_space;
 static uint64_t g_mock_active_space = 0;
 uint64_t SLSGetActiveSpace(int cid)
 {
@@ -549,6 +554,7 @@ uint64_t SLSGetActiveSpace(int cid)
 
 uint64_t SLSManagedDisplayGetCurrentSpace(int cid, CFStringRef uuid)
 {
+    if (g_mock_window_on_no_space) return 0;
     if (g_mock_active_space) return g_mock_active_space;
     typedef uint64_t (*real_fn)(int, CFStringRef);
     static real_fn r = NULL;
@@ -659,6 +665,7 @@ CFArrayRef SLSCopySpacesForWindows(int cid, int selector, CFArrayRef window_list
         CFRelease(valid);
         return arr;
     }
+    if (g_mock_window_on_no_space) return NULL;
     if (CFArrayGetCount(window_list) == 1) {
         uint32_t wid = 0;
         CFNumberGetValue(CFArrayGetValueAtIndex(window_list, 0), kCFNumberSInt32Type, &wid);
@@ -2268,7 +2275,20 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(identifiesPictureInPictureWindowByOversizedBounds) \
     ANGRY_ENTRY(reportsScriptingAdditionStatusFromHandshake) \
     ANGRY_ENTRY(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners) \
-    ANGRY_ENTRY(restoresPreviousFocusedWindowAfterDestroyedWindow)
+    ANGRY_ENTRY(restoresPreviousFocusedWindowAfterDestroyedWindow) \
+    ANGRY_ENTRY(clearsPendingSynthesizedGestureOnSpaceChanged) \
+    ANGRY_ENTRY(rejectsOverlappingGestureWithoutMutatingGuardState) \
+    ANGRY_ENTRY(allowsGestureAfterPendingSynthesisExpires) \
+    ANGRY_ENTRY(serializesExpiredPendingGestureTakeover) \
+    ANGRY_ENTRY(doesNotExtendDuplicateGestureWindow) \
+    ANGRY_ENTRY(mapsGestureFailureToScriptingAdditionError) \
+    ANGRY_ENTRY(backsOffUnresolvedApplicationWindowRefreshAttempts) \
+    ANGRY_ENTRY(copiesFinishedAnimationsOutsideTemporaryStorage) \
+    ANGRY_ENTRY(clearsWindowIdPointerBeforeDeferredFree) \
+    ANGRY_ENTRY(skipsSyntheticDestroyForLiveWindowOffSpace) \
+    ANGRY_ENTRY(postsSyntheticDestroyForInvalidAXWindowOffSpace) \
+    ANGRY_ENTRY(restoresNormalLayerWhenFloatingViewCleared) \
+    ANGRY_ENTRY(restoresNormalLayerWhenViewDestroyed)
 
 static struct test {
     char *name;
@@ -2351,6 +2371,7 @@ static void tests_reset_shared_state(void)
     g_mock_ax_last_target_all = false;
     g_mock_sa_skip_shadow = false;
     g_mock_ax_window = NULL;
+    g_mock_ax_invalid_ui_element = false;
     g_mock_ax_observed_context = NULL;
     g_mock_ax_removed = 0;
     g_mock_ax_read = false;
@@ -2370,6 +2391,7 @@ static void tests_reset_shared_state(void)
     g_mock_window_bounds = CGRectZero;
     g_mock_window_screen_bounds_error = kCGErrorSuccess;
     g_mock_window_screen_bounds = CGRectZero;
+    g_mock_window_on_no_space = false;
     g_mock_dispatch_after = false;
     g_mock_dispatch_after_count = 0;
     g_mock_window_at_point_active = false;
@@ -2409,6 +2431,8 @@ static void tests_reset_shared_state(void)
     g_mission_control_cursor_moved = false;
     g_mission_control_reverted_activations = 0;
     memset(&g_mission_control_active_cache, 0, sizeof(g_mission_control_active_cache));
+    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, 0, __ATOMIC_RELEASE);
 }
 
 static void tests_shuffle(struct test *list, int count, uint32_t seed)

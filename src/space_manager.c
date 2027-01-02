@@ -1143,6 +1143,37 @@ enum space_op_error space_manager_move_space_to_display(struct space_manager *sm
     return SPACE_OP_ERROR_SCRIPTING_ADDITION;
 }
 
+#define PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS (500ULL * 1000000ULL)
+
+static pthread_mutex_t g_pending_synthesized_gesture_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static bool space_manager_pending_synthesized_gesture_acquire(uint64_t now)
+{
+    pthread_mutex_lock(&g_pending_synthesized_gesture_lock);
+    bool acquired = false;
+    if (!__atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+        __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+        acquired = true;
+    } else {
+        uint64_t expiry = __atomic_load_n(&__pending_synthesized_gesture_expiry, __ATOMIC_ACQUIRE);
+        if (expiry && now >= expiry) {
+            __atomic_store_n(&__pending_synthesized_gesture_expiry, now + PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+            acquired = true;
+        }
+    }
+    pthread_mutex_unlock(&g_pending_synthesized_gesture_lock);
+    return acquired;
+}
+
+void space_manager_pending_synthesized_gesture_release(void)
+{
+    pthread_mutex_lock(&g_pending_synthesized_gesture_lock);
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, false, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_pending_synthesized_gesture_lock);
+}
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
@@ -1155,15 +1186,18 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     uint64_t now = read_os_timer();
     uint64_t dt_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
 
+    if (!space_manager_pending_synthesized_gesture_acquire(now)) return false;
+
     // Guard 1: Duplicate gesture to the same space within 350ms
     if (last_gesture_sid == new_sid && dt_ms < 350) {
-        last_gesture_time = now;
+        space_manager_pending_synthesized_gesture_release();
         debug("%s: skipping duplicate gesture to space %lld (dt=%llums)\n", __FUNCTION__, new_sid, dt_ms);
         return true;
     }
 
     // Guard 2: Minimum physical gesture spacing (150ms) to prevent Dock queue storms
     if (dt_ms < 150) {
+        space_manager_pending_synthesized_gesture_release();
         debug("%s: rate-limiting gesture to space %lld (dt=%llums < 150ms)\n", __FUNCTION__, new_sid, dt_ms);
         return false;
     }
@@ -1172,6 +1206,7 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     if (new_sid == prev_gesture_sid && dt_ms < 400) {
         ping_pong_count++;
         if (ping_pong_count >= 2) {
+            space_manager_pending_synthesized_gesture_release();
             debug("%s: ping-pong oscillation detected between spaces %lld and %lld! Blocking loop.\n",
                   __FUNCTION__, last_gesture_sid, new_sid);
             return false;
@@ -1191,6 +1226,7 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     int count = abs(new_index - cur_index);
     if (count == 0) {
         display_manager_focus_display(new_did, new_sid);
+        space_manager_pending_synthesized_gesture_release();
         return true;
     }
 
@@ -1212,11 +1248,17 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     //
 
     bool is_right = (new_index - cur_index) > 0;
-    if (!space_manager_is_natural_scrolling_active(&g_space_manager)) {
-        is_right = !is_right;
-    }
 
     if (iss_requires_event_augmentation()) {
+        //
+        // NOTE: the augmented macOS 27 event follows the natural scrolling setting; the
+        // plain dock-swipe event used before 27 does not, so only flip it here.
+        //
+
+        if (!space_manager_is_natural_scrolling_active(&g_space_manager)) {
+            is_right = !is_right;
+        }
+
         const double progress = is_right ? -0.000016 : 0.000016;
         const double modern_vel = is_right ? -9999.0 : 9999.0;
         const int phases[3] = { /* Began */ 1, /* Changed */ 2, /* Ended */ 4 };
@@ -1226,11 +1268,15 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
         // a step of a multi-space jump (e.g. 4 -> 1 ending up on space 2).
         //
 
-        for (int i = 0; i < count; ++i) {
+        bool complete = true;
+        for (int i = 0; i < count && complete; ++i) {
             for (int p = 0; p < 3; ++p) {
                 int phase = phases[p];
                 CGEventRef ev = CGEventCreate(NULL);
-                if (!ev) continue;
+                if (!ev) {
+                    complete = false;
+                    break;
+                }
 
                 CGEventSetIntegerValueField(ev, /* kCGSEventTypeField            */  55, /* kCGSEventDockControl       */ 30);
                 CGEventSetIntegerValueField(ev, /* kCGEventGestureHIDType        */ 110, /* kIOHIDEventTypeDockSwipe   */ 23);
@@ -1248,15 +1294,25 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 
                 CGEventRef augmented = iss_augment_dock_swipe_event(ev);
                 CFRelease(ev);
-                if (!augmented) continue;
+                if (!augmented) {
+                    complete = false;
+                    break;
+                }
 
                 CGEventPost(kCGSessionEventTap, augmented);
                 CFRelease(augmented);
             }
         }
+        if (!complete) {
+            space_manager_pending_synthesized_gesture_release();
+            return false;
+        }
     } else {
         CGEventRef event_dock_control = CGEventCreate(NULL);
-        if (!event_dock_control) return false;
+        if (!event_dock_control) {
+            space_manager_pending_synthesized_gesture_release();
+            return false;
+        }
 
         float sign = is_right ? 1.0 : -1.0;
         CGEventSetIntegerValueField(event_dock_control, /* kCGSEventTypeField            */  55, /* kCGSEventDockControl       */ 30);
@@ -1469,6 +1525,12 @@ void space_manager_mark_spaces_invalid(struct space_manager *sm)
     }
 }
 
+static bool application_refresh_attempt_is_due(struct application *application)
+{
+    uint32_t attempt = ++application->refresh_attempts;
+    return !(attempt & (attempt - 1));
+}
+
 bool space_manager_refresh_application_windows(struct space_manager *sm)
 {
     int refresh_count = buf_len(g_window_manager.applications_to_refresh);
@@ -1476,7 +1538,8 @@ bool space_manager_refresh_application_windows(struct space_manager *sm)
     int window_count = g_window_manager.window.count;
     for (int i = 0; i < refresh_count; ++i) {
         struct application *application = g_window_manager.applications_to_refresh[i];
-        debug("%s: %s has windows that are not yet resolved\n", __FUNCTION__, application->name);
+        if (!application_refresh_attempt_is_due(application)) continue;
+        debug("%s: %s has windows that are not yet resolved (attempt %u)\n", __FUNCTION__, application->name, application->refresh_attempts);
         bool result = window_manager_add_existing_application_windows(sm, &g_window_manager, application, i);
         if (result) {
             --refresh_count;

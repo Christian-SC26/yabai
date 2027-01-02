@@ -126,11 +126,16 @@ void event_signal_flush(void)
 {
     if (!g_signal_storage.used) return;
 
+    fflush(stdout);
+    fflush(stderr);
+
     pid_t pid = fork();
     if (pid) {
         g_signal_storage.used = 0;
         return;
     }
+
+    close_inherited_fds();
 
     int size  = sizeof(struct event_signal);
     int count = g_signal_storage.used / size;
@@ -140,6 +145,7 @@ void event_signal_flush(void)
 
         int signal_count = buf_len(g_signal_event[es->type]);
         debug("%s: transmitting %s to %d subscriber(s)\n", __FUNCTION__, signal_type_str[es->type], signal_count);
+        fflush(stdout);
 
         for (int j = 0; j < signal_count; ++j) {
             struct signal *signal = &g_signal_event[es->type][j];
