@@ -2936,6 +2936,7 @@ bool window_manager_add_existing_application_windows(struct space_manager *sm, s
                 }
                 if (!queued) {
                     application->refresh_attempts = 0;
+                    application->refresh_missing = 0;
                     buf_push(wm->applications_to_refresh, application);
                 }
             } else {

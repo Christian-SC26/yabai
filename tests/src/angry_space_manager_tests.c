@@ -607,6 +607,52 @@ ANGRY_TEST(allowsGestureAfterPendingSynthesisExpires)
                      cleared);
 }
 
+ANGRY_TEST(acceptsRepeatedGestureToSpaceThatIsStillOnItsWay)
+{
+    usleep(200000);
+    uint32_t did = display_manager_active_display_id();
+    uint64_t sid_a = 999921;
+    uint64_t sid_b = 999922;
+
+    space_manager_pending_synthesized_gesture_release();
+    bool first = space_manager_focus_space_using_gesture(did, sid_a);
+    uint64_t now = read_os_timer();
+    __atomic_store_n(&__pending_synthesized_gesture_expiry, now + 10 * PENDING_SYNTHESIZED_GESTURE_TIMEOUT_NS, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_synthesized_gesture, true, __ATOMIC_RELEASE);
+
+    bool right_away = space_manager_focus_space_using_gesture(did, sid_a);
+    bool still_pending = __atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE);
+    usleep(400000);
+    bool later = space_manager_focus_space_using_gesture(did, sid_a);
+    bool other = space_manager_focus_space_using_gesture(did, sid_b);
+    space_manager_pending_synthesized_gesture_release();
+    usleep(160000);
+
+    ANGRY_ASSERT_ALL("expected a repeated request for the space a gesture is heading to to succeed, and one for another space to wait",
+                     first,
+                     right_away,
+                     still_pending,
+                     later,
+                     !other);
+}
+
+ANGRY_TEST(retriesApplicationRefreshWhenOtherWindowsComeIntoView)
+{
+    struct application app = {0};
+    bool due[6];
+
+    application_refresh_note_missing(&app, 0); due[0] = application_refresh_attempt_is_due(&app);
+    application_refresh_note_missing(&app, 0); due[1] = application_refresh_attempt_is_due(&app);
+    application_refresh_note_missing(&app, 0); due[2] = application_refresh_attempt_is_due(&app);
+    application_refresh_note_missing(&app, 7); due[3] = application_refresh_attempt_is_due(&app);
+    application_refresh_note_missing(&app, 7); due[4] = application_refresh_attempt_is_due(&app);
+    application_refresh_note_missing(&app, 7); due[5] = application_refresh_attempt_is_due(&app);
+
+    ANGRY_ASSERT_ALL("expected the back-off to start over when other unresolved windows are visible, and to go on when they are the same",
+                     due[0], due[1], !due[2],
+                     due[3], due[4], !due[5]);
+}
+
 ANGRY_TEST(doesNotExtendDuplicateGestureWindow)
 {
     usleep(200000);

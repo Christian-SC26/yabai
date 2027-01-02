@@ -1166,6 +1166,15 @@ static bool space_manager_pending_synthesized_gesture_acquire(uint64_t now)
     return acquired;
 }
 
+static bool space_manager_pending_synthesized_gesture_is_active(uint64_t now)
+{
+    pthread_mutex_lock(&g_pending_synthesized_gesture_lock);
+    bool active = __atomic_load_n(&__pending_synthesized_gesture, __ATOMIC_ACQUIRE) &&
+                  now < __atomic_load_n(&__pending_synthesized_gesture_expiry, __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(&g_pending_synthesized_gesture_lock);
+    return active;
+}
+
 void space_manager_pending_synthesized_gesture_release(void)
 {
     pthread_mutex_lock(&g_pending_synthesized_gesture_lock);
@@ -1186,14 +1195,17 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     uint64_t now = read_os_timer();
     uint64_t dt_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
 
-    if (!space_manager_pending_synthesized_gesture_acquire(now)) return false;
-
-    // Guard 1: Duplicate gesture to the same space within 350ms
-    if (last_gesture_sid == new_sid && dt_ms < 350) {
-        space_manager_pending_synthesized_gesture_release();
+    //
+    // Guard 1: Duplicate gesture to the same space within 350ms, or while the first one is still on its way.
+    // This comes before the pending gesture is claimed: asking for the same space again is not an error, and
+    // must not end the wait for the gesture that is already under way.
+    //
+    if (last_gesture_sid == new_sid && (dt_ms < 350 || space_manager_pending_synthesized_gesture_is_active(now))) {
         debug("%s: skipping duplicate gesture to space %lld (dt=%llums)\n", __FUNCTION__, new_sid, dt_ms);
         return true;
     }
+
+    if (!space_manager_pending_synthesized_gesture_acquire(now)) return false;
 
     // Guard 2: Minimum physical gesture spacing (150ms) to prevent Dock queue storms
     if (dt_ms < 150) {
@@ -1525,6 +1537,46 @@ void space_manager_mark_spaces_invalid(struct space_manager *sm)
     }
 }
 
+//
+// NOTE: AX only returns the windows of a space while it is visible. The value identifies the windows of the
+// application that are visible now and not tracked yet; it is 0 if there are none.
+//
+
+static uint32_t application_missing_visible_windows(struct application *application)
+{
+    int display_count;
+    uint32_t *display_list = display_manager_active_display_list(&display_count);
+    if (!display_list) return 0;
+
+    uint32_t result = 0;
+    for (int i = 0; i < display_count; ++i) {
+        uint64_t sid = display_space_id(display_list[i]);
+        if (!sid) continue;
+
+        int window_count = 0;
+        uint32_t *window_list = space_window_list_for_connection(&sid, 1, application->connection, &window_count, true);
+        if (!window_list) continue;
+
+        for (int j = 0; j < window_count; ++j) {
+            if (window_manager_find_window(&g_window_manager, window_list[j])) continue;
+            result += (window_list[j] * 2654435761u) | 1;
+        }
+    }
+
+    return result;
+}
+
+//
+// NOTE: An application can have windows that never resolve, so the attempts back off. Other windows that come
+// into view can resolve right now though, and would stay untiled on their space if they had to wait for that.
+//
+
+static void application_refresh_note_missing(struct application *application, uint32_t missing)
+{
+    if (missing && missing != application->refresh_missing) application->refresh_attempts = 0;
+    application->refresh_missing = missing;
+}
+
 static bool application_refresh_attempt_is_due(struct application *application)
 {
     uint32_t attempt = ++application->refresh_attempts;
@@ -1538,6 +1590,7 @@ bool space_manager_refresh_application_windows(struct space_manager *sm)
     int window_count = g_window_manager.window.count;
     for (int i = 0; i < refresh_count; ++i) {
         struct application *application = g_window_manager.applications_to_refresh[i];
+        application_refresh_note_missing(application, application_missing_visible_windows(application));
         if (!application_refresh_attempt_is_due(application)) continue;
         debug("%s: %s has windows that are not yet resolved (attempt %u)\n", __FUNCTION__, application->name, application->refresh_attempts);
         bool result = window_manager_add_existing_application_windows(sm, &g_window_manager, application, i);
