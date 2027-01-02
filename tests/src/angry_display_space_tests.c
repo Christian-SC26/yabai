@@ -100,3 +100,61 @@ ANGRY_TEST(evaluatesSpaceVisibilityForActiveSpace) {
     bool vis = space_is_visible(sid);
     ANGRY_ASSERT(vis == true, "active space must be reported as visible");
 }
+
+ANGRY_TEST(guardsSpaceDisplayIdOnMalformedUuid) {
+    g_mock_managed_display_invalid_uuid = true;
+    uint32_t id = space_display_id(0x7E570001ULL);
+    g_mock_managed_display_invalid_uuid = false;
+    ANGRY_ASSERT(id == 0, "space_display_id should return 0 for a malformed display UUID");
+}
+
+ANGRY_TEST(guardsSpaceWindowQueryFailures) {
+    uint64_t sid = 0x7E570001ULL;
+    int count = -1;
+    uint32_t *result = (uint32_t *)0x1;
+    g_mock_space_windows_mode = 1;
+    bool null_list = space_query_window_list(&sid, 1, 0, &count, true, &result);
+    bool null_wrapper = space_window_list_for_connection(&sid, 1, 0, &count, true) == NULL;
+
+    count = -1;
+    result = (uint32_t *)0x1;
+    g_mock_space_windows_mode = 2;
+    bool empty_list = space_query_window_list(&sid, 1, 0, &count, true, &result);
+    bool empty_ok = result == NULL && count == 0;
+
+    count = -1;
+    result = (uint32_t *)0x1;
+    g_mock_space_windows_mode = 3;
+    g_mock_associated_windows_active = true;
+    g_mock_window_query_null = true;
+    bool null_query = space_query_window_list(&sid, 1, 0, &count, true, &result);
+    bool query_ok = result == NULL && count == 0;
+
+    count = -1;
+    result = (uint32_t *)0x1;
+    g_mock_window_query_null = false;
+    g_mock_window_iterator_null = true;
+    bool null_iterator = space_query_window_list(&sid, 1, 0, &count, true, &result);
+    bool iterator_ok = result == NULL && count == 0;
+
+    ANGRY_ASSERT_ALL("space query guards failed",
+                     !null_list, null_wrapper, empty_list, empty_ok,
+                     !null_query, query_ok, !null_iterator, iterator_ok);
+}
+
+ANGRY_TEST(queriesSpaceWindowListWithMockedIterator) {
+    struct window win = { .id = 94199 };
+    uint64_t sid = 0x7E570002ULL;
+    table_add(&g_window_manager.window, &win.id, &win);
+    g_mock_space_windows_mode = 3;
+    g_mock_associated_windows_active = true;
+    g_mock_window_relation_count = 1;
+    g_mock_window_relations[0] = (typeof(g_mock_window_relations[0])) { .parent = 0, .child = win.id };
+
+    int count = 0;
+    uint32_t *result = NULL;
+    bool ok = space_query_window_list(&sid, 1, 0, &count, true, &result);
+    bool matched = ok && count == 1 && result && result[0] == win.id;
+    table_remove(&g_window_manager.window, &win.id);
+    ANGRY_ASSERT(matched, "space_query_window_list should return the mocked window from the iterator");
+}

@@ -7,15 +7,15 @@ bool display_manager_query_displays(FILE *rsp, uint64_t flags)
     TIME_FUNCTION;
 
     int count;
-    uint32_t *display_list = display_manager_active_display_list(&count);
+    uint32_t *display_list = display_manager_query_display_list(&count);
     if (!display_list) return false;
 
     fprintf(rsp, "[");
     for (int i = 0; i < count; ++i) {
+        if (i) fprintf(rsp, ",");
         display_serialize(rsp, display_list[i], flags);
-        fprintf(rsp, "%c", i < count - 1 ? ',' : ']');
     }
-    fprintf(rsp, "\n");
+    fprintf(rsp, "]\n");
 
     return true;
 }
@@ -410,6 +410,48 @@ uint32_t *display_manager_active_display_list(int *count)
     return result;
 }
 
+// Queries still describe managed desktops while every physical display sleeps.
+// Keep active-display semantics unchanged for movement/focus/event consumers.
+static uint32_t display_manager_filter_managed_displays(uint32_t *list, uint32_t count)
+{
+    uint32_t result_count = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        // Exclude mirrors/non-desktop displays that have no managed arrangement.
+        if (display_manager_display_id_arrangement(list[i]) > 0) {
+            list[result_count++] = list[i];
+        }
+    }
+    return result_count;
+}
+
+uint32_t *display_manager_query_display_list(int *count)
+{
+    *count = 0;
+
+    uint32_t capacity = 0;
+    if (CGGetActiveDisplayList(0, NULL, &capacity) == kCGErrorSuccess && capacity > 0) {
+        uint32_t *result = ts_alloc_list(uint32_t, capacity);
+        uint32_t active_count = 0;
+        if (CGGetActiveDisplayList(capacity, result, &active_count) != kCGErrorSuccess) return NULL;
+        if (active_count > capacity) return NULL; // topology changed between calls
+        if (active_count > 0) {
+            *count = display_manager_filter_managed_displays(result, active_count);
+            return result;
+        }
+    }
+
+    capacity = 0;
+    if (CGGetOnlineDisplayList(0, NULL, &capacity) != kCGErrorSuccess) return NULL;
+
+    uint32_t *result = ts_alloc_list(uint32_t, capacity + 1);
+    uint32_t online_count = 0;
+    if (CGGetOnlineDisplayList(capacity, result, &online_count) != kCGErrorSuccess) return NULL;
+    if (online_count > capacity) return NULL; // topology changed between calls
+
+    *count = display_manager_filter_managed_displays(result, online_count);
+    return result;
+}
+
 static AXUIElementRef display_manager_find_element_at_point(CGPoint point)
 {
     AXUIElementRef element_ref = NULL;
@@ -470,7 +512,11 @@ void display_manager_set_active_display_id(uint32_t did)
 
     SLSSetActiveMenuBarDisplayIdentifier(g_connection, uuid, uuid);
     CFRelease(uuid);
-    g_display_manager.current_display_id = did;
+
+    //
+    // NOTE: leave current_display_id to DISPLAY_CHANGED. Setting it here makes that
+    // handler see the display as already active and skip the signal and space update.
+    //
 }
 
 #pragma clang diagnostic push

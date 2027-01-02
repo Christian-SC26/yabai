@@ -11,6 +11,19 @@ ANGRY_TEST(resolvesSpaceOfTestWindow) {
     ANGRY_ASSERT(sid == display_space_id(CGMainDisplayID()), "expected the test window to be on the current space of the main display");
 }
 
+ANGRY_TEST(rejectsMalformedWindowSpaceIds) {
+    uint32_t wid = angry_test_window();
+    g_mock_spaces_for_windows_malformed = true;
+    int count = 99;
+    uint64_t *list = window_space_list(wid, &count);
+    uint64_t sid = window_space(wid);
+    g_mock_spaces_for_windows_malformed = false;
+    ANGRY_ASSERT_ALL("malformed window space ids must fail decoding and clear the list",
+                     list == NULL,
+                     count == 0,
+                     sid == display_space_id(CGMainDisplayID()));
+}
+
 ANGRY_TEST(reportsNormalLevelOfTestWindow) {
     ANGRY_ASSERT(window_level(angry_test_window()) == kCGNormalWindowLevel, "expected the test window to be at the normal window level");
 }
@@ -134,3 +147,10 @@ ANGRY_TEST(manipulatesWindowFlagsAndRuleFlagsBitmasks) {
                      cleared);
 }
 
+
+ANGRY_TEST(guardsWindowDisplayIdOnMalformedUuid) {
+    g_mock_window_display_invalid_uuid = true;
+    uint32_t id = window_display_id(94090);
+    g_mock_window_display_invalid_uuid = false;
+    ANGRY_ASSERT(id == 0, "window_display_id should return 0 for a malformed display UUID");
+}

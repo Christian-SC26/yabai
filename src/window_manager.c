@@ -4017,6 +4017,9 @@ static void window_manager_check_for_windows_on_space(struct space_manager *sm, 
         if (window_check_flag(window, WINDOW_REAL_FULLSCREEN)) continue;
         if (!window_manager_should_manage_window(window)) continue;
 
+        // NOTE: a window mid-move between spaces can appear in the destination's window list before it has arrived.
+        if (window_space(window->id) != view->sid) continue;
+
         // NOTE: a tab member reaching a space is a group switching tabs, not a window to tile.
         if (window_check_flag(window, WINDOW_TAB_MEMBER)) continue;
 
@@ -4084,8 +4087,9 @@ void window_manager_validate_and_check_for_windows_on_space(struct space_manager
     struct view *view = space_manager_find_view(sm, sid);
     if (view->layout == VIEW_FLOAT) return;
 
-    int window_count = 0;
-    uint32_t *window_list = space_window_list(sid, &window_count, false);
+    int window_count;
+    uint32_t *window_list;
+    if (!space_query_window_list(&sid, 1, 0, &window_count, false, &window_list)) return;
     window_manager_validate_windows_on_space(wm, view, window_list, window_count);
     window_manager_check_for_windows_on_space(sm, wm, view, window_list, window_count);
 
@@ -4097,6 +4101,8 @@ void window_manager_validate_and_check_for_windows_on_space(struct space_manager
     // NOTE(asmvik): Flush previously batched operations if the view is marked as dirty.
     // This is necessary to make sure that we do not call the AX API for each modification to the tree.
     //
+
+    if (space_is_visible(view->sid) && view_is_invalid(view)) view_update(view);
 
     if (space_is_visible(view->sid) && view_is_dirty(view)) {
         window_node_flush(view->root);
@@ -4123,6 +4129,7 @@ void window_manager_correct_for_mission_control_changes(struct space_manager *sm
         uint64_t sid = display_space_id(did);
         for (int j = 0; j < space_count; ++j) {
             if (space_list[j] == sid) {
+                space_manager_mark_view_invalid(sm, sid);
                 window_manager_validate_and_check_for_windows_on_space(sm, wm, sid);
             } else {
                 space_manager_mark_view_invalid(sm, space_list[j]);

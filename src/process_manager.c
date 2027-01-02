@@ -135,9 +135,17 @@ uint64_t process_manager_active_space_for_psn(int connection)
         uint32_t wid = SLSWindowIteratorGetWindowID(iterator);
         int level = SLSWindowIteratorGetLevel(iterator);
 
+        // Hidden native tabs retain stale Space IDs after their group moves. A tab
+        // still flagged while ordered in can be visible, so only skip ordered-out tabs.
+        struct window *window = window_manager_find_window(&g_window_manager, wid);
+        if (window && window_check_flag(window, WINDOW_TAB_MEMBER)) {
+            uint8_t ordered_in = 0;
+            SLSWindowIsOrderedIn(g_connection, wid, &ordered_in);
+            if (!ordered_in) continue;
+        }
+
         if (parent_wid == 0) {
             if (level == 0 || level == 3 || level == 8) {
-                struct window *window = window_manager_find_window(&g_window_manager, wid);
                 if (window) {
                     if (!window_check_flag(window, WINDOW_STICKY) && !window_is_sticky(wid)) {
                         sid = window_space(wid);

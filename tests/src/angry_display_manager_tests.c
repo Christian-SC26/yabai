@@ -12,6 +12,121 @@ ANGRY_TEST(queriesAllActiveDisplaysToJsonStream) {
                      strstr(buf, "\"id\":"));
 }
 
+ANGRY_TEST(writesEmptyDisplayArrayAsValidJson) {
+    g_mock_no_displays = true;
+    char buf[64] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    bool ok = display_manager_query_displays(f, 0);
+    fclose(f);
+    g_mock_no_displays = false;
+    ANGRY_ASSERT_ALL("empty display query must emit a closed JSON array",
+                     ok,
+                     strcmp(buf, "[]\n") == 0);
+}
+
+ANGRY_TEST(queriesOnlyManagedOnlineDisplaysWhenActiveListIsEmpty) {
+    uint32_t managed = CGMainDisplayID();
+    uint32_t unmanaged = 0x7E57D002;
+    g_mock_display_lists_active = true;
+    g_mock_active_display_count = 0;
+    g_mock_online_display_ids[0] = managed;
+    g_mock_online_display_ids[1] = unmanaged;
+    g_mock_online_display_count = 2;
+    g_mock_managed_displays_active = true;
+
+    int count = -1;
+    uint32_t *list = display_manager_query_display_list(&count);
+    bool ok = ANGRY_ALL(list != NULL, count == 1, list && list[0] == managed);
+
+    g_mock_display_lists_active = false;
+    g_mock_online_display_count = 0;
+    g_mock_managed_displays_active = false;
+    ANGRY_ASSERT(ok, "display_manager_query_display_list must filter managed online displays when active list is empty");
+}
+
+ANGRY_TEST(leavesActiveDisplayIdForDisplayChangedHandler) {
+    uint32_t did = CGMainDisplayID();
+    uint32_t previous = g_display_manager.current_display_id;
+    int calls_before = g_mock_set_active_display_calls;
+
+    g_display_manager.current_display_id = did;
+    display_manager_set_active_display_id(did);
+    bool early_skipped = g_mock_set_active_display_calls == calls_before;
+
+    g_display_manager.current_display_id = 0;
+    display_manager_set_active_display_id(did);
+    bool not_updated = g_display_manager.current_display_id == 0;
+    bool called = g_mock_set_active_display_calls == calls_before + 1;
+
+    g_display_manager.current_display_id = previous;
+    ANGRY_ASSERT_ALL("set_active_display_id must keep early return but leave current_display_id to DISPLAY_CHANGED",
+                     early_skipped,
+                     not_updated,
+                     called);
+}
+
+ANGRY_TEST(dispatchesDisplayChangedHandlerForNewActiveDisplay) {
+    uint32_t new_did = CGMainDisplayID();
+    uint32_t old_did = new_did + 1;
+    uint64_t new_sid = 0x7E57D001ULL;
+    uint64_t old_sid = 0x7E57D000ULL;
+
+    uint32_t saved_current_did = g_display_manager.current_display_id;
+    uint32_t saved_last_did = g_display_manager.last_display_id;
+    uint64_t saved_current_sid = g_space_manager.current_space_id;
+    uint64_t saved_last_sid = g_space_manager.last_space_id;
+    uint64_t saved_active_space = g_mock_active_space;
+    float saved_opacity = g_window_manager.menubar_opacity;
+
+    buf_free(g_signal_event[SIGNAL_DISPLAY_CHANGED]);
+    g_signal_event[SIGNAL_DISPLAY_CHANGED] = NULL;
+    struct signal s = { .command = string_copy("echo display_changed") };
+    event_signal_add(SIGNAL_DISPLAY_CHANGED, &s);
+    g_signal_storage.used = 0;
+
+    g_display_manager.current_display_id = old_did;
+    g_display_manager.last_display_id = old_did;
+    g_space_manager.current_space_id = old_sid;
+    g_space_manager.last_space_id = old_sid;
+    g_window_manager.menubar_opacity = 1.0f;
+    g_mock_active_display_id_active = true;
+    g_mock_active_display_id_value = new_did;
+    g_mock_active_space = new_sid;
+    g_mock_slsspace_type = 2;
+
+    EVENT_HANDLER_DISPLAY_CHANGED(NULL, 0);
+
+    bool updated = ANGRY_ALL(g_display_manager.current_display_id == new_did,
+                             g_display_manager.last_display_id == old_did,
+                             g_space_manager.current_space_id == new_sid,
+                             g_space_manager.last_space_id == old_sid);
+    bool signaled = ANGRY_ALL(g_signal_storage.used >= sizeof(struct event_signal),
+                              ((struct event_signal *)g_signal_storage.memory)->type == SIGNAL_DISPLAY_CHANGED);
+
+    struct view *view = table_find(&g_space_manager.view, &new_sid);
+    if (view) {
+        table_remove(&g_space_manager.view, &new_sid);
+        view_destroy(view);
+        free(view);
+    }
+    g_display_manager.current_display_id = saved_current_did;
+    g_display_manager.last_display_id = saved_last_did;
+    g_space_manager.current_space_id = saved_current_sid;
+    g_space_manager.last_space_id = saved_last_sid;
+    g_window_manager.menubar_opacity = saved_opacity;
+    g_mock_active_space = saved_active_space;
+    g_mock_active_display_id_active = false;
+    g_mock_active_display_id_value = 0;
+    g_mock_slsspace_type = -1;
+    g_signal_storage.used = 0;
+    buf_free(g_signal_event[SIGNAL_DISPLAY_CHANGED]);
+    g_signal_event[SIGNAL_DISPLAY_CHANGED] = NULL;
+
+    ANGRY_ASSERT_ALL("DISPLAY_CHANGED must update display and space state and push its signal",
+                     updated,
+                     signaled);
+}
+
 ANGRY_TEST(managesDisplayLabelsSettingAndQueryingAndRemoving) {
     uint32_t did = display_manager_main_display_id();
     display_manager_set_label_for_display(&g_display_manager, did, strdup("lbl_angry_test"));
