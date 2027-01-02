@@ -1,4 +1,5 @@
 extern struct window_manager g_window_manager;
+extern struct process_manager g_process_manager;
 extern struct event_loop g_event_loop;
 extern int g_connection;
 
@@ -51,19 +52,23 @@ bool space_manager_query_spaces_for_display(FILE *rsp, uint32_t did, uint64_t fl
 {
     TIME_FUNCTION;
 
-    int space_count;
+    int space_count = 0;
     uint64_t *space_list = display_space_list(did, &space_count);
-    if (!space_list) return false;
+    if (!space_list) {
+        CFStringRef uuid = display_uuid(did);
+        if (!uuid) return false;
+        CFRelease(uuid);
+    }
 
-    bool first = true;
     fprintf(rsp, "[");
-    for (int i = 0; i < space_count; ++i) {
+    bool first = true;
+    for (int i = 0; space_list && i < space_count; ++i) {
         struct view *view = space_manager_query_view(&g_space_manager, space_list[i]);
         if (!view) continue;
 
         if (!first) fprintf(rsp, ",");
-        first = false;
         view_serialize(rsp, view, flags);
+        first = false;
     }
     fprintf(rsp, "]\n");
 
@@ -78,10 +83,10 @@ bool space_manager_query_spaces_for_displays(FILE *rsp, uint64_t flags)
     uint32_t *display_list = display_manager_query_display_list(&display_count);
     if (!display_list) return false;
 
-    bool did_output = false;
     fprintf(rsp, "[");
+    bool first = true;
     for (int i = 0; i < display_count; ++i) {
-        int space_count;
+        int space_count = 0;
         uint64_t *space_list = display_space_list(display_list[i], &space_count);
         if (!space_list) continue;
 
@@ -89,9 +94,9 @@ bool space_manager_query_spaces_for_displays(FILE *rsp, uint64_t flags)
             struct view *view = space_manager_query_view(&g_space_manager, space_list[j]);
             if (!view) continue;
 
-            if (did_output) fprintf(rsp, ",");
+            if (!first) fprintf(rsp, ",");
             view_serialize(rsp, view, flags);
-            did_output = true;
+            first = false;
         }
     }
     fprintf(rsp, "]\n");
@@ -677,12 +682,16 @@ int space_manager_mission_control_index(uint64_t sid)
     for (int i = 0; i < display_spaces_count; ++i) {
         CFDictionaryRef display_ref = CFArrayGetValueAtIndex(display_spaces_ref, i);
         CFArrayRef spaces_ref = CFDictionaryGetValue(display_ref, CFSTR("Spaces"));
+        if (!spaces_ref) continue;
+
         int spaces_count = CFArrayGetCount(spaces_ref);
 
         for (int j = 0; j < spaces_count; ++j) {
             CFDictionaryRef space_ref = CFArrayGetValueAtIndex(spaces_ref, j);
             CFNumberRef sid_ref = CFDictionaryGetValue(space_ref, CFSTR("ManagedSpaceID"));
             if (!sid_ref) sid_ref = CFDictionaryGetValue(space_ref, CFSTR("id64"));
+            if (!sid_ref) continue;
+
             CFNumberGetValue(sid_ref, CFNumberGetType(sid_ref), &result);
             if (sid == result) goto out;
 
@@ -708,12 +717,16 @@ uint64_t space_manager_mission_control_space(int desktop_id)
     for (int i = 0; i < display_spaces_count; ++i) {
         CFDictionaryRef display_ref = CFArrayGetValueAtIndex(display_spaces_ref, i);
         CFArrayRef spaces_ref = CFDictionaryGetValue(display_ref, CFSTR("Spaces"));
+        if (!spaces_ref) continue;
+
         int spaces_count = CFArrayGetCount(spaces_ref);
 
         for (int j = 0; j < spaces_count; ++j) {
             CFDictionaryRef space_ref = CFArrayGetValueAtIndex(spaces_ref, j);
             CFNumberRef sid_ref = CFDictionaryGetValue(space_ref, CFSTR("ManagedSpaceID"));
             if (!sid_ref) sid_ref = CFDictionaryGetValue(space_ref, CFSTR("id64"));
+            if (!sid_ref) continue;
+
             CFNumberGetValue(sid_ref, CFNumberGetType(sid_ref), &result);
             if (desktop_cnt == desktop_id) goto out;
 
@@ -762,6 +775,8 @@ uint64_t space_manager_prev_space(uint64_t sid)
     for (int i = 0; i < display_spaces_count; ++i) {
         CFDictionaryRef display_ref = CFArrayGetValueAtIndex(display_spaces_ref, i);
         CFArrayRef spaces_ref = CFDictionaryGetValue(display_ref, CFSTR("Spaces"));
+        if (!spaces_ref) continue;
+
         int spaces_count = CFArrayGetCount(spaces_ref);
 
         for (int j = 0; j < spaces_count; ++j) {
@@ -793,6 +808,8 @@ uint64_t space_manager_next_space(uint64_t sid)
     for (int i = 0; i < display_spaces_count; ++i) {
         CFDictionaryRef display_ref = CFArrayGetValueAtIndex(display_spaces_ref, i);
         CFArrayRef spaces_ref = CFDictionaryGetValue(display_ref, CFSTR("Spaces"));
+        if (!spaces_ref) continue;
+
         int spaces_count = CFArrayGetCount(spaces_ref);
 
         for (int j = 0; j < spaces_count; ++j) {
@@ -1109,6 +1126,30 @@ enum space_op_error space_manager_move_space_to_space(uint64_t acting_sid, uint6
     return success ? SPACE_OP_ERROR_SUCCESS : SPACE_OP_ERROR_SCRIPTING_ADDITION;
 }
 
+static uint64_t space_manager_display_neighbor_space(uint64_t sid, uint32_t did)
+{
+    int space_count;
+    uint64_t *space_list = display_space_list(did, &space_count);
+    if (!space_list) return 0;
+
+    uint64_t prev_sid = 0;
+    for (int i = 0; i < space_count; ++i) {
+        if (space_list[i] == sid) {
+            if (prev_sid) return prev_sid;
+
+            for (int j = i + 1; j < space_count; ++j) {
+                if (space_is_user(space_list[j])) return space_list[j];
+            }
+
+            return 0;
+        }
+
+        if (space_is_user(space_list[i])) prev_sid = space_list[i];
+    }
+
+    return 0;
+}
+
 enum space_op_error space_manager_move_space_to_display(struct space_manager *sm, uint64_t sid, uint32_t did)
 {
     bool is_in_mc = mission_control_is_active();
@@ -1132,7 +1173,15 @@ enum space_op_error space_manager_move_space_to_display(struct space_manager *sm
 
     bool focus_space = sid == space_manager_active_space();
 
-    if (scripting_addition_move_space_to_display(sid, d_sid,  focus_space ? space_manager_prev_space(sid) : 0, focus_space ? 1 : 0)) {
+    //
+    // NOTE: a visible space must be replaced on its display before the move, even when it is
+    // not focused. Otherwise the WindowServer keeps it shown on the destination display next
+    // to that display's current space, and its menubar stays on screen above the real one.
+    //
+
+    uint64_t replacement_sid = space_is_visible(sid) ? space_manager_display_neighbor_space(sid, s_did) : 0;
+
+    if (scripting_addition_move_space_to_display(sid, d_sid, replacement_sid, focus_space ? 1 : 0)) {
         space_manager_mark_view_invalid(sm, sid);
         if (focus_space) {
             space_manager_focus_space(sid);
@@ -1375,7 +1424,9 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
     if (by_user) {
         __atomic_store_n(&g_mission_control_user_space_focus_time, now, __ATOMIC_RELEASE);
     }
-    if (!window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, sid, 1, 0)) {
+
+    bool has_focusable_window = window_manager_find_focusable_window_on_space(&g_window_manager, sid) != NULL;
+    if (!has_focusable_window) {
         __atomic_store_n(&__last_empty_space_focus_time, now, __ATOMIC_RELEASE);
     }
 
@@ -1383,6 +1434,15 @@ static enum space_op_error space_manager_focus_space_internal(uint64_t sid, bool
     if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration, g_space_manager.space_animation)) {
         if (cur_did != new_did) {
             display_manager_focus_display(new_did, sid);
+        } else if (!has_focusable_window) {
+            //
+            // NOTE: a same-display switch only swaps the visible space; it never changes the
+            // frontmost application. If the destination space has no focusable window (sticky
+            // windows such as an Arc PiP are skipped), the previously frontmost application
+            // keeps its key window on the old space, and macOS bounces back to it. Drop the
+            // front process to Finder with no key window so we land on the empty space instead.
+            //
+            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
         }
     } else {
         if (!space_manager_focus_space_using_gesture(new_did, sid)) return SPACE_OP_ERROR_SCRIPTING_ADDITION;
@@ -1428,13 +1488,19 @@ enum space_op_error space_manager_switch_space(uint64_t sid)
         return result;
     }
 
-    __atomic_store_n(&__last_space_change_time, read_os_timer(), __ATOMIC_RELEASE);
-    if (!window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, sid, 1, 0)) {
-        __atomic_store_n(&__last_empty_space_focus_time, read_os_timer(), __ATOMIC_RELEASE);
+    uint64_t now = read_os_timer();
+    __atomic_store_n(&__last_space_change_time, now, __ATOMIC_RELEASE);
+
+    bool has_focusable_window = window_manager_find_focusable_window_on_space(&g_window_manager, sid) != NULL;
+    if (!has_focusable_window) {
+        __atomic_store_n(&__last_empty_space_focus_time, now, __ATOMIC_RELEASE);
     }
 
     bool disable_sa = getenv("YABAI_DISABLE_SA") != NULL || getenv("YABAI_SIMULATE_SIP_ON") != NULL;
     if (!disable_sa && scripting_addition_focus_space(sid, g_space_manager.space_animation_duration, g_space_manager.space_animation)) {
+        if (!has_focusable_window) {
+            _SLPSSetFrontProcessWithOptions(&g_process_manager.finder_psn, 0, kCPSNoWindows);
+        }
         return SPACE_OP_ERROR_SUCCESS;
     }
 

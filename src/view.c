@@ -794,11 +794,12 @@ static struct view *window_node_find_view(struct window_node *node)
 }
 
 //
-// NOTE: Another window zoomed to a parent (or the root) of this node covers it,
-// and an indicator beside a hidden stack would be misleading.
+// NOTE: Another window zoomed to a parent (or the root) of this node covers it.
+// A zoom that is not shown, such as a scroll column that fills the layout instead
+// of covering its neighbours, does not.
 //
 
-static bool window_node_is_covered_by_zoom(struct view *view, struct window_node *node)
+static bool window_node_is_occluded_by_zoom(struct view *view, struct window_node *node)
 {
     for (struct window_node *leaf = window_node_find_first_leaf(view->root); leaf; leaf = window_node_find_next_leaf(leaf)) {
         struct window_node *zoom = window_node_shown_zoom(leaf);
@@ -824,7 +825,7 @@ static bool stack_indicator_frame(struct view *view, struct window_node *node, C
     struct window_node *target = zoom ? zoom : node;
     struct area area = target->area;
     if (area.h <= 0) return false;
-    if (window_node_is_covered_by_zoom(view, node)) return false;
+    if (window_node_is_occluded_by_zoom(view, node)) return false;
 
     bool icons = g_window_manager.stack_indicator_style == STACK_INDICATOR_STYLE_ICONS;
     int min_padding = icons ? STACK_INDICATOR_ICON_MIN_PADDING : STACK_INDICATOR_MIN_PADDING;
@@ -3473,23 +3474,33 @@ static inline int area_distance_in_direction(struct area *r1, CGPoint r1_max, st
     return INT_MAX;
 }
 
-struct window_node *view_find_window_node_in_direction(struct view *view, struct window_node *source, int direction)
+static struct window_node *view_find_window_node_in_direction_with_window_list(struct view *view, struct window_node *source, int direction, uint32_t *window_list, int window_count)
 {
-    int window_count;
-    uint32_t *window_list = space_window_list(view->sid, &window_count, false);
-    if (!window_list) return NULL;
-
     int best_distance = INT_MAX;
     int best_rank = INT_MAX;
     struct window_node *best_node = NULL;
-    CGPoint source_area_max = area_max_point(source->area);
+
+    //
+    // NOTE: a zoomed column in the scroll layout fills the row and moves its neighbours
+    // aside, so it does not cover them. BSP and accordion zooms do cover their neighbours.
+    //
+
+    bool respects_zoom = view->layout != VIEW_SCROLL;
+    struct window_node *source_zoom = respects_zoom ? window_node_shown_zoom(source) : NULL;
+    struct area source_area = source_zoom ? source_zoom->area : source->area;
+    CGPoint source_area_max = area_max_point(source_area);
 
     for (struct window_node *target = window_node_find_first_leaf(view->root); target; target = window_node_find_next_leaf(target)) {
         if (source == target) continue;
 
-        CGPoint target_area_max = area_max_point(target->area);
-        if (area_is_in_direction(&source->area, source_area_max, &target->area, target_area_max, direction)) {
-            int distance = area_distance_in_direction(&source->area, source_area_max, &target->area, target_area_max, direction);
+        struct window_node *target_zoom = respects_zoom ? window_node_shown_zoom(target) : NULL;
+        if (target_zoom == view->root) return target;
+        if (respects_zoom && window_node_is_occluded_by_zoom(view, target)) continue;
+
+        struct area target_area = target_zoom ? target_zoom->area : target->area;
+        CGPoint target_area_max = area_max_point(target_area);
+        if (area_is_in_direction(&source_area, source_area_max, &target_area, target_area_max, direction)) {
+            int distance = area_distance_in_direction(&source_area, source_area_max, &target_area, target_area_max, direction);
             int rank = window_manager_find_rank_of_window_in_list(target->window_order[0], window_list, window_count);
             if ((distance < best_distance) || (distance == best_distance && rank < best_rank)) {
                 best_node = target;
@@ -3500,6 +3511,15 @@ struct window_node *view_find_window_node_in_direction(struct view *view, struct
     }
 
     return best_node;
+}
+
+struct window_node *view_find_window_node_in_direction(struct view *view, struct window_node *source, int direction)
+{
+    int window_count;
+    uint32_t *window_list = space_window_list(view->sid, &window_count, false);
+    if (!window_list) return NULL;
+
+    return view_find_window_node_in_direction_with_window_list(view, source, direction, window_list, window_count);
 }
 
 struct window_node *view_find_window_node(struct view *view, uint32_t window_id)

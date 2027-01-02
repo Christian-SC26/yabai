@@ -160,6 +160,10 @@ Global Settings
     'all':  Apply the given padding to all spaces regardless of their display. +
     'off':  Do not apply any special padding.
 
+*notch* ['<BOOL_SEL>']::
+    Reserve the camera-notch row when the menu bar is hidden, so tiled windows stay below it. Turn it off to let windows use that row while the menu bar is hidden. +
+    Default: 'on'.
+
 *menubar_opacity* ['<FLOAT_SEL>']::
     Changes the transparency of the macOS menubar. +
     If the value is 0.0, the menubar will no longer respond to mouse-events, effectively hiding the menubar permanently. +
@@ -1097,11 +1101,11 @@ EVENT
     Passes four arguments: $YABAI_SPACE_ID, $YABAI_SPACE_INDEX, $YABAI_RECENT_SPACE_ID, $YABAI_RECENT_SPACE_INDEX
 
 *display_added*::
-    Triggered when a new display has been added. +
+    Triggered when a new display has been added, or stops mirroring another one. +
     Passes two arguments: $YABAI_DISPLAY_ID, $YABAI_DISPLAY_INDEX
 
 *display_removed*::
-    Triggered when a display has been removed. +
+    Triggered when a display has been removed, or starts mirroring another one. +
     Passes one argument: $YABAI_DISPLAY_ID
 
 *display_moved*::

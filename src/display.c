@@ -9,6 +9,11 @@ static DISPLAY_EVENT_HANDLER(display_handler)
         event_loop_post(&g_event_loop, DISPLAY_ADDED, (void *)(intptr_t) did, 0);
     } else if (flags & kCGDisplayRemoveFlag) {
         event_loop_post(&g_event_loop, DISPLAY_REMOVED, (void *)(intptr_t) did, 0);
+    } else if ((flags & kCGDisplayMirrorFlag) && CGDisplayMirrorsDisplay(did) != kCGNullDirectDisplay) {
+        // A display that mirrors another one has no Spaces, as if it were gone.
+        event_loop_post(&g_event_loop, DISPLAY_REMOVED, (void *)(intptr_t) did, 0);
+    } else if (flags & kCGDisplayUnMirrorFlag) {
+        event_loop_post(&g_event_loop, DISPLAY_ADDED, (void *)(intptr_t) did, 0);
     } else if (flags & kCGDisplayMovedFlag) {
         event_loop_post(&g_event_loop, DISPLAY_MOVED, (void *)(intptr_t) did, 0);
     } else if (flags & kCGDisplayDesktopShapeChangedFlag) {
@@ -75,7 +80,7 @@ void display_serialize(FILE *rsp, uint32_t did, uint64_t flags)
         uint64_t *space_list = display_space_list(did, &count);
 
         fprintf(rsp, "\t\"spaces\":[");
-        if (space_list) {
+        if (space_list && count > 0) {
             int first_mci = space_manager_mission_control_index(space_list[0]);
             for (int i = 0; i < count; ++i) {
                 if (i < count - 1) {
@@ -138,7 +143,7 @@ CGRect display_bounds_constrained(uint32_t did, bool ignore_external_bar)
     }
 
     if (display_manager_menu_bar_hidden()) {
-        int notch_height = workspace_display_notch_height(did);
+        int notch_height = g_display_manager.notch ? workspace_display_notch_height(did) : 0;
         if (notch_height > effective_ext_top_padding) {
              frame.origin.y    += (notch_height - effective_ext_top_padding);
              frame.size.height -= (notch_height - effective_ext_top_padding);
@@ -187,6 +192,25 @@ inline uint64_t display_space_id(uint32_t did)
     return sid;
 }
 
+static inline CFNumberRef display_space_ref_id(CFDictionaryRef space_ref)
+{
+    CFNumberRef sid_ref = CFDictionaryGetValue(space_ref, CFSTR("ManagedSpaceID"));
+    if (!sid_ref) sid_ref = CFDictionaryGetValue(space_ref, CFSTR("id64"));
+    return sid_ref;
+}
+
+static inline int display_space_list_valid_count(CFArrayRef spaces_ref)
+{
+    int result = 0;
+    int spaces_count = CFArrayGetCount(spaces_ref);
+
+    for (int j = 0; j < spaces_count; ++j) {
+        if (display_space_ref_id(CFArrayGetValueAtIndex(spaces_ref, j))) ++result;
+    }
+
+    return result;
+}
+
 int display_space_count(uint32_t did)
 {
     int space_count = 0;
@@ -201,10 +225,10 @@ int display_space_count(uint32_t did)
     for (int i = 0; i < display_spaces_count; ++i) {
         CFDictionaryRef display_ref = CFArrayGetValueAtIndex(display_spaces_ref, i);
         CFStringRef identifier = CFDictionaryGetValue(display_ref, CFSTR("Display Identifier"));
-        if (!CFEqual(uuid, identifier)) continue;
+        if (!identifier || !CFEqual(uuid, identifier)) continue;
 
         CFArrayRef spaces_ref = CFDictionaryGetValue(display_ref, CFSTR("Spaces"));
-        space_count = CFArrayGetCount(spaces_ref);
+        if (spaces_ref) space_count = display_space_list_valid_count(spaces_ref);
         break;
     }
 
@@ -217,6 +241,8 @@ out:
 
 uint64_t *display_space_list(uint32_t did, int *count)
 {
+    *count = 0;
+
     uint64_t *space_list = NULL;
 
     CFStringRef uuid = display_uuid(did);
@@ -229,19 +255,29 @@ uint64_t *display_space_list(uint32_t did, int *count)
     for (int i = 0; i < display_spaces_count; ++i) {
         CFDictionaryRef display_ref = CFArrayGetValueAtIndex(display_spaces_ref, i);
         CFStringRef identifier = CFDictionaryGetValue(display_ref, CFSTR("Display Identifier"));
-        if (!CFEqual(uuid, identifier)) continue;
+        if (!identifier || !CFEqual(uuid, identifier)) continue;
+
+        //
+        // NOTE: while displays re-probe at wake an entry can lack its space list or ids.
+        // Callers concatenate the lists of several displays in the linear allocator, so
+        // allocate exactly the spaces that are written. A slot left unwritten would read
+        // as a stale space id.
+        //
 
         CFArrayRef spaces_ref = CFDictionaryGetValue(display_ref, CFSTR("Spaces"));
-        int spaces_count = CFArrayGetCount(spaces_ref);
+        if (!spaces_ref) continue;
 
-        space_list = ts_alloc_list(uint64_t, spaces_count);
-        *count = spaces_count;
+        int spaces_count = CFArrayGetCount(spaces_ref);
+        int valid_count = display_space_list_valid_count(spaces_ref);
+        if (!valid_count) continue;
+
+        space_list = ts_alloc_list(uint64_t, valid_count);
+        *count = 0;
 
         for (int j = 0; j < spaces_count; ++j) {
-            CFDictionaryRef space_ref = CFArrayGetValueAtIndex(spaces_ref, j);
-            CFNumberRef sid_ref = CFDictionaryGetValue(space_ref, CFSTR("ManagedSpaceID"));
-            if (!sid_ref) sid_ref = CFDictionaryGetValue(space_ref, CFSTR("id64"));
-            CFNumberGetValue(sid_ref, CFNumberGetType(sid_ref), &space_list[j]);
+            CFNumberRef sid_ref = display_space_ref_id(CFArrayGetValueAtIndex(spaces_ref, j));
+            if (!sid_ref) continue;
+            CFNumberGetValue(sid_ref, CFNumberGetType(sid_ref), &space_list[(*count)++]);
         }
     }
 

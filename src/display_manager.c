@@ -96,10 +96,20 @@ CFStringRef display_manager_active_display_uuid(void)
 uint32_t display_manager_active_display_id(void)
 {
     CFStringRef uuid = display_manager_active_display_uuid();
-    assert(uuid);
+    uint32_t result = 0;
 
-    uint32_t result = display_id(uuid);
-    CFRelease(uuid);
+    if (uuid) {
+        result = display_id(uuid);
+        CFRelease(uuid);
+    }
+
+    //
+    // NOTE: while displays re-probe at wake there can be no menu-bar display.
+    // Keep the last known display instead of crashing.
+    //
+
+    if (!result) result = g_display_manager.current_display_id;
+    if (!result) result = display_manager_main_display_id();
 
     return result;
 }
@@ -360,7 +370,7 @@ bool display_manager_active_display_is_animating(void)
         workspace_is_macos_ventura())
     {
         CFStringRef uuid = display_manager_active_display_uuid();
-        assert(uuid);
+        if (!uuid) return false;
 
         bool result = SLSManagedDisplayIsAnimating(g_connection, uuid);
         CFRelease(uuid);
@@ -530,7 +540,7 @@ void display_manager_set_active_display_id(uint32_t did)
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 void display_manager_focus_display(uint32_t did, uint64_t sid)
 {
-    struct window *window = window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, sid, 1, 0);
+    struct window *window = window_manager_find_focusable_window_on_space(&g_window_manager, sid);
     if (window) {
         window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
         window_manager_center_mouse(&g_window_manager, window);
@@ -577,5 +587,6 @@ bool display_manager_begin(struct display_manager *dm)
     dm->mode = EXTERNAL_BAR_OFF;
     dm->top_padding = 0;
     dm->bottom_padding = 0;
+    dm->notch = true;
     return CGDisplayRegisterReconfigurationCallback(display_handler, NULL) == kCGErrorSuccess;
 }

@@ -766,8 +766,10 @@ CFStringRef SLSCopyManagedDisplayForWindow(int cid, uint32_t wid)
 }
 
 static uint32_t g_mock_managed_display_spaces_mode;
+static CFArrayRef g_mock_managed_display_spaces;
 CFArrayRef SLSCopyManagedDisplaySpaces(int cid)
 {
+    if (g_mock_managed_display_spaces) return CFRetain(g_mock_managed_display_spaces);
     if (g_mock_managed_display_spaces_mode) {
         if (g_mock_managed_display_spaces_mode == 1) return NULL;
         if (g_mock_managed_display_spaces_mode == 2) return CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
@@ -815,6 +817,33 @@ CFArrayRef SLSCopyManagedDisplaySpaces(int cid)
     static real_fn r = NULL;
     if (!r) r = (real_fn)dlsym(RTLD_NEXT, "SLSCopyManagedDisplaySpaces");
     return r ? r(cid) : NULL;
+}
+
+static CFArrayRef angry_make_display_spaces(CFStringRef identifier, CFArrayRef spaces)
+{
+    CFMutableDictionaryRef display = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (identifier) CFDictionarySetValue(display, CFSTR("Display Identifier"), identifier);
+    if (spaces) CFDictionarySetValue(display, CFSTR("Spaces"), spaces);
+
+    CFArrayRef result = CFArrayCreate(NULL, (const void **)&display, 1, &kCFTypeArrayCallBacks);
+    CFRelease(display);
+    return result;
+}
+
+static CFArrayRef angry_make_display_space_ids(const uint64_t *ids, int count)
+{
+    CFMutableArrayRef spaces = CFArrayCreateMutable(NULL, count, &kCFTypeArrayCallBacks);
+    for (int i = 0; i < count; ++i) {
+        CFMutableDictionaryRef space = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        if (ids[i]) {
+            CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &ids[i]);
+            CFDictionarySetValue(space, i % 2 ? CFSTR("id64") : CFSTR("ManagedSpaceID"), number);
+            CFRelease(number);
+        }
+        CFArrayAppendValue(spaces, space);
+        CFRelease(space);
+    }
+    return spaces;
 }
 
 //
@@ -2332,7 +2361,17 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(discardsUnobservedOpenMenuCountAfterGrace) \
     ANGRY_ENTRY(restoresFfmModeWhenMenuResetClearsStaleCount) \
     ANGRY_ENTRY(rejectsWindowRefreshWithExtraArguments) \
-    ANGRY_ENTRY(queuesUntrackedWindowsOnWindowRefreshWithoutFocusedWindow)
+    ANGRY_ENTRY(queuesUntrackedWindowsOnWindowRefreshWithoutFocusedWindow) \
+    ANGRY_ENTRY(postsMirrorChangesAsDisplayRemovedAndAdded) \
+    ANGRY_ENTRY(guardsDisplaySpaceQueriesAndCompactsMissingIds) \
+    ANGRY_ENTRY(selectsZoomedWindowAtItsVisibleAreaAndSkipsOccludedSiblings) \
+    ANGRY_ENTRY(findsFullscreenZoomedWindowAndStopsDirectionalFocusFromIt) \
+    ANGRY_ENTRY(keepsScrollColumnsNavigableThroughZoomedColumn) \
+    ANGRY_ENTRY(treatsAccordionZoomAsCoveringLayoutOnlyWhileShown) \
+    ANGRY_ENTRY(emitsValidJsonForEmptyAndPartialDisplaySpaceLists) \
+    ANGRY_ENTRY(selectsSameDisplayNeighborSpaceForVisibleSpaceReplacement) \
+    ANGRY_ENTRY(skipsStickyAndIneligibleWindowsWhenFindingFocusableWindow) \
+    ANGRY_ENTRY(configuresNotchReservationAndRejectsUnknownValue)
 
 static struct test {
     char *name;
@@ -2385,6 +2424,10 @@ static void tests_reset_shared_state(void)
     g_mock_window_space_count = 0;
     g_mock_spaces_for_windows_malformed = false;
     g_mock_window_owner_count = 0;
+    if (g_mock_managed_display_spaces) {
+        CFRelease(g_mock_managed_display_spaces);
+        g_mock_managed_display_spaces = NULL;
+    }
     g_mock_mouse_event_count = 0;
     g_mock_no_displays = false;
     g_mock_display_lists_active = false;

@@ -82,6 +82,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_MOUSE_LIVE_RESIZE     "mouse_live_resize"
 #define COMMAND_CONFIG_FOCUS_LOOP            "focus_loop"
 #define COMMAND_CONFIG_EXTERNAL_BAR          "external_bar"
+#define COMMAND_CONFIG_NOTCH                 "notch"
 #define COMMAND_CONFIG_SKIP_SPACE_ANIMATION  "skip_window_focus_animation"
 #define COMMAND_CONFIG_FOCUS_RESTORE         "focus_restore"
 #define COMMAND_CONFIG_HIDDEN_FLOAT_FOLLOW   "window_hidden_float_follows_space"
@@ -2310,6 +2311,19 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 } else {
                     daemon_fail(rsp, "unknown mode '%s' specified in value '%.*s' given to command '%.*s' for domain '%.*s'\n", mode, value.length, value.text, command.length, command.text, domain.length, domain.text);
                 }
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_NOTCH)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_display_manager.notch]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_display_manager.notch = false;
+                space_manager_mark_spaces_invalid(&g_space_manager);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_display_manager.notch = true;
+                space_manager_mark_spaces_invalid(&g_space_manager);
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }

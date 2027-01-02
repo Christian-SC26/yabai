@@ -593,6 +593,30 @@ ANGRY_TEST(findsRankOfWindowInWindowList)
     ANGRY_ASSERT(rank == 1, "expected window 102 to have rank 1");
 }
 
+ANGRY_TEST(skipsStickyAndIneligibleWindowsWhenFindingFocusableWindow)
+{
+    struct window missing = { .id = 9301 };
+    struct window ineligible = { .id = 9302, .is_root = true, .is_eligible = false };
+    struct window sticky = { .id = 9303, .is_root = true, .is_eligible = true, .rule_flags = WINDOW_RULE_MANAGED, .flags = WINDOW_STICKY };
+    struct window focusable = { .id = 9304, .is_root = true, .is_eligible = true, .rule_flags = WINDOW_RULE_MANAGED };
+
+    g_mock_active_space = 0x7E573001ULL;
+    angry_place_window(focusable.id, g_mock_active_space);
+    table_add(&g_window_manager.window, &ineligible.id, &ineligible);
+    table_add(&g_window_manager.window, &sticky.id, &sticky);
+    table_add(&g_window_manager.window, &focusable.id, &focusable);
+
+    uint32_t window_list[] = { missing.id, ineligible.id, sticky.id, focusable.id };
+    struct window *result = window_manager_find_focusable_window_in_list(&g_window_manager, window_list, array_count(window_list));
+
+    table_remove(&g_window_manager.window, &ineligible.id);
+    table_remove(&g_window_manager.window, &sticky.id);
+    table_remove(&g_window_manager.window, &focusable.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT(result == &focusable, "expected focusable window lookup to skip missing, ineligible and sticky windows");
+}
+
 ANGRY_TEST(createsWindowProxySkippingNullImage)
 {
     struct window_proxy proxy = { .image = NULL };

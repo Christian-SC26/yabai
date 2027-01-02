@@ -170,6 +170,7 @@ struct window *window_manager_find_window_on_space_by_rank_filtering_window(stru
 bool window_manager_restore_space_focus(struct window_manager *wm, uint64_t sid, uint32_t wid, uint32_t exclude_wid);
 void window_manager_record_last_focused_window(uint32_t wid);
 uint32_t window_manager_focus_restore_wid(uint64_t sid, uint32_t outgoing_wid);
+struct window *window_manager_find_focusable_window_on_space(struct window_manager *wm, uint64_t sid);
 struct window *window_manager_find_window_at_point_filtering_window(struct window_manager *wm, CGPoint point, uint32_t filter_wid);
 struct window *window_manager_find_window_at_point(struct window_manager *wm, CGPoint point);
 struct window *window_manager_find_window_below_cursor(struct window_manager *wm);

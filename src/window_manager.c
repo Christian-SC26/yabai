@@ -1558,6 +1558,29 @@ bool window_manager_restore_space_focus(struct window_manager *wm, uint64_t sid,
     return window != NULL;
 }
 
+static struct window *window_manager_find_focusable_window_in_list(struct window_manager *wm, uint32_t *window_list, int count)
+{
+    for (int i = 0; i < count; ++i) {
+        struct window *window = window_manager_find_window(wm, window_list[i]);
+        if (!window) continue;
+        if (!window_manager_is_window_eligible(window)) continue;
+        if (window_check_flag(window, WINDOW_STICKY) || window_is_sticky(window->id)) continue;
+
+        return window;
+    }
+
+    return NULL;
+}
+
+struct window *window_manager_find_focusable_window_on_space(struct window_manager *wm, uint64_t sid)
+{
+    int count;
+    uint32_t *window_list = space_window_list(sid, &count, false);
+    if (!window_list) return NULL;
+
+    return window_manager_find_focusable_window_in_list(wm, window_list, count);
+}
+
 static inline bool window_manager_window_connection_is_jankyborders(int window_cid)
 {
     static char process_name[PROC_PIDPATHINFO_MAXSIZE];
