@@ -108,6 +108,40 @@ ANGRY_TEST(returnsCachedMissionControlStateWhenCalledWithinFiftyMilliseconds) {
     ANGRY_ASSERT(mission_control_is_active(), "expected a second check right after the first to reuse its answer");
 }
 
+ANGRY_TEST(expiresPendingGestureBeforeMissionControlCheck) {
+    extern volatile bool __pending_gesture;
+    extern volatile uint64_t __pending_gesture_time;
+    extern volatile uint64_t __last_gesture_time;
+    uint64_t saved_gesture = __last_gesture_time;
+
+    g_mock_menu_window_list_active = true;
+    g_mock_menu_window_count = 0;
+    g_mission_control_mode = MISSION_CONTROL_MODE_SHOW;
+    g_mission_control_active_cache.cached_state = true;
+    g_mission_control_active_cache.last_check_time = 0;
+    g_mission_control_active_cache.absent_start_time = read_os_timer() - read_os_freq();
+    __atomic_store_n(&__last_gesture_time, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, read_os_timer() - read_os_freq() * 4, __ATOMIC_RELEASE);
+
+    mission_control_is_active();
+
+    bool cleared = !__atomic_load_n(&__pending_gesture, __ATOMIC_RELAXED);
+    bool exit_posted = __atomic_load_n(&g_mission_control_posted_exit, __ATOMIC_RELAXED) &&
+                       angry_last_posted_event()->type == MISSION_CONTROL_EXIT;
+
+    __atomic_store_n(&__last_gesture_time, saved_gesture, __ATOMIC_RELEASE);
+    __atomic_store_n(&__pending_gesture_time, 0, __ATOMIC_RELEASE);
+    g_mission_control_mode = MISSION_CONTROL_MODE_INACTIVE;
+    __atomic_store_n(&g_mission_control_posted_exit, false, __ATOMIC_RELEASE);
+    g_mock_menu_window_list_active = false;
+    g_mock_menu_window_count = 0;
+
+    ANGRY_ASSERT_ALL("expected an expired pending swipe to stop keeping Mission Control active",
+                     cleared,
+                     exit_posted);
+}
+
 ANGRY_TEST(mapsMissionControlModesToExpectedStringRepresentations) {
     bool match = ANGRY_ALL(string_equals(mission_control_mode_str[MISSION_CONTROL_MODE_INACTIVE], "inactive"), string_equals(mission_control_mode_str[MISSION_CONTROL_MODE_SHOW], "show"), string_equals(mission_control_mode_str[MISSION_CONTROL_MODE_SHOW_ALL_WINDOWS], "show-all-windows"), string_equals(mission_control_mode_str[MISSION_CONTROL_MODE_SHOW_FRONT_WINDOWS], "show-front-windows"), string_equals(mission_control_mode_str[MISSION_CONTROL_MODE_SHOW_DESKTOP], "show-desktop"));
     ANGRY_ASSERT(match, "mission_control_mode_str contains incorrect string mappings");

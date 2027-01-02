@@ -105,6 +105,13 @@ bool workspace_application_is_observable(struct process *process)
     NSRunningApplication *application = __atomic_load_n(&process->ns_application, __ATOMIC_RELAXED);
     if (application) {
         process->policy = [application activationPolicy];
+
+        // CursorUIViewService can be reported as a regular application despite being a background XPC service.
+        // Its AX server does not answer window-id requests.
+        if ([[application bundleIdentifier] isEqualToString:@"com.apple.TextInputUI.xpc.CursorUIViewService"]) {
+            return false;
+        }
+
         return process->policy == NSApplicationActivationPolicyRegular;
     } else {
         process->policy = NSApplicationActivationPolicyProhibited;

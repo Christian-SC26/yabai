@@ -101,6 +101,7 @@ bool event_loop_perform_sync(struct event_loop *event_loop, bool (*function)(voi
 void update_window_notifications(void);
 void event_loop_reset_open_menus(void);
 void event_loop_cancel_ffm_delay(void);
+bool event_loop_pending_gesture_active(void);
 
 #endif
 

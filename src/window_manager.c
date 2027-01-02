@@ -255,7 +255,6 @@ static void window_manager_restart_mouse_handler(enum ffm_mode mode, uint8_t scr
     if (mode != FFM_DISABLED || edge_switch) mask |= MOUSE_EVENT_MASK_FFM;
     if (scroll_modifier != MOUSE_MOD_NONE)   mask |= MOUSE_EVENT_MASK_SCROLL;
 
-    event_loop_reset_open_menus();
     mouse_handler_end(&g_mouse_state);
     mouse_handler_begin(&g_mouse_state, mask);
 }
@@ -263,6 +262,7 @@ static void window_manager_restart_mouse_handler(enum ffm_mode mode, uint8_t scr
 void window_manager_set_focus_follows_mouse(struct window_manager *wm, enum ffm_mode mode)
 {
     event_loop_cancel_ffm_delay();
+    event_loop_reset_open_menus();
     __atomic_store_n(&g_mouse_state.ffm_enabled, mode != FFM_DISABLED, __ATOMIC_RELEASE);
     window_manager_restart_mouse_handler(mode, __atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED), wm->scroll_edge_switch);
     wm->ffm_mode = mode;
@@ -275,6 +275,7 @@ void window_manager_set_scroll_edge_switch(struct window_manager *wm, bool enabl
     __atomic_store_n(&g_mouse_state.edge_switch_enabled, enabled, __ATOMIC_RELEASE);
 
     if (was_enabled != enabled && wm->ffm_mode == FFM_DISABLED) {
+        event_loop_reset_open_menus();
         window_manager_restart_mouse_handler(wm->ffm_mode, __atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED), enabled);
     }
 }
@@ -284,7 +285,10 @@ void window_manager_set_mouse_scroll_modifier(struct window_manager *wm, uint8_t
     bool was_enabled = __atomic_load_n(&g_mouse_state.scroll_modifier, __ATOMIC_RELAXED) != MOUSE_MOD_NONE;
     bool is_enabled  = modifier != MOUSE_MOD_NONE;
 
-    if (was_enabled != is_enabled) window_manager_restart_mouse_handler(wm->ffm_mode, modifier, wm->scroll_edge_switch);
+    if (was_enabled != is_enabled) {
+        event_loop_reset_open_menus();
+        window_manager_restart_mouse_handler(wm->ffm_mode, modifier, wm->scroll_edge_switch);
+    }
     __atomic_store_n(&g_mouse_state.scroll_modifier, modifier, __ATOMIC_RELAXED);
 }
 
@@ -563,24 +567,40 @@ enum window_op_error window_manager_resize_window_relative(struct window_manager
     return WINDOW_OP_ERROR_SUCCESS;
 }
 
-void window_manager_move_window(struct window *window, float x, float y)
+static AXError window_manager_move_window_internal(struct window *window, float x, float y)
 {
     CGPoint position = CGPointMake(x, y);
     CFTypeRef position_ref = AXValueCreate(kAXValueTypeCGPoint, (void *) &position);
-    if (!position_ref) return;
+    if (!position_ref) return kAXErrorFailure;
 
-    AXUIElementSetAttributeValue(window->ref, kAXPositionAttribute, position_ref);
+    AXError result = AXUIElementSetAttributeValue(window->ref, kAXPositionAttribute, position_ref);
     CFRelease(position_ref);
+    return result;
+}
+
+void window_manager_move_window(struct window *window, float x, float y)
+{
+    if (window_manager_move_window_internal(window, x, y) == kAXErrorInvalidUIElement && window_refresh_ax_reference(window)) {
+        window_manager_move_window_internal(window, x, y);
+    }
+}
+
+static AXError window_manager_resize_window_internal(struct window *window, float width, float height)
+{
+    CGSize size = CGSizeMake(width, height);
+    CFTypeRef size_ref = AXValueCreate(kAXValueTypeCGSize, (void *) &size);
+    if (!size_ref) return kAXErrorFailure;
+
+    AXError result = AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+    CFRelease(size_ref);
+    return result;
 }
 
 void window_manager_resize_window(struct window *window, float width, float height)
 {
-    CGSize size = CGSizeMake(width, height);
-    CFTypeRef size_ref = AXValueCreate(kAXValueTypeCGSize, (void *) &size);
-    if (!size_ref) return;
-
-    AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
-    CFRelease(size_ref);
+    if (window_manager_resize_window_internal(window, width, height) == kAXErrorInvalidUIElement && window_refresh_ax_reference(window)) {
+        window_manager_resize_window_internal(window, width, height);
+    }
 }
 
 #pragma clang diagnostic push
@@ -1055,9 +1075,9 @@ void window_manager_animate_window(struct window_capture capture)
     }
 }
 
-void window_manager_set_window_frame(struct window *window, float x, float y, float width, float height)
+static AXError window_manager_set_window_frame_internal(struct window *window, float x, float y, float width, float height)
 {
-    if (!window || !window->application) return;
+    AXError result = kAXErrorSuccess;
     //
     // NOTE(asmvik): Attempting to check the window frame cache to prevent unnecessary movement and resize calls to the AX API
     // is not reliable because it is possible to perform operations that should be applied, at a higher rate than the AX API events
@@ -1076,19 +1096,35 @@ void window_manager_set_window_frame(struct window *window, float x, float y, fl
         CFTypeRef size_ref = AXValueCreate(kAXValueTypeCGSize, (void *) &size);
 
         // NOTE(asmvik): Due to macOS constraints (visible screen-area), we might need to resize the window *before* moving it.
-        if (size_ref) AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+        if (size_ref) {
+            AXError r = AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+            if (result == kAXErrorSuccess) result = r;
+        }
 
         if (position_ref) {
-            AXUIElementSetAttributeValue(window->ref, kAXPositionAttribute, position_ref);
+            AXError r = AXUIElementSetAttributeValue(window->ref, kAXPositionAttribute, position_ref);
+            if (result == kAXErrorSuccess) result = r;
             CFRelease(position_ref);
         }
 
         // NOTE(asmvik): Due to macOS constraints (visible screen-area), we might need to resize the window *after* moving it.
         if (size_ref) {
-            AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+            AXError r = AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+            if (result == kAXErrorSuccess) result = r;
             CFRelease(size_ref);
         }
     });
+
+    return result;
+}
+
+void window_manager_set_window_frame(struct window *window, float x, float y, float width, float height)
+{
+    if (!window || !window->application) return;
+
+    if (window_manager_set_window_frame_internal(window, x, y, width, height) == kAXErrorInvalidUIElement && window_refresh_ax_reference(window)) {
+        window_manager_set_window_frame_internal(window, x, y, width, height);
+    }
 }
 
 bool window_manager_set_purify_mode(struct window_manager *wm, enum purify_mode mode)
@@ -3464,13 +3500,15 @@ bool window_manager_close_window(struct window *window)
     TIME_FUNCTION;
 
     CFTypeRef button = NULL;
-    AXUIElementCopyAttributeValue(window->ref, kAXCloseButtonAttribute, &button);
+    AXError result = AXUIElementCopyAttributeValue(window->ref, kAXCloseButtonAttribute, &button);
     if (!button) return false;
 
-    AXUIElementPerformAction(button, kAXPressAction);
+    if (result == kAXErrorSuccess) {
+        result = AXUIElementPerformAction(button, kAXPressAction);
+    }
     CFRelease(button);
 
-    return true;
+    return result == kAXErrorSuccess;
 }
 
 void window_manager_send_window_to_space(struct space_manager *sm, struct window_manager *wm, struct window *window, uint64_t dst_sid, bool moved_by_rule)
@@ -4023,6 +4061,7 @@ mode_3:;
 
 bool window_manager_set_scratchpad_for_window(struct window_manager *wm, struct window *window, char *label)
 {
+    if (!wm || !window || !label) return false;
     struct window *existing_window = window_manager_find_scratchpad_window(wm, label);
     if (existing_window) return false;
 
@@ -4039,6 +4078,7 @@ bool window_manager_set_scratchpad_for_window(struct window_manager *wm, struct 
 
 bool window_manager_remove_scratchpad_for_window(struct window_manager *wm, struct window *window, bool unfloat)
 {
+    if (!wm || !window) return false;
     for (int i = 0; i < buf_len(wm->scratchpad_window); ++i) {
         if (wm->scratchpad_window[i].window == window) {
             window->scratchpad = NULL;

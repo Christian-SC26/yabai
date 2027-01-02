@@ -115,6 +115,69 @@ ANGRY_TEST(recoversPendingWindowFromApplicationList)
                      g_mock_ax_removed == 3);
 }
 
+ANGRY_TEST(replacesStaleWindowReferenceAndRetriesMove)
+{
+    struct application app = { .ref = AXUIElementCreateApplication(0x7ffffff3), .pid = 4495 };
+    AXUIElementRef stale = AXUIElementCreateApplication(0x7ffffff1);
+    AXUIElementRef visible = AXUIElementCreateApplication(0x7ffffff2);
+    g_mock_ax_window = visible;
+    g_mock_ax_write_fail_stale = true;
+
+    struct window win = { .id = 94091, .application = &app, .notification = AX_WINDOW_ALL, .ref = stale };
+    win.id_ptr = &win.id;
+
+    window_manager_move_window(&win, 10, 20);
+
+    bool refreshed = win.ref == visible && g_mock_ax_observed_context == &win;
+    bool wrote_twice = g_mock_ax_write_count == 2;
+    int removed = g_mock_ax_removed;
+    bool metadata = win.role && CFEqual(win.role, kAXWindowRole) &&
+                    win.subrole && CFEqual(win.subrole, kAXStandardWindowSubrole) &&
+                    window_can_move(&win) && window_can_resize(&win);
+
+    window_unobserve(&win);
+    if (win.role) CFRelease(win.role);
+    if (win.subrole) CFRelease(win.subrole);
+    if (win.title) CFRelease(win.title);
+    CFRelease(win.ref);
+    CFRelease(visible);
+    CFRelease(app.ref);
+    g_mock_ax_window = NULL;
+
+    ANGRY_ASSERT_ALL("expected a stale AX element to be replaced with fresh capabilities and the move retried once",
+                     refreshed,
+                     wrote_twice,
+                     removed == 3,
+                     metadata,
+                     CGPointEqualToPoint(g_mock_ax_position, CGPointMake(10, 20)));
+}
+
+ANGRY_TEST(keepsStaleWindowReferenceWhenNoLiveElementMatches)
+{
+    struct application app = { .ref = AXUIElementCreateApplication(0x7ffffff4), .pid = 4496 };
+    AXUIElementRef stale = AXUIElementCreateApplication(0x7ffffff5);
+    AXUIElementRef visible = AXUIElementCreateApplication(0x7ffffff6);
+    g_mock_ax_window = visible;
+    g_mock_ax_write_fail_stale = true;
+
+    struct window win = { .id = 12345, .application = &app, .notification = AX_WINDOW_ALL, .ref = stale };
+    win.id_ptr = &win.id;
+
+    window_manager_move_window(&win, 10, 20);
+
+    bool kept = win.ref == stale;
+    bool wrote_once = g_mock_ax_write_count == 1;
+
+    CFRelease(stale);
+    CFRelease(visible);
+    CFRelease(app.ref);
+    g_mock_ax_window = NULL;
+
+    ANGRY_ASSERT_ALL("expected the stale element to be kept when the application lists no window with its id",
+                     kept,
+                     wrote_once);
+}
+
 ANGRY_TEST(allowsExplicitManageWithMissingSubrole)
 {
     struct application app = { .is_hidden = true };
@@ -1152,6 +1215,31 @@ ANGRY_TEST(closesWindowReturningFailureOnNullButton)
     ANGRY_ASSERT(!closed, "expected close_window to fail on null window ref");
 }
 
+ANGRY_TEST(reportsCloseActionFailures)
+{
+    AXUIElementRef window_ref = AXUIElementCreateApplication(0x7ffffff7);
+    g_mock_ax_window = window_ref;
+    struct window win = { .id = 9348, .ref = window_ref };
+
+    g_mock_ax_action_result = kAXErrorCannotComplete;
+    bool press_failed = !window_manager_close_window(&win);
+
+    g_mock_ax_action_result = kAXErrorSuccess;
+    bool press_succeeded = window_manager_close_window(&win);
+
+    g_mock_ax_copy_result = kAXErrorInvalidUIElement;
+    bool copy_failed = !window_manager_close_window(&win);
+
+    g_mock_ax_copy_result = kAXErrorSuccess;
+    CFRelease(window_ref);
+    g_mock_ax_window = NULL;
+
+    ANGRY_ASSERT_ALL("expected a failed close-button action or copy to report failure",
+                     press_failed,
+                     press_succeeded,
+                     copy_failed);
+}
+
 ANGRY_TEST(appliesGridToWindowHandlingInvalidView)
 {
     struct window win = { .id = 9349 };
@@ -1218,6 +1306,36 @@ ANGRY_TEST(setsAndRemovesScratchpadForWindow)
     ANGRY_ASSERT_ALL("expected scratchpad to be set and removed successfully",
                      set,
                      removed);
+}
+
+ANGRY_TEST(rejectsNullScratchpadMutationTargets)
+{
+    struct window_manager wm = {0};
+    struct window win = { .id = 9361 };
+    char *label = string_copy("prior");
+    buf_push(wm.scratchpad_window, ((struct scratchpad) { .label = label, .window = &win }));
+    win.scratchpad = label;
+
+    bool null_wm_set = !window_manager_set_scratchpad_for_window(NULL, &win, "next");
+    bool null_win_set = !window_manager_set_scratchpad_for_window(&wm, NULL, "next");
+    bool null_label_set = !window_manager_set_scratchpad_for_window(&wm, &win, NULL);
+    bool null_wm_remove = !window_manager_remove_scratchpad_for_window(NULL, &win, false);
+    bool null_win_remove = !window_manager_remove_scratchpad_for_window(&wm, NULL, false);
+    bool intact = buf_len(wm.scratchpad_window) == 1 &&
+                  wm.scratchpad_window[0].window == &win &&
+                  wm.scratchpad_window[0].label == label &&
+                  win.scratchpad == label;
+
+    free(label);
+    buf_free(wm.scratchpad_window);
+
+    ANGRY_ASSERT_ALL("expected scratchpad mutators to reject missing targets without changing state",
+                     null_wm_set,
+                     null_win_set,
+                     null_label_set,
+                     null_wm_remove,
+                     null_win_remove,
+                     intact);
 }
 
 ANGRY_TEST(findsScratchpadWindowByLabel)
