@@ -439,6 +439,14 @@ enum mouse_drop_action mouse_determine_drop_action(struct mouse_state *ms, struc
     return MOUSE_DROP_ACTION_NONE;
 }
 
+void mouse_clear_feedback(struct mouse_state *ms)
+{
+    if (!ms->feedback_node) return;
+
+    ms->feedback_node->insert_dir = 0;
+    insert_feedback_destroy(ms->feedback_node);
+}
+
 void mouse_drop_action_stack(struct window_manager *wm, struct view *src_view, struct window *src_window, struct view *dst_view, struct window *dst_window)
 {
     //

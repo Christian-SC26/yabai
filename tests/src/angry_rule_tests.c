@@ -343,6 +343,36 @@ ANGRY_TEST(skipsTitleRuleWhenFindingHomeSpace)
     ANGRY_ASSERT(sid == 44, "expected a rule limited to some window titles not to set the application's home space");
 }
 
+ANGRY_TEST(serializesRuleIdentifierMatcher)
+{
+    char *buf = NULL;
+    size_t size = 0;
+    FILE *stream = open_memstream(&buf, &size);
+    struct rule r = { .identifier = "Settings\"Window" };
+    rule_serialize(stream, &r, 0);
+    fclose(stream);
+    bool ok = buf && strstr(buf, "\"identifier\":\"Settings\\\"Window\"") != NULL;
+    free(buf);
+    ANGRY_ASSERT(ok, "rule serialization must include the identifier matcher escaped");
+}
+
+ANGRY_TEST(skipsIdentifierRuleWhenFindingHomeSpace)
+{
+    struct rule *saved = g_window_manager.rules;
+    g_window_manager.rules = NULL;
+    buf_push(g_window_manager.rules, angry_space_rule("Ghostty", false, 44));
+    struct rule id = angry_space_rule("Ghostty", false, 77);
+    regcomp(&id.identifier_regex, "Settings", REG_EXTENDED);
+    rule_set_flag(&id, RULE_IDENTIFIER_VALID);
+    buf_push(g_window_manager.rules, id);
+    uint64_t sid = rule_find_home_space("Ghostty");
+    regfree(&g_window_manager.rules[1].identifier_regex);
+    angry_free_space_rules(g_window_manager.rules);
+    g_window_manager.rules = saved;
+    ANGRY_ASSERT(sid == 44, "expected a rule limited to an accessibility identifier not to set the application's home space");
+}
+
+
 ANGRY_TEST(skipsExcludeRuleWhenFindingHomeSpace)
 {
     struct rule *saved = g_window_manager.rules;

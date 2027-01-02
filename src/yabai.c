@@ -4,6 +4,7 @@
 
 #define SCRPT_ADD_LOAD_OPT      "--load-sa"
 #define SCRPT_ADD_UNINSTALL_OPT "--uninstall-sa"
+#define SCRPT_ADD_CHECK_OPT     "--check-sa"
 #define RFS_LOAD_OPT            "--load-rfs"
 #define RFS_CHECK_OPT           "--check-rfs"
 #define SERVICE_INSTALL_OPT     "--install-service"
@@ -282,6 +283,12 @@ static inline bool configure_settings_and_acquire_lock(void)
         return false;
     }
 
+    // NOTE: macOS deletes old files in /tmp. Then the lock-file is new, and the lock does not find the other instance.
+    if (message_loop_is_active(g_socket_file)) {
+        warn("yabai: another instance of yabai is already running! abort..\n");
+        return false;
+    }
+
     return true;
 }
 #pragma clang diagnostic pop
@@ -333,6 +340,7 @@ static void parse_arguments(int argc, char **argv)
                         "Options:\n"
                         "    --load-sa              Install and load the scripting-addition.\n"
                         "    --uninstall-sa         Uninstall the scripting-addition.\n"
+                        "    --check-sa             Report whether the scripting-addition is loaded and healthy.\n"
                         "    --load-rfs <pid>       Load real-fullscreen into the app with the given pid.\n"
                         "    --check-rfs [app]      List running apps and whether they need amfi_get_out_of_my_way=1 (or check one app).\n"
                         "    --install-service      Write launchd service file to disk.\n"
@@ -367,6 +375,10 @@ static void parse_arguments(int argc, char **argv)
 
     if (string_equals(argv[1], SCRPT_ADD_LOAD_OPT)) {
         exit(scripting_addition_load());
+    }
+
+    if (string_equals(argv[1], SCRPT_ADD_CHECK_OPT)) {
+        exit(scripting_addition_status());
     }
 
     if (string_equals(argv[1], RFS_LOAD_OPT)) {

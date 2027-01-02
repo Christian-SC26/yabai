@@ -83,6 +83,8 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_FOCUS_LOOP            "focus_loop"
 #define COMMAND_CONFIG_EXTERNAL_BAR          "external_bar"
 #define COMMAND_CONFIG_SKIP_SPACE_ANIMATION  "skip_window_focus_animation"
+#define COMMAND_CONFIG_FOCUS_RESTORE         "focus_restore"
+#define COMMAND_CONFIG_HIDDEN_FLOAT_FOLLOW   "window_hidden_float_follows_space"
 #define COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING "space_gesture_natural_scrolling"
 
 #define SELECTOR_CONFIG_SPACE                "--space"
@@ -197,6 +199,7 @@ extern bool g_verbose;
 #define COMMAND_WINDOW_CLOSE      "--close"
 #define COMMAND_WINDOW_MINIMIZE   "--minimize"
 #define COMMAND_WINDOW_DEMINIMIZE "--deminimize"
+#define ARGUMENT_WINDOW_DEMINIMIZE_LAST "last"
 #define COMMAND_WINDOW_DISPLAY    "--display"
 #define COMMAND_WINDOW_SPACE      "--space"
 #define COMMAND_WINDOW_SWAP       "--swap"
@@ -227,7 +230,6 @@ extern bool g_verbose;
 #define ARGUMENT_WINDOW_SEL_SCOUSIN     "second_cousin"
 #define ARGUMENT_WINDOW_GRID            "%d:%d:%d:%d:%d:%d"
 #define ARGUMENT_WINDOW_MOVE            "%255[^:]:%f:%f"
-#define ARGUMENT_WINDOW_RESIZE          "%255[^:]:%f:%f"
 #define ARGUMENT_WINDOW_RATIO           "%255[^:]:%f"
 #define ARGUMENT_WINDOW_LAYER_BELOW     "below"
 #define ARGUMENT_WINDOW_LAYER_NORMAL    "normal"
@@ -271,6 +273,7 @@ extern bool g_verbose;
 #define ARGUMENT_RULE_KEY_TITLE      "title"
 #define ARGUMENT_RULE_KEY_ROLE       "role"
 #define ARGUMENT_RULE_KEY_SUBROLE    "subrole"
+#define ARGUMENT_RULE_KEY_IDENTIFIER "identifier"
 #define ARGUMENT_RULE_KEY_DISPLAY    "display"
 #define ARGUMENT_RULE_KEY_SPACE      "space"
 #define ARGUMENT_RULE_KEY_OPACITY    "opacity"
@@ -666,6 +669,32 @@ static uint8_t parse_value_type(char *type)
     } else {
         return 0;
     }
+}
+
+static bool parse_resize_amount(char *text, float extent, float *amount)
+{
+    char *end = NULL;
+    *amount = strtof(text, &end);
+    if (end == text) return false;
+    if (*end == '%') {
+        *amount = *amount * extent / 100.0f;
+        ++end;
+    }
+    return *end == '\0';
+}
+
+static bool parse_resize_value(char *text, struct window *window, char *handle, float *dx, float *dy)
+{
+    char x[MAXLEN], y[MAXLEN];
+    if (sscanf(text, "%255[^:]:%255[^:]:%255s", handle, x, y) != 3) return false;
+
+    CGRect bounds = CGRectZero;
+    if (strchr(x, '%') || strchr(y, '%')) {
+        bounds = CGDisplayBounds(window_display_id(window->id));
+    }
+
+    return parse_resize_amount(x, bounds.size.width, dx) &&
+           parse_resize_amount(y, bounds.size.height, dy);
 }
 
 static uint8_t parse_resize_handle(char *handle)
@@ -1610,6 +1639,28 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
+        } else if (token_equals(command, COMMAND_CONFIG_FOCUS_RESTORE)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_space_manager.focus_restore]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_space_manager.focus_restore = false;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_space_manager.focus_restore = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_HIDDEN_FLOAT_FOLLOW)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.hidden_float_follows_space]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.hidden_float_follows_space = false;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_window_manager.hidden_float_follows_space = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
         } else if (token_equals(command, COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
@@ -2350,7 +2401,17 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
         if (token_equals(command, COMMAND_SPACE_FOCUS)) {
             struct selector selector = parse_space_selector(rsp, &message, acting_sid, false);
             if (selector.did_parse && selector.sid) {
+                uint32_t remembered_wid = g_space_manager.focus_restore ? space_manager_find_view(&g_space_manager, selector.sid)->last_focused_wid : 0;
                 enum space_op_error result = space_manager_focus_space_by_user(selector.sid);
+                if (g_space_manager.focus_restore) {
+                    if (result == SPACE_OP_ERROR_SUCCESS) {
+                        g_space_manager.pending_focus_restore_sid = selector.sid;
+                        g_space_manager.pending_focus_restore_wid = remembered_wid;
+                    } else if (result == SPACE_OP_ERROR_SAME_SPACE && !window_manager_focused_window(&g_window_manager)) {
+                        window_manager_restore_space_focus(&g_window_manager, selector.sid, remembered_wid, 0);
+                        result = SPACE_OP_ERROR_SUCCESS;
+                    }
+                }
                 if (result == SPACE_OP_ERROR_SAME_SPACE) {
                     daemon_fail(rsp, "cannot focus an already focused space.\n");
                 } else if (result == SPACE_OP_ERROR_DISPLAY_IS_ANIMATING) {
@@ -2899,13 +2960,28 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                 daemon_fail(rsp, "could not locate the window to act on!\n");
             }
         } else if (token_equals(command, COMMAND_WINDOW_DEMINIMIZE)) {
-            struct selector selector = parse_window_selector(rsp, &message, acting_window, false);
+            char *selector_start = message;
+            struct selector selector;
+            bool focus = token_equals(get_token(&message), ARGUMENT_WINDOW_DEMINIMIZE_LAST);
+
+            if (focus) {
+                selector = (struct selector){ .did_parse = true, .window = window_manager_last_minimized_window(&g_window_manager) };
+                if (!selector.window) {
+                    daemon_fail(rsp, "could not locate a minimized window.\n");
+                }
+            } else {
+                message = selector_start;
+                selector = parse_window_selector(rsp, &message, acting_window, false);
+            }
+
             if (selector.did_parse && selector.window) {
                 enum window_op_error result = window_manager_deminimize_window(selector.window);
                 if (result == WINDOW_OP_ERROR_NOT_MINIMIZED) {
                     daemon_fail(rsp, "window with id '%d' is not minimized.\n", selector.window->id);
                 } else if (result == WINDOW_OP_ERROR_DEMINIMIZE_FAILED) {
                     daemon_fail(rsp, "could not deminimize window with id '%d'.\n", selector.window->id);
+                } else if (focus) {
+                    window_manager_focus_window_with_raise(&selector.window->application->psn, selector.window->id, selector.window->ref);
                 }
             }
         } else if (token_equals(command, COMMAND_WINDOW_DISPLAY)) {
@@ -3034,7 +3110,7 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             float w, h;
             char handle[MAXLEN];
             struct token value = get_token(&message);
-            if ((sscanf(value.text, ARGUMENT_WINDOW_RESIZE, handle, &w, &h) == 3) && isfinite(w) && isfinite(h)) {
+            if (parse_resize_value(value.text, acting_window, handle, &w, &h) && isfinite(w) && isfinite(h)) {
                 enum window_op_error result = window_manager_resize_window_relative(&g_window_manager, acting_window, parse_resize_handle(handle), w, h, true);
                 if (result == WINDOW_OP_ERROR_INVALID_SRC_NODE) {
                     daemon_fail(rsp, "cannot locate bsp node for the managed window.\n");
@@ -3066,7 +3142,24 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
             struct token value = get_token(&message);
             if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_FLOAT)) {
                 if (acting_window) {
-                    window_manager_make_window_floating(&g_space_manager, &g_window_manager, acting_window, !window_check_flag(acting_window, WINDOW_FLOAT), false);
+                    if (window_check_flag(acting_window, WINDOW_FLOAT)) {
+                        // An explicitly tiled window must survive layout-tree rebuilds.
+                        // This mirrors manage=on rules, even for nonstandard windows.
+                        if (!window_check_rule_flag(acting_window, WINDOW_RULE_MANAGED)) {
+                            window_set_rule_flag(acting_window, WINDOW_RULE_MANAGED);
+                            window_set_rule_flag(acting_window, WINDOW_RULE_EXPLICIT_TILE);
+                        }
+                        window_manager_make_window_floating(&g_space_manager, &g_window_manager, acting_window, false, false);
+                    } else {
+                        // Retain the managed override until the window is floated;
+                        // removing it earlier can fail eligibility checks.
+                        window_manager_make_window_floating(&g_space_manager, &g_window_manager, acting_window, true, false);
+                        if (window_check_flag(acting_window, WINDOW_FLOAT) &&
+                            window_check_rule_flag(acting_window, WINDOW_RULE_EXPLICIT_TILE)) {
+                            window_clear_rule_flag(acting_window, WINDOW_RULE_MANAGED);
+                            window_clear_rule_flag(acting_window, WINDOW_RULE_EXPLICIT_TILE);
+                        }
+                    }
                 } else {
                     daemon_fail(rsp, "could not locate the window to act on!\n");
                 }
@@ -3494,6 +3587,16 @@ static bool parse_rule(FILE *rsp, char **message, struct rule *rule, struct toke
             if (!parse_rule_pattern(rsp, rule, &rule->subrole, &rule->subrole_regex, RULE_SUBROLE_VALID, RULE_SUBROLE_EXCLUDE, key, value, exclusion)) {
                 did_parse = false;
             }
+        } else if (string_equals(key, ARGUMENT_RULE_KEY_IDENTIFIER)) {
+            has_filter = true;
+            rule->identifier = string_copy(value);
+            if (exclusion) rule_set_flag(rule, RULE_IDENTIFIER_EXCLUDE);
+            if (regcomp(&rule->identifier_regex, value, REG_EXTENDED) == 0) {
+                rule_set_flag(rule, RULE_IDENTIFIER_VALID);
+            } else {
+                daemon_fail(rsp, "invalid regex pattern '%s' for key '%s'\n", value, key);
+                did_parse = false;
+            }
         } else if (string_equals(key, ARGUMENT_RULE_KEY_DISPLAY)) {
             if (exclusion) unsupported_exclusion = key;
 
@@ -3641,7 +3744,7 @@ static bool parse_rule(FILE *rsp, char **message, struct rule *rule, struct toke
     }
 
     if (!has_filter) {
-        daemon_fail(rsp, "missing required key-value pair 'app[!]=..' or 'title[!]=..'\n");
+        daemon_fail(rsp, "missing required key-value pair 'app[!]=..', 'title[!]=..', 'role[!]=..', 'subrole[!]=..', or 'identifier[!]=..'\n");
         did_parse = false;
     }
 
@@ -3906,6 +4009,16 @@ static void *message_loop_run(void *context)
     return NULL;
 }
 #pragma clang diagnostic pop
+
+bool message_loop_is_active(char *socket_path)
+{
+    int sockfd;
+    if (!socket_open(&sockfd)) return false;
+
+    bool result = socket_connect(sockfd, socket_path);
+    socket_close(sockfd);
+    return result;
+}
 
 bool message_loop_begin(char *socket_path)
 {

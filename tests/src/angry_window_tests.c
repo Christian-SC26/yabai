@@ -198,3 +198,69 @@ ANGRY_TEST(guardsWindowDisplayIdOnMalformedUuid) {
     g_mock_window_display_invalid_uuid = false;
     ANGRY_ASSERT(id == 0, "window_display_id should return 0 for a malformed display UUID");
 }
+
+ANGRY_TEST(formatsWindowIdentifierUsingTemporaryStorage) {
+    struct window win = { .identifier = CFSTR("com_apple_SwiftUI_Settings_window") };
+    char *id = window_identifier_ts(&win);
+    ANGRY_ASSERT(string_equals(id, "com_apple_SwiftUI_Settings_window"), "window_identifier_ts returned mismatched identifier");
+}
+
+ANGRY_TEST(readsAccessibilityIdentifierFromWindowElement) {
+    g_mock_ax_window = (AXUIElementRef) CFSTR("mock-window-element");
+    struct window win = { .ref = g_mock_ax_window };
+    CFStringRef id = window_ax_identifier(&win);
+    bool read = id && CFEqual(id, CFSTR("mock-window-identifier"));
+    if (id) CFRelease(id);
+    g_mock_ax_window = NULL;
+    ANGRY_ASSERT(read, "window_ax_identifier returned mismatched accessibility identifier");
+}
+
+ANGRY_TEST(serializesWindowIdentifierInQueryOutput) {
+    struct application app = { .pid = 1234, .name = "test_app" };
+    struct window win = { .id = 201, .application = &app, .identifier = CFSTR("com_apple_SwiftUI_Settings_window") };
+    char buf[1024] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    window_serialize(f, &win, WINDOW_PROPERTY_ID | WINDOW_PROPERTY_IDENTIFIER);
+    fclose(f);
+    ANGRY_ASSERT_ALL("window_serialize failed to emit the accessibility identifier",
+                     strstr(buf, "\"id\":201"),
+                     strstr(buf, "\"identifier\":\"com_apple_SwiftUI_Settings_window\""));
+}
+
+ANGRY_TEST(identifiesPictureInPictureWindowByOversizedBounds)
+{
+    g_mock_window_bounds_active = true;
+    g_mock_window_screen_bounds = CGRectMake(0, 0, 800, 600);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 800, 600);
+    bool same = window_is_pip(95210);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 801.5f, 600);
+    bool wider = window_is_pip(95210);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 800, 601.5f);
+    bool taller = window_is_pip(95210);
+
+    g_mock_window_screen_bounds = CGRectMake(0, 0, 800, 600);
+    g_mock_window_bounds = CGRectMake(0, 0, 800, 600);
+    g_mock_window_screen_bounds_error = kCGErrorFailure;
+    bool screen_error = window_is_pip(95210);
+    g_mock_window_screen_bounds_error = kCGErrorSuccess;
+
+    g_mock_window_bounds = CGRectMake(0, 0, 0, 0);
+    bool empty = window_is_pip(95210);
+
+    g_mock_window_bounds = CGRectMake(0, 0, 900, 700);
+    g_mock_window_bounds_error = kCGErrorFailure;
+    bool bounds_error = window_is_pip(95210);
+    g_mock_window_bounds_error = kCGErrorSuccess;
+    g_mock_window_bounds_active = false;
+
+    ANGRY_ASSERT_ALL("expected is-pip to be true only when window bounds exceed its screen by more than one point",
+                     !same,
+                     wider,
+                     taller,
+                     !screen_error,
+                     !empty,
+                     !bounds_error);
+}

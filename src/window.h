@@ -37,6 +37,7 @@ static CFStringRef ax_window_notification[] =
     WINDOW_PROPERTY_ENTRY("frame",                WINDOW_PROPERTY_FRAME,               0x000000020) \
     WINDOW_PROPERTY_ENTRY("role",                 WINDOW_PROPERTY_ROLE,                0x000000040) \
     WINDOW_PROPERTY_ENTRY("subrole",              WINDOW_PROPERTY_SUBROLE,             0x000000080) \
+    WINDOW_PROPERTY_ENTRY("identifier",           WINDOW_PROPERTY_IDENTIFIER,          0x1000000000) \
     WINDOW_PROPERTY_ENTRY("root-window",          WINDOW_PROPERTY_ROOT_WINDOW,         0x000000100) \
     WINDOW_PROPERTY_ENTRY("display",              WINDOW_PROPERTY_DISPLAY,             0x000000200) \
     WINDOW_PROPERTY_ENTRY("space",                WINDOW_PROPERTY_SPACE,               0x000000400) \
@@ -63,7 +64,8 @@ static CFStringRef ax_window_notification[] =
     WINDOW_PROPERTY_ENTRY("is-sticky",            WINDOW_PROPERTY_IS_STICKY,           0x080000000) \
     WINDOW_PROPERTY_ENTRY("is-grabbed",           WINDOW_PROPERTY_IS_GRABBED,          0x100000000) \
     WINDOW_PROPERTY_ENTRY("min-size",             WINDOW_PROPERTY_MIN_SIZE,            0x200000000) \
-    WINDOW_PROPERTY_ENTRY("max-size",             WINDOW_PROPERTY_MAX_SIZE,            0x400000000)
+    WINDOW_PROPERTY_ENTRY("max-size",             WINDOW_PROPERTY_MAX_SIZE,            0x400000000) \
+    WINDOW_PROPERTY_ENTRY("is-pip",               WINDOW_PROPERTY_IS_PIP,              0x800000000)
 
 enum window_property
 {
@@ -111,6 +113,7 @@ struct window
     float column_height; // scroll: weight of the height within the column, 0 = equal
     CFStringRef role;
     CFStringRef subrole;
+    CFStringRef identifier;
     CFStringRef title;
     CGRect frame;
     CGRect windowed_frame;
@@ -152,7 +155,9 @@ enum window_flag
     // right after yabai starts; validation re-checks them and may tile the window after all.
     WINDOW_FLOAT_CAPTURE  = 0x400,
     WINDOW_PENDING_ROLE = 0x800,
-    WINDOW_PENDING_ONE_SHOT = 0x1000
+    WINDOW_PENDING_ONE_SHOT = 0x1000,
+    // NOTE: Created while the left mouse button is down, e.g. from a dragged browser tab. MOUSE_UP tiles it.
+    WINDOW_TILE_ON_MOUSE_UP = 0x2000
 };
 
 enum window_rule_flag
@@ -162,7 +167,10 @@ enum window_rule_flag
     WINDOW_RULE_MFF        = 0x04,
     WINDOW_RULE_MFF_VALUE  = 0x08,
     WINDOW_RULE_FFM        = 0x10,
-    WINDOW_RULE_FFM_VALUE  = 0x20
+    WINDOW_RULE_FFM_VALUE  = 0x20,
+    // NOTE: WINDOW_RULE_MANAGED was added by an explicit float-to-tile toggle;
+    // floating that window again clears both flags.
+    WINDOW_RULE_EXPLICIT_TILE = 0x40
 };
 
 static inline bool window_check_flag(struct window *w, enum window_flag x) { return w->flags & x; }
@@ -189,6 +197,7 @@ int window_level(uint32_t wid);
 int window_sub_level(uint32_t wid);
 uint64_t window_tags(uint32_t wid);
 bool window_is_sticky(uint32_t wid);
+bool window_is_pip(uint32_t wid);
 CGPoint window_ax_origin(struct window *window);
 CGRect window_ax_frame(struct window *window);
 CFStringRef window_ax_role(struct window *window);
@@ -197,6 +206,9 @@ char *window_role_ts(struct window *window);
 CFStringRef window_ax_subrole(struct window *window);
 CFStringRef window_subrole(struct window *window);
 char *window_subrole_ts(struct window *window);
+CFStringRef window_ax_identifier(struct window *window);
+CFStringRef window_identifier(struct window *window);
+char *window_identifier_ts(struct window *window);
 bool window_ax_can_move(struct window *window);
 bool window_can_move(struct window *window);
 bool window_ax_can_resize(struct window *window);

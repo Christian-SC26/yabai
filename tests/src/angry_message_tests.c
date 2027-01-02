@@ -115,6 +115,30 @@ ANGRY_TEST(parsesResizeHandleForCardinalAndCornerDirections) {
                      abs_h == HANDLE_ABS);
 }
 
+ANGRY_TEST(parsesResizeAmountsInPointsAndPercentOfExtent) {
+    float amount = 0.0f;
+    bool points = parse_resize_amount("25.5", 1000.0f, &amount) && amount == 25.5f;
+    bool percent = parse_resize_amount("25%", 1000.0f, &amount) && amount == 250.0f;
+    bool negative = parse_resize_amount("-10%", 800.0f, &amount) && amount == -80.0f;
+    bool malformed = !parse_resize_amount("10%%", 800.0f, &amount) &&
+                     !parse_resize_amount("abc", 800.0f, &amount);
+
+    char handle[MAXLEN] = {0};
+    float dx = 0.0f, dy = 0.0f;
+    struct window win = { .id = angry_test_window() };
+    bool parsed = parse_resize_value("top:10%:5", &win, handle, &dx, &dy);
+    CGRect bounds = CGDisplayBounds(window_display_id(win.id));
+
+    ANGRY_ASSERT_ALL("expected resize amounts to accept points and display percentages and reject malformed values",
+                     points,
+                     percent,
+                     negative,
+                     malformed,
+                     parsed && string_equals(handle, "top"),
+                     fabs((double)dx - bounds.size.width * 0.10) < 0.01,
+                     fabs((double)dy - 5.0) < 0.001);
+}
+
 ANGRY_TEST(parsesLabelValidatingReservedIdentifiers) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
@@ -613,6 +637,155 @@ ANGRY_TEST(configuresFocusFollowsMouseDelayWithFloatAndInt) {
                      strstr(err2, "unknown value") != NULL);
 }
 
+ANGRY_TEST(togglesFloatingWindowIntoTileWithManagedRule)
+{
+    uint64_t sid = 0x7E576001ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = getpid(), .name = "float_app" };
+    struct window win = { .id = 95601, .application = &app, .is_root = true, .frame = {{0, 0}, {800, 600}} };
+    window_set_flag(&win, WINDOW_FLOAT);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "95601\0--toggle\0float\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool explicit_tile = window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) == view;
+    bool floated = window_check_flag(&win, WINDOW_FLOAT);
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT_ALL("expected toggling a floating window to tile it with the managed rule set",
+                     managed_rule,
+                     explicit_tile,
+                     tiled,
+                     !floated);
+}
+
+ANGRY_TEST(preservesManageOnRuleAfterFloatToggle)
+{
+    uint64_t sid = 0x7E576002ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = getpid(), .name = "managed_app" };
+    struct window win = { .id = 95602, .application = &app, .is_root = true, .frame = {{0, 0}, {800, 600}}, .role = kAXWindowRole, .subrole = CFSTR("AXUnknown") };
+    window_set_flag(&win, WINDOW_FLOAT);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    struct rule rule = { .flags = RULE_ROLE_VALID | RULE_SUBROLE_VALID, .effects = { .manage = RULE_PROP_ON } };
+    regcomp(&rule.role_regex, "^AXWindow$", REG_EXTENDED);
+    regcomp(&rule.subrole_regex, "^AXUnknown$", REG_EXTENDED);
+    rule_add(&rule);
+    window_manager_apply_manage_rules_to_window(&g_space_manager, &g_window_manager, &win, "", "AXWindow", "AXUnknown", false, buf_len(g_window_manager.rules));
+    int rule_index = buf_len(g_window_manager.rules) - 1;
+    rule_remove_by_index(rule_index);
+
+    bool tiled_by_rule = window_manager_find_managed_window(&g_window_manager, &win) == view &&
+                         window_check_rule_flag(&win, WINDOW_RULE_MANAGED) &&
+                         !window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
+
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "95602\0--toggle\0float\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool explicit_tile = window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) != NULL;
+    bool floated = window_check_flag(&win, WINDOW_FLOAT);
+    bool eligible = window_manager_is_window_eligible(&win);
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT_ALL("expected a manage=on nonstandard window to stay eligible after toggling it to float",
+                     tiled_by_rule,
+                     managed_rule,
+                     !explicit_tile,
+                     !tiled,
+                     floated,
+                     eligible);
+}
+
+ANGRY_TEST(clearsExplicitManagedRuleAfterFloatRoundTrip)
+{
+    uint64_t sid = 0x7E576003ULL;
+    g_mock_active_space = sid;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = getpid(), .name = "float_app" };
+    struct window win = { .id = 95603, .application = &app, .is_root = true, .frame = {{0, 0}, {800, 600}} };
+    window_set_flag(&win, WINDOW_FLOAT);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    char buf[256] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "95603\0--toggle\0float\0\0";
+    struct token dom = { .text = "window", .length = 6 };
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool tiled_with_explicit_rule = window_manager_find_managed_window(&g_window_manager, &win) == view &&
+                                    window_check_rule_flag(&win, WINDOW_RULE_MANAGED) &&
+                                    window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE) &&
+                                    !window_check_flag(&win, WINDOW_FLOAT);
+
+    f = fmemopen(buf, sizeof(buf), "w");
+    handle_domain_window(f, dom, msg);
+    fclose(f);
+
+    bool managed_rule = window_check_rule_flag(&win, WINDOW_RULE_MANAGED);
+    bool explicit_tile = window_check_rule_flag(&win, WINDOW_RULE_EXPLICIT_TILE);
+    bool tiled = window_manager_find_managed_window(&g_window_manager, &win) != NULL;
+    bool floated = window_check_flag(&win, WINDOW_FLOAT);
+    bool eligible = window_manager_is_window_eligible(&win);
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    g_mock_active_space = 0;
+
+    ANGRY_ASSERT_ALL("expected a second float toggle to clear only the explicit managed rule",
+                     tiled_with_explicit_rule,
+                     !managed_rule,
+                     !explicit_tile,
+                     !tiled,
+                     floated,
+                     !eligible);
+}
+
+ANGRY_TEST(detectsActiveMessageLoopSocket)
+{
+    char *path = "/tmp/yabai_test_angry_active_sock.socket";
+    unlink(path);
+    bool before = message_loop_is_active(path);
+    bool started = message_loop_begin(path);
+    bool active = message_loop_is_active(path);
+    g_message_loop.is_running = false;
+    close(g_message_loop.sockfd);
+    unlink(path);
+    ANGRY_ASSERT_ALL("expected message_loop_is_active to detect a listening yabai socket",
+                     !before,
+                     started,
+                     active);
+}
+
+
 ANGRY_TEST(configuresScrollEdgeSwitchOnAndOff) {
     bool saved = g_window_manager.scroll_edge_switch;
     window_manager_set_scroll_edge_switch(&g_window_manager, false);
@@ -681,4 +854,117 @@ ANGRY_TEST(escapesLabelsInJson) {
     ANGRY_ASSERT_ALL("labels and scratchpad names must be escaped",
                      strstr(buf, "\"label\":\"a\\\"b\"") != NULL,
                      strstr(buf, "\"scratchpad\":\"c\\\\d\"") != NULL);
+}
+
+ANGRY_TEST(configuresFocusRestoreOnOffAndReportsIt)
+{
+    bool saved = g_space_manager.focus_restore;
+    g_space_manager.focus_restore = false;
+
+    char q0[64] = {0}, q1[64] = {0}, q2[64] = {0}, err[256] = {0}, sink[128] = {0};
+    char query[] = "config\0focus_restore\0\0";
+    char set_on[] = "config\0focus_restore\0on\0\0";
+    char set_off[] = "config\0focus_restore\0off\0\0";
+    char set_bad[] = "config\0focus_restore\0maybe\0\0";
+
+    FILE *f;
+    f = fmemopen(q0, sizeof(q0), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_on); fclose(f);
+    bool enabled_on = g_space_manager.focus_restore;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_off); fclose(f);
+    bool enabled_off = g_space_manager.focus_restore;
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(err, sizeof(err), "w"); handle_message(f, set_bad); fclose(f);
+
+    g_space_manager.focus_restore = saved;
+
+    ANGRY_ASSERT_ALL("expected focus_restore to report off by default, toggle on/off, and reject unknown values",
+                     strcmp(q0, "off\n") == 0,
+                     enabled_on == true,
+                     strcmp(q1, "on\n") == 0,
+                     enabled_off == false,
+                     strcmp(q2, "off\n") == 0,
+                     strstr(err, "unknown value") != NULL);
+}
+
+ANGRY_TEST(configuresHiddenFloatFollowsSpaceOnOffAndReportsIt)
+{
+    bool saved = g_window_manager.hidden_float_follows_space;
+    g_window_manager.hidden_float_follows_space = false;
+
+    char q0[64] = {0}, q1[64] = {0}, q2[64] = {0}, err[256] = {0}, sink[128] = {0};
+    char query[] = "config\0window_hidden_float_follows_space\0\0";
+    char set_on[] = "config\0window_hidden_float_follows_space\0on\0\0";
+    char set_off[] = "config\0window_hidden_float_follows_space\0off\0\0";
+    char set_bad[] = "config\0window_hidden_float_follows_space\0maybe\0\0";
+
+    FILE *f;
+    f = fmemopen(q0, sizeof(q0), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_on); fclose(f);
+    bool enabled_on = g_window_manager.hidden_float_follows_space;
+    f = fmemopen(q1, sizeof(q1), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(sink, sizeof(sink), "w"); handle_message(f, set_off); fclose(f);
+    bool enabled_off = g_window_manager.hidden_float_follows_space;
+    f = fmemopen(q2, sizeof(q2), "w"); handle_message(f, query); fclose(f);
+    f = fmemopen(err, sizeof(err), "w"); handle_message(f, set_bad); fclose(f);
+
+    g_window_manager.hidden_float_follows_space = saved;
+
+    ANGRY_ASSERT_ALL("expected window_hidden_float_follows_space to report off by default, toggle on/off, and reject unknown values",
+                     strcmp(q0, "off\n") == 0,
+                     enabled_on == true,
+                     strcmp(q1, "on\n") == 0,
+                     enabled_off == false,
+                     strcmp(q2, "off\n") == 0,
+                     strstr(err, "unknown value") != NULL);
+}
+
+ANGRY_TEST(parsesRuleSpecifyingIdentifierFilter)
+{
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "identifier=Settings\0manage=off\0\0";
+    char *p = msg;
+    struct token tok = get_token(&p);
+    struct rule r = {0};
+    bool ok = parse_rule(f, &p, &r, tok);
+    bool flagged = rule_check_flag(&r, RULE_IDENTIFIER_VALID) && rule_check_flag(&r, RULE_IDENTIFIER_EXCLUDE) == false;
+    bool stored = r.identifier && strcmp(r.identifier, "Settings") == 0;
+    rule_destroy(&r);
+    fclose(f);
+    ANGRY_ASSERT_ALL("parse_rule failed to parse an identifier matcher", ok, flagged, stored);
+}
+
+ANGRY_TEST(deminimizesLastMinimizedWindowAndFocusesIt)
+{
+    struct application app = { .pid = getpid(), .name = "deminimize_app" };
+    AXUIElementRef ref = AXUIElementCreateApplication(getpid());
+    struct window win = { .id = 95201, .application = &app, .ref = ref };
+    window_set_flag(&win, WINDOW_MINIMIZE);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    int saved_count = g_window_manager.minimized_window_count;
+    uint32_t saved_stack[array_count(g_window_manager.minimized_window_stack)];
+    memcpy(saved_stack, g_window_manager.minimized_window_stack, sizeof(saved_stack));
+    window_manager_push_minimized_window(&g_window_manager, win.id);
+
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "window\0--deminimize\0last\0\0";
+    handle_message(f, msg);
+    fclose(f);
+
+    bool deminimized = strcmp(g_mock_ax_bool_attribute, "AXMinimized") == 0 && !g_mock_ax_bool_value;
+    bool focused = g_mock_front_process_wid == win.id;
+
+    table_remove(&g_window_manager.window, &win.id);
+    g_window_manager.minimized_window_count = saved_count;
+    memcpy(g_window_manager.minimized_window_stack, saved_stack, sizeof(saved_stack));
+    CFRelease(ref);
+
+    ANGRY_ASSERT_ALL("expected --deminimize last to restore the most recently minimized window and focus it",
+                     deminimized,
+                     focused,
+                     strstr(buf, "error") == NULL);
 }

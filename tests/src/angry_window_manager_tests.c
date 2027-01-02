@@ -1260,6 +1260,62 @@ ANGRY_TEST(unzoomsWindowFromParentNodeOnSecondToggle)
     ANGRY_ASSERT(zoom == NULL, "expected a second toggle to undo the zoom to the parent node");
 }
 
+ANGRY_TEST(onlyOneChildZoomsToParentNode)
+{
+    struct angry_managed_pair pair;
+    angry_managed_pair_begin(&pair, 0x7E575007ULL);
+    window_manager_toggle_window_zoom_parent(&g_window_manager, &pair.first);
+    window_manager_toggle_window_zoom_parent(&g_window_manager, &pair.second);
+    struct window_node *first = view_find_window_node(pair.view, pair.first.id);
+    struct window_node *second = view_find_window_node(pair.view, pair.second.id);
+    bool only_second = first->zoom == NULL && second->zoom == second->parent;
+    angry_managed_pair_end(&pair);
+    ANGRY_ASSERT(only_second, "expected zooming one child to the parent to clear its sibling zoom");
+}
+
+ANGRY_TEST(preservesSiblingFullscreenZoomWhenZoomingToParent)
+{
+    uint64_t sid = 0x7E575009ULL;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = 4402, .name = "zoom_app" };
+    struct window wins[3] = {
+        { .id = 94011, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")), .frame = {{0,0},{400,400}} },
+        { .id = 94012, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")), .frame = {{0,0},{400,400}} },
+        { .id = 94013, .application = &app, .ref = (AXUIElementRef) CFRetain(CFSTR("dummy")), .frame = {{0,0},{400,400}} }
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        table_add(&g_window_manager.window, &wins[i].id, &wins[i]);
+        space_manager_tile_window_on_space(&g_space_manager, &wins[i], sid);
+        window_manager_add_managed_window(&g_window_manager, &wins[i], view);
+    }
+
+    struct window_node *internal = window_node_is_leaf(view->root->left) ? view->root->right : view->root->left;
+    struct window_node *child = internal->left;
+    struct window_node *sibling = internal->right;
+    struct window *child_window = window_manager_find_window(&g_window_manager, child->window_list[0]);
+    struct window *sibling_window = window_manager_find_window(&g_window_manager, sibling->window_list[0]);
+
+    window_manager_toggle_window_zoom_fullscreen(&g_window_manager, sibling_window);
+    bool fullscreen_set = sibling->zoom == view->root;
+    window_manager_toggle_window_zoom_parent(&g_window_manager, child_window);
+    bool parent_zoomed = child->zoom == internal;
+    bool fullscreen_kept = sibling->zoom == view->root;
+
+    for (int i = 0; i < 3; ++i) {
+        window_manager_remove_managed_window(&g_window_manager, wins[i].id);
+        space_manager_untile_window(view, &wins[i]);
+        table_remove(&g_window_manager.window, &wins[i].id);
+        CFRelease(wins[i].ref);
+    }
+
+    ANGRY_ASSERT_ALL("expected zooming a child to its parent to preserve an unrelated sibling fullscreen zoom",
+                     fullscreen_set,
+                     parent_zoomed,
+                     fullscreen_kept);
+}
+
 ANGRY_TEST(zoomsWindowToWholeSpace)
 {
     struct angry_managed_pair pair;
@@ -2946,4 +3002,170 @@ ANGRY_TEST(marksActiveViewInvalidBeforeMissionControlValidation)
     bool updated = root.area.w > 0 && root.area.h > 0;
     table_remove(&g_space_manager.view, &view.sid);
     ANGRY_ASSERT(updated, "Mission Control validation must invalidate the active view before updating it");
+}
+
+ANGRY_TEST(dropsLingeringFloatWhenWindowIsTrackedAgain)
+{
+    struct lingering_window *saved = g_window_manager.lingering_float_window;
+    g_window_manager.lingering_float_window = NULL;
+    buf_push(g_window_manager.lingering_float_window, ((struct lingering_window) { .id = 95501, .connection = 77 }));
+
+    struct window win = { .id = 95501 };
+    window_manager_add_window(&g_window_manager, &win);
+    bool dropped = buf_len(g_window_manager.lingering_float_window) == 0;
+
+    table_remove(&g_window_manager.window, &win.id);
+    buf_free(g_window_manager.lingering_float_window);
+    g_window_manager.lingering_float_window = saved;
+    ANGRY_ASSERT(dropped, "expected tracking a window again to drop its lingering floating window record");
+}
+
+ANGRY_TEST(movesHiddenFloatingWindowsToVisibleSpaceAndPrunesDeadOwners)
+{
+    uint64_t hidden_sid = 0x7E579201ULL;
+    uint64_t visible_sid = 0x7E579202ULL;
+    struct lingering_window *saved_lingering = g_window_manager.lingering_float_window;
+    bool saved_hidden_float_follows_space = g_window_manager.hidden_float_follows_space;
+    g_window_manager.lingering_float_window = NULL;
+    g_window_manager.hidden_float_follows_space = true;
+    g_mock_active_space = visible_sid;
+
+    angry_place_window(95510, hidden_sid);
+    angry_set_window_owner(95510, 77);
+    angry_set_window_ordered_in(95510, 0);
+    buf_push(g_window_manager.lingering_float_window, ((struct lingering_window) { .id = 95510, .connection = 77 }));
+
+    angry_set_window_owner(95511, 88);
+    buf_push(g_window_manager.lingering_float_window, ((struct lingering_window) { .id = 95511, .connection = 77 }));
+
+    struct application app = { .pid = 4412, .name = "hidden_float_app", .is_hidden = true };
+    struct window win = { .id = 95512, .application = &app, .is_eligible = true };
+    window_set_flag(&win, WINDOW_FLOAT);
+    angry_place_window(win.id, hidden_sid);
+    angry_set_window_ordered_in(win.id, 0);
+    table_add(&g_window_manager.window, &win.id, &win);
+
+    int bridged_before = g_mock_bridged_operation_count;
+    window_manager_move_hidden_float_windows_to_visible_space(&g_window_manager);
+    int moved = g_mock_bridged_operation_count - bridged_before;
+    uint64_t moved_sid = g_mock_bridged_space_id;
+    int moved_window_count = g_mock_bridged_window_count;
+    bool moved_live = false, moved_hidden = false, moved_dead = false;
+    for (int i = 0; i < g_mock_bridged_window_count; ++i) {
+        if (g_mock_bridged_window_ids[i] == 95510) moved_live = true;
+        if (g_mock_bridged_window_ids[i] == 95512) moved_hidden = true;
+        if (g_mock_bridged_window_ids[i] == 95511) moved_dead = true;
+    }
+    bool pruned = buf_len(g_window_manager.lingering_float_window) == 1 &&
+                  g_window_manager.lingering_float_window[0].id == 95510;
+
+    table_remove(&g_window_manager.window, &win.id);
+    buf_free(g_window_manager.lingering_float_window);
+    g_window_manager.lingering_float_window = saved_lingering;
+    g_window_manager.hidden_float_follows_space = saved_hidden_float_follows_space;
+
+    ANGRY_ASSERT_ALL("expected hidden floating windows to move to the visible space while dead lingering owners are pruned",
+                     pruned,
+                     moved == 2,
+                     moved_sid == visible_sid,
+                     moved_window_count == 2,
+                     moved_live,
+                     moved_hidden,
+                     !moved_dead);
+}
+
+ANGRY_TEST(keepsWindowWaitingForMouseUpOutOfManagement)
+{
+    struct window win = { .is_root = true };
+    window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    bool manage = window_manager_should_manage_window(&win);
+    ANGRY_ASSERT(!manage, "expected a window created during a drag to wait for mouse up before tiling");
+}
+
+ANGRY_TEST(clearsTileOnMouseUpFlagWhenDragFinishes)
+{
+    uint64_t sid = 0x7E579001ULL;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = 4410, .name = "drag_app" };
+    struct window win = { .id = 95502, .application = &app, .is_root = true, .frame = {{0, 0}, {800, 600}},
+                          .ref = (AXUIElementRef)CFRetain(CFSTR("dummy")) };
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+    window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, sid);
+
+    tile_windows_created_during_drag();
+    bool cleared = !window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    bool managed = window_manager_find_managed_window(&g_window_manager, &win) == view;
+    int window_count = view->root ? view->root->window_count : 0;
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    CFRelease(win.ref);
+    ANGRY_ASSERT_ALL("expected MOUSE_UP housekeeping to clear the deferred tiling flag and tile the eligible window",
+                     cleared,
+                     managed,
+                     window_count == 1);
+}
+
+ANGRY_TEST(clearsStaleTileOnMouseUpFlagDuringSpaceValidation)
+{
+    uint64_t sid = 0x7E579002ULL;
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    view->layout = VIEW_BSP;
+    struct application app = { .pid = 4411, .name = "stale_drag_app" };
+    struct window win = { .id = 95503, .application = &app, .is_root = true, .frame = {{0, 0}, {800, 600}},
+                          .ref = (AXUIElementRef)CFRetain(CFSTR("dummy")) };
+    window_set_rule_flag(&win, WINDOW_RULE_MANAGED);
+    window_set_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    table_add(&g_window_manager.window, &win.id, &win);
+    angry_place_window(win.id, sid);
+
+    g_mock_left_mouse_button_down = true;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, view, &win.id, 1);
+    bool held = window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP) &&
+                window_manager_find_managed_window(&g_window_manager, &win) == NULL;
+
+    g_mock_left_mouse_button_down = false;
+    window_manager_check_for_windows_on_space(&g_space_manager, &g_window_manager, view, &win.id, 1);
+    bool cleared = !window_check_flag(&win, WINDOW_TILE_ON_MOUSE_UP);
+    bool managed = window_manager_find_managed_window(&g_window_manager, &win) == view;
+
+    window_manager_remove_managed_window(&g_window_manager, win.id);
+    space_manager_untile_window(view, &win);
+    table_remove(&g_window_manager.window, &win.id);
+    CFRelease(win.ref);
+    ANGRY_ASSERT_ALL("expected validation to keep the flag while the button is held and clear it after release",
+                     held,
+                     cleared,
+                     managed);
+}
+
+ANGRY_TEST(matchesWindowByCachedAccessibilityIdentifier)
+{
+    struct application application = { .name = "Rex Beta" };
+    struct window window = {
+        .application = &application,
+        .identifier = CFSTR("com_apple_SwiftUI_Settings_window")
+    };
+    struct rule rule = {
+        .identifier = strdup("Settings"),
+        .flags = RULE_IDENTIFIER_VALID
+    };
+    bool compiled = rule.identifier && regcomp(&rule.identifier_regex, rule.identifier, REG_EXTENDED) == 0;
+    bool included = compiled && window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+
+    window.identifier = CFSTR("session-AppWindow-1");
+    bool excluded_by_value = compiled && !window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+
+    rule_set_flag(&rule, RULE_IDENTIFIER_EXCLUDE);
+    bool inverted = compiled && window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+    window.identifier = CFSTR("com_apple_SwiftUI_Settings_window");
+    bool excluded_match = compiled && !window_manager_rule_matches_window(&rule, &window, "", "AXWindow", "AXStandardWindow");
+
+    rule_destroy(&rule);
+    ANGRY_ASSERT_ALL("expected identifier rules to match cached identifiers and honor exclusion",
+                     compiled, included, excluded_by_value, inverted, excluded_match);
 }

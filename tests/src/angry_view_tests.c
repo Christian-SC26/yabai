@@ -1476,6 +1476,106 @@ ANGRY_TEST(usesGoldenRatioForGoldenAlgorithm)
                      left_w == 618.0f);
 }
 
+ANGRY_TEST(ordersBspInsertAboveZoomedSibling)
+{
+    bool saved_persist = g_space_manager.window_zoom_persist;
+    enum window_node_child saved_placement = g_space_manager.window_placement;
+    float saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.window_zoom_persist = true;
+    g_space_manager.window_placement = CHILD_SECOND;
+    g_space_manager.split_ratio = 0.5f;
+
+    struct view view = { .layout = VIEW_BSP };
+    struct window_node root = { .split = SPLIT_Y, .ratio = 0.5f, .area = { 0, 0, 100, 100 } };
+    struct window_node left = { .parent = &root, .area = { 0, 0, 50, 100 }, .window_count = 1, .window_list = { 11 }, .window_order = { 11 }, .zoom = &root };
+    struct window_node right = { .parent = &root, .area = { 50, 0, 50, 100 }, .window_count = 1, .window_list = { 33 }, .window_order = { 33 } };
+    root.left = &left;
+    root.right = &right;
+    view.root = &root;
+    view.insertion_point = 11;
+
+    memset(&g_test_scripting_addition_order_window, 0, sizeof(g_test_scripting_addition_order_window));
+
+    struct window window = { .id = 22 };
+    view_add_window_node_with_insertion_point(&view, &window, 0);
+    struct window_node *old_node = view_find_window_node(&view, 11);
+    struct window_node *new_node = view_find_window_node(&view, 22);
+    bool zoomed = old_node && old_node->zoom == &root;
+
+    int count = g_test_scripting_addition_order_window.count;
+    uint32_t a_wid = g_test_scripting_addition_order_window.a_wid;
+    int order = g_test_scripting_addition_order_window.order;
+    uint32_t b_wid = g_test_scripting_addition_order_window.b_wid;
+
+    if (old_node) {
+        free(left.left);
+        free(left.right);
+    }
+
+    g_space_manager.window_zoom_persist = saved_persist;
+    g_space_manager.window_placement = saved_placement;
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT_ALL("expected a BSP insert beside a zoomed sibling to be ordered above it",
+                     new_node != NULL,
+                     zoomed,
+                     count == 1,
+                     a_wid == 22,
+                     order == 1,
+                     b_wid == 11);
+}
+
+ANGRY_TEST(ordersStackLayoutInsertAbovePreviousFrontWindow)
+{
+    struct view *view = view_create(1011);
+    view->layout = VIEW_STACK;
+    struct window first = { .id = 8301 };
+    struct window second = { .id = 8302 };
+
+    view_add_window_node(view, &first);
+    memset(&g_test_scripting_addition_order_window, 0, sizeof(g_test_scripting_addition_order_window));
+    view_add_window_node(view, &second);
+
+    int count = g_test_scripting_addition_order_window.count;
+    uint32_t a_wid = g_test_scripting_addition_order_window.a_wid;
+    int order = g_test_scripting_addition_order_window.order;
+    uint32_t b_wid = g_test_scripting_addition_order_window.b_wid;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("expected a stack layout insert to be ordered above the previous front window",
+                     count == 1,
+                     a_wid == 8302,
+                     order == 1,
+                     b_wid == 8301);
+}
+
+ANGRY_TEST(ordersBspStackInsertAbovePreviousFrontWindow)
+{
+    struct view *view = view_create(1012);
+    view->layout = VIEW_BSP;
+    struct window first = { .id = 8321 };
+    struct window second = { .id = 8322 };
+
+    view_add_window_node(view, &first);
+    view->root->insert_dir = STACK;
+    memset(&g_test_scripting_addition_order_window, 0, sizeof(g_test_scripting_addition_order_window));
+    view_add_window_node_with_insertion_point(view, &second, first.id);
+
+    int count = g_test_scripting_addition_order_window.count;
+    uint32_t a_wid = g_test_scripting_addition_order_window.a_wid;
+    int order = g_test_scripting_addition_order_window.order;
+    uint32_t b_wid = g_test_scripting_addition_order_window.b_wid;
+    bool stacked = view->root->window_count == 2;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("expected a BSP stack insert to be ordered above the previous front window",
+                     stacked,
+                     count == 1,
+                     a_wid == 8322,
+                     order == 1,
+                     b_wid == 8321);
+}
+
 ANGRY_TEST(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)
 {
     struct view *view = angry_split_view(992, SPLIT_ALGO_ALTERNATE);
@@ -2052,6 +2152,8 @@ ANGRY_TEST(preservesStackOrientationWhenMasterWindowIsRemoved)
                      promoted_to_master,
                      split_kept,
                      ratio_kept);
+}
+
 //
 // NOTE: Synthetic trees against the real usable bounds of the displays. Never
 // flush these made-up windows: removing a node must refresh geometry without
@@ -3317,4 +3419,148 @@ ANGRY_TEST(drawsStackIndicatorIconsForFocusedAndUnfocusedWindows) {
     ANGRY_ASSERT_ALL("stack_indicator_draw_icons must draw the app icon for the focused slot and fallback marker when icon is missing",
                      top_is_red,
                      bot_is_grey);
+}
+
+static struct window_node *angry_leaf_window_node(struct window_node *parent, uint32_t wid)
+{
+    struct window_node *node = calloc(1, sizeof(struct window_node));
+    node->parent = parent;
+    node->window_count = 1;
+    node->window_list[0] = wid;
+    node->window_order[0] = wid;
+    return node;
+}
+
+ANGRY_TEST(clearsDragFeedbackWhenItsWindowNodeIsFreed)
+{
+    struct window_node root = { .split = SPLIT_Y, .ratio = 0.5f };
+    struct window_node *left = angry_leaf_window_node(&root, 10);
+    struct window_node *right = angry_leaf_window_node(&root, 20);
+    left->insert_dir = DIR_EAST;
+    root.left = left;
+    root.right = right;
+    struct view view = { .layout = VIEW_BSP, .root = &root };
+    struct window win = { .id = 10 };
+
+    g_mouse_state.feedback_node = left;
+    view_remove_window_node(&view, &win);
+    bool cleared = g_mouse_state.feedback_node == NULL;
+    bool kept = root.window_count == 1 && root.window_list[0] == 20;
+    g_mouse_state.feedback_node = NULL;
+
+    ANGRY_ASSERT_ALL("expected removing a window node to clear its drag feedback pointer", cleared, kept);
+}
+
+ANGRY_TEST(clearsDragFeedbackWhenItsContentMovesToParent)
+{
+    struct window_node root = { .split = SPLIT_Y, .ratio = 0.5f };
+    struct window_node *left = angry_leaf_window_node(&root, 10);
+    struct window_node *right = angry_leaf_window_node(&root, 20);
+    root.left = left;
+    root.right = right;
+    struct view view = { .layout = VIEW_BSP, .root = &root };
+    struct window win = { .id = 20 };
+
+    g_mouse_state.feedback_node = left;
+    view_remove_window_node(&view, &win);
+    bool cleared = g_mouse_state.feedback_node == NULL;
+    bool kept = root.window_count == 1 && root.window_list[0] == 10;
+    g_mouse_state.feedback_node = NULL;
+
+    ANGRY_ASSERT_ALL("expected replacing a sibling node to clear drag feedback on its child", cleared, kept);
+}
+
+static struct window_node *angry_zoom_test_split(struct window_node *root, struct window_node *node, struct window_node *zoom, bool *saved_persist, float *saved_ratio)
+{
+    *saved_persist = g_space_manager.window_zoom_persist;
+    *saved_ratio = g_space_manager.split_ratio;
+    g_space_manager.window_zoom_persist = true;
+    g_space_manager.split_ratio = 0.5f;
+
+    struct view view = { .root = root, .layout = VIEW_BSP };
+    struct window win = { .id = 40 };
+    uint32_t wid = node->window_list[0];
+    node->zoom = zoom;
+    window_node_split(&view, node, &win);
+    return view_find_window_node(&view, wid);
+}
+
+ANGRY_TEST(keepsFullscreenZoomWhenRootChildSplits)
+{
+    struct window_node root = { .area = { 0, 0, 1000, 600 }, .split = SPLIT_Y, .ratio = 0.5f };
+    struct window_node *left = angry_leaf_window_node(&root, 10);
+    struct window_node *right = angry_leaf_window_node(&root, 20);
+    left->area = (struct area) { 0, 0, 500, 600 };
+    right->area = (struct area) { 500, 0, 500, 600 };
+    root.left = left;
+    root.right = right;
+    bool saved_persist = false;
+    float saved_ratio = 0;
+
+    struct window_node *node = angry_zoom_test_split(&root, left, &root, &saved_persist, &saved_ratio);
+    bool kept = node && node->zoom == &root;
+    g_space_manager.window_zoom_persist = saved_persist;
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT(kept, "expected a fullscreen zoom to stay on the root when its child splits");
+}
+
+ANGRY_TEST(keepsFullscreenZoomWhenDeeperNodeSplits)
+{
+    struct window_node root = { .area = { 0, 0, 1000, 600 }, .split = SPLIT_Y, .ratio = 0.5f };
+    struct window_node *left = angry_leaf_window_node(&root, 10);
+    struct window_node *right = angry_leaf_window_node(&root, 20);
+    left->area = (struct area) { 0, 0, 500, 600 };
+    right->area = (struct area) { 500, 0, 500, 600 };
+    root.left = left;
+    root.right = right;
+
+    struct window_node *inner_left = angry_leaf_window_node(right, 20);
+    struct window_node *inner_right = angry_leaf_window_node(right, 30);
+    inner_left->area = (struct area) { 500, 0, 250, 600 };
+    inner_right->area = (struct area) { 750, 0, 250, 600 };
+    right->split = SPLIT_Y;
+    right->ratio = 0.5f;
+    right->window_count = 0;
+    right->left = inner_left;
+    right->right = inner_right;
+    bool saved_persist = false;
+    float saved_ratio = 0;
+
+    struct window_node *node = angry_zoom_test_split(&root, inner_left, &root, &saved_persist, &saved_ratio);
+    bool kept = node && node->zoom == &root;
+    g_space_manager.window_zoom_persist = saved_persist;
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT(kept, "expected a fullscreen zoom to stay on the root when a deeper node splits");
+}
+
+ANGRY_TEST(movesParentZoomToNewParentWhenDeeperNodeSplits)
+{
+    struct window_node root = { .area = { 0, 0, 1000, 600 }, .split = SPLIT_Y, .ratio = 0.5f };
+    struct window_node *left = angry_leaf_window_node(&root, 10);
+    struct window_node *right = angry_leaf_window_node(&root, 20);
+    left->area = (struct area) { 0, 0, 500, 600 };
+    right->area = (struct area) { 500, 0, 500, 600 };
+    root.left = left;
+    root.right = right;
+
+    struct window_node *inner_left = angry_leaf_window_node(right, 20);
+    struct window_node *inner_right = angry_leaf_window_node(right, 30);
+    inner_left->area = (struct area) { 500, 0, 250, 600 };
+    inner_right->area = (struct area) { 750, 0, 250, 600 };
+    right->split = SPLIT_Y;
+    right->ratio = 0.5f;
+    right->window_count = 0;
+    right->left = inner_left;
+    right->right = inner_right;
+    bool saved_persist = false;
+    float saved_ratio = 0;
+
+    struct window_node *node = angry_zoom_test_split(&root, inner_left, right, &saved_persist, &saved_ratio);
+    bool moved = node && node->zoom == inner_left;
+    g_space_manager.window_zoom_persist = saved_persist;
+    g_space_manager.split_ratio = saved_ratio;
+
+    ANGRY_ASSERT(moved, "expected a parent zoom to move with the split node");
 }

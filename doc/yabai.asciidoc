@@ -23,7 +23,7 @@ yabai - window manager
 Synopsis
 --------
 
-*yabai* [*--load-sa*|*--uninstall-sa*|*--install-service*|*--uninstall-service*|*--start-service*|*--restart-service*|*--stop-service*|*--message*,*-m* 'msg'|*--config*,*-c* 'config_file'|*--verbose*,*-V*|*--version*,*-v*|*--help*,*-h*]
+*yabai* [*--load-sa*|*--check-sa*|*--uninstall-sa*|*--install-service*|*--uninstall-service*|*--start-service*|*--restart-service*|*--stop-service*|*--message*,*-m* 'msg'|*--config*,*-c* 'config_file'|*--verbose*,*-V*|*--version*,*-v*|*--help*,*-h*]
 
 Description
 -----------
@@ -37,6 +37,10 @@ Options
     Installs and updates the scripting-addition when necessary. +
     Path is /Library/ScriptingAdditions/yabai.osax. +
     System Integrity Protection must be partially disabled.
+
+*--check-sa*::
+    Report whether the scripting-addition is loaded and healthy. +
+    Exits 0 when the installed payload matches the expected version and supports this macOS version, and 1 otherwise.
 
 *--load-rfs* '<pid>'::
     Load real-fullscreen into the app with the given pid. Must be run as root, for an app of the user that ran sudo. +
@@ -238,10 +242,20 @@ Global Settings
     You should only enable this if you do NOT use the scripting addition. +
     The scripting addition implements the same functionality in a more robust way.
 
+*focus_restore* ['<BOOL_SEL>']::
+    When the focused window leaves the active space, focus the previously focused window on that space, or its frontmost remaining window if that one is gone. +
+    Applies when the focused window is closed, minimized, hidden (with its application), sent to another space or display, or hidden as a scratchpad, and when the frontmost application quits. +
+    Also makes *space --focus* focus the window that was last focused on the target space, or focus a window when the target space is already active but nothing has focus.
+
 *space_gesture_natural_scrolling* ['auto|on|off']::
     Specify the trackpad swipe scroll direction when synthesizing space switching gestures without the scripting-addition. +
     When set to 'auto', yabai automatically detects whether macOS Natural Scrolling is enabled in system preferences. +
     When set to 'off', swipe velocity direction is inverted to match classic non-natural scrolling.
+
+*window_hidden_float_follows_space* ['<BOOL_SEL>']::
+    Floating windows that are hidden (their application is hidden, or the window was hidden instead of closed) follow the visible space of their display. +
+    Showing such a window again makes it appear on the current space, instead of switching to the space it was hidden on. +
+    Requires the scripting addition.
 
 *window_shadow* ['<BOOL_SEL>|float']::
     Draw shadow for windows. +
@@ -560,9 +574,10 @@ COMMAND
     If none specified, minimize the selected window instead. +
     Only works on windows that provide a minimize button in its titlebar.
 
-*--deminimize* '<WINDOW_SEL>'::
+*--deminimize* '<WINDOW_SEL>'|last::
     Restore the given window if it is minimized. +
-    The window will only get focus if the owning application has focus. +
+    'last' restores the most recently minimized window and focuses it. +
+    Otherwise the window will only get focus if the owning application has focus. +
     Note that you can also '--focus' a minimized window to restore it as the focused window.
 
 *--display* '<DISPLAY_SEL>'::
@@ -600,6 +615,7 @@ COMMAND
 
 *--resize* 'top|left|bottom|right|top_left|top_right|bottom_right|bottom_left|abs:<dx>:<dy>'::
     Resize the selected window by moving the given handle 'dx' pixels horizontally and 'dy' pixels vertically. +
+    If 'dx' or 'dy' ends with '%' it is a percentage of the display's width or height. +
     If handle is 'abs' the new size will be 'dx' width and 'dy' height and cannot be used on managed windows, except in the scroll layout. +
     In the scroll layout this changes the width of the column and moves the other columns over. The height can only be changed in a column of several windows.
 
@@ -649,7 +665,7 @@ COMMAND
 *--summon* '<APP>'::
     Bring the window of application '<APP>' to the active space and focus it. If it is already on the active space, send it back to its home space instead. +
     '<APP>' is the application name, matched exactly but ignoring case. The window is the application's focused window, else its previously focused window, else any other; hidden native tabs, sticky, minimized and native fullscreen windows are skipped. +
-    The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role' or 'subrole' filter).
+    The home space is where rules place the application: the 'space' of the last matching rule that selects windows by 'app' alone (no 'title', 'role', 'subrole' or 'identifier' filter).
 
 *--return* '<APP>'::
     Send the window of application '<APP>' to its home space (see *--summon*) and focus that space. If the application has no window, only the space is focused; the name is then matched against the rules as given, so its case matters. Fails if no rule gives the application a home space.
@@ -750,6 +766,7 @@ WINDOW
     },
     "role": string,
     "subrole": string,
+    "identifier": string,
     "root-window": bool,
     "display": number,
     "space": number,
@@ -782,7 +799,8 @@ WINDOW
     "is-hidden": bool,
     "is-floating": bool,
     "is-sticky": bool,
-    "is-grabbed": bool
+    "is-grabbed": bool,
+    "is-pip": bool
 }
 ----
 
@@ -805,6 +823,7 @@ The properties that contain incorrect information for windows with `has-ax-refer
 {
     "role": string,
     "subrole": string,
+    "identifier": string,
     "can-move": bool,
     "can-resize": bool
 }
@@ -860,6 +879,9 @@ ARGUMENT
 
 *subrole[!]='<REGEX>'*::
     https://developer.apple.com/documentation/applicationservices/carbon_accessibility/subroles?language=objc[Accessibility subrole of window]. If '!' is present, invert the match.
+
+*identifier[!]='<REGEX>'*::
+    Accessibility identifier of window. If '!' is present, invert the match.
 
 *display='[^]<DISPLAY_SEL>'*::
     Send window to display. If '^' is present, follow focus.
@@ -932,6 +954,7 @@ DATAFORMAT
     "title": string,
     "role": string,
     "subrole": string,
+    "identifier": string,
     "display": number,
     "space": number,
     "follow_space": bool,

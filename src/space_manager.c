@@ -1629,6 +1629,9 @@ void space_manager_begin(struct space_manager *sm)
     sm->window_size_overflow = WINDOW_SIZE_OVERFLOW_OVERLAP;
     sm->labels = NULL;
     sm->skip_window_focus_animation = false;
+    sm->focus_restore = false;
+    sm->pending_focus_restore_sid = 0;
+    sm->pending_focus_restore_wid = 0;
     sm->space_animation_duration = 0.0f;
     sm->space_animation = SPACE_ANIMATION_SLIDE;
     sm->gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_AUTO;

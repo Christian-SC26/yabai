@@ -106,8 +106,15 @@ void insert_feedback_show(struct window_node *node)
     CFRelease(frame_region);
 }
 
+//
+// NOTE: Call this before a node is freed. It also resets the node that a mouse drag shows
+// feedback for, so that the drag does not keep a pointer to freed memory.
+//
+
 void insert_feedback_destroy(struct window_node *node)
 {
+    if (g_mouse_state.feedback_node == node) g_mouse_state.feedback_node = NULL;
+
     if (node->feedback_window.id) {
         table_remove(&g_window_manager.insert_feedback, &node->feedback_window.wid);
 
@@ -1149,13 +1156,14 @@ static void window_node_split(struct view *view, struct window_node *node, struc
     struct window_node *right = malloc(sizeof(struct window_node));
     memset(right, 0, sizeof(struct window_node));
 
+    // NOTE: The parent of the node can be the root. Then a fullscreen zoom and a parent zoom are the same, so keep the size.
     struct window_node *zoom = !g_space_manager.window_zoom_persist
                              ? NULL
                              : !node->zoom
                              ? NULL
-                             : node->zoom == node->parent && !view_is_linear_layout(view)
-                             ? node
-                             : view->root;
+                             : node->zoom == view->root
+                             ? view->root
+                             : node;
 
     bool place_new_right = window_node_get_child(node) == CHILD_SECOND;
     if (view_is_master_layout(view) && node == view->root) {
@@ -4232,6 +4240,30 @@ void view_stack_window_node(struct window_node *node, struct window *window)
     stack_indicator_update(NULL, node);
 }
 
+static void view_order_window_after_insert(struct view *view, struct window *window)
+{
+    if (view->layout != VIEW_BSP && view->layout != VIEW_STACK) return;
+
+    struct window_node *node = view_find_window_node(view, window->id);
+    if (!node) return;
+
+    if (node->window_count > 1) {
+        if (node->window_order[0] == window->id) {
+            scripting_addition_order_window(window->id, 1, node->window_order[1]);
+        }
+
+        return;
+    }
+
+    if (view->layout != VIEW_BSP || !node->parent) return;
+
+    struct window_node *sibling = window_node_is_left_child(node)
+                                ? node->parent->right
+                                : node->parent->left;
+    if (!sibling || !window_node_is_leaf(sibling) || !sibling->window_count) return;
+
+    scripting_addition_order_window(window->id, 1, sibling->window_order[0]);
+}
 
 static struct window_node *view_expand_center_master_layout(struct view *view, struct window *window)
 {
@@ -4367,6 +4399,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
                     leaf->split_override = false;
                     leaf->child = CHILD_NONE;
                     view_stack_window_node(leaf, window);
+                    view_order_window_after_insert(view, window);
                     return leaf;
                 }
             }
@@ -4424,6 +4457,8 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
             }
         }
         if (view_is_master_layout(view) && !window_node_is_leaf(view->root)) view->master_layout_valid = true;
+        view_order_window_after_insert(view, window);
+
         if (view_is_linear_layout(view)) {
             view_update(view);
         } else if (view->auto_balance != SPLIT_NONE) {
@@ -4442,6 +4477,7 @@ struct window_node *view_add_window_node_with_insertion_point(struct view *view,
         if (view->root->window_count >= NODE_MAX_WINDOW_COUNT) return NULL;
 
         view_stack_window_node(view->root, window);
+        view_order_window_after_insert(view, window);
         return view->root;
     }
 
