@@ -824,3 +824,132 @@ ANGRY_TEST(skipsRunningExecutableOnPath)
     rmdir("/tmp/yabai_test_path_d");
     ANGRY_ASSERT(newer == NULL, "expected the running executable on PATH to be skipped");
 }
+
+
+ANGRY_TEST(rejectsNonFiniteNumbersAndInvalidGrids)
+{
+    struct token_value finite = { .type = TOKEN_TYPE_FLOAT, .float_value = 0.5f };
+    struct token_value infinite = { .type = TOKEN_TYPE_FLOAT, .float_value = INFINITY };
+    struct token_value nan = { .type = TOKEN_TYPE_FLOAT, .float_value = NAN };
+    bool finite_ok = token_value_to_float(&finite) && finite.float_value == 0.5f;
+    bool rejects_infinite = !token_value_to_float(&infinite);
+    bool rejects_nan = !token_value_to_float(&nan);
+
+    unsigned grid[6] = {0};
+    bool valid_grid = parse_grid("2:2:0:0:1:1", grid) &&
+                      grid[0] == 2 && grid[1] == 2 && grid[5] == 1;
+    bool rejects_negative = !parse_grid("2:2:-1:0:1:1", grid);
+    bool rejects_zero_rows = !parse_grid("0:2:0:0:1:1", grid);
+    bool rejects_short = !parse_grid("2:2:0:0:1", grid);
+
+    ANGRY_ASSERT_ALL("numeric and grid parsing must reject non-finite and invalid values",
+                     finite_ok, rejects_infinite, rejects_nan,
+                     valid_grid, rejects_negative, rejects_zero_rows, rejects_short);
+}
+
+ANGRY_TEST(rejectsLazyRegexQuantifiersPastCostLimit)
+{
+    size_t repeats = 2000;
+    char *pattern = calloc(repeats * 3 + 1, 1);
+    for (size_t i = 0; i < repeats; ++i) memcpy(pattern + i * 3, "a*?", 3);
+
+    bool too_complex = pattern_cost(pattern) > PATTERN_COST_LIMIT;
+
+    FILE *rsp = tmpfile();
+    regex_t regex = {0};
+    bool valid = pattern_compile(rsp, &regex, "app", "a*b");
+    if (valid) regfree(&regex);
+    fclose(rsp);
+    free(pattern);
+
+    ANGRY_ASSERT_ALL("lazy quantifiers must keep nullable cost accounting and ordinary regexes must compile",
+                     too_complex, valid);
+}
+
+ANGRY_TEST(releasesReplacedSignalPatternsAndText)
+{
+    FILE *rsp = tmpfile();
+    char *text = NULL;
+    regex_t regex = {0};
+    bool valid = false;
+    bool exclude = false;
+
+    bool first = parse_signal_pattern(rsp, &text, &regex, &valid, &exclude, "app", "foo", false);
+    bool second = parse_signal_pattern(rsp, &text, &regex, &valid, &exclude, "app", "bar", true);
+    bool third = parse_signal_pattern(rsp, &text, &regex, &valid, &exclude, "app", "[", false);
+
+    bool release_ok = !valid && !exclude && text && string_equals(text, "[");
+    if (valid) regfree(&regex);
+    free(text);
+    fclose(rsp);
+    ANGRY_ASSERT_ALL("replacing signal keys must free old text and regex and handle invalid replacement",
+                     first, second, !third, release_ok);
+}
+
+ANGRY_TEST(boundsDaemonMessageReadAndReply)
+{
+    int fds[2] = { -1, -1 };
+    bool opened = socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0;
+    bool empty_rejected = opened && daemon_message_read(fds[0], 10) == NULL;
+
+    int short_length = 1;
+    bool wrote = opened && write(fds[1], &short_length, sizeof(short_length)) == sizeof(short_length);
+    bool short_rejected = wrote && daemon_message_read(fds[0], 100) == NULL;
+
+    bool replied = opened && daemon_message_reply(fds[0], "ok", 2, 100);
+    char buf[3] = {0};
+    bool received = replied && read(fds[1], buf, 2) == 2 && buf[0] == 'o' && buf[1] == 'k';
+
+    if (fds[0] >= 0) close(fds[0]);
+    if (fds[1] >= 0) close(fds[1]);
+    ANGRY_ASSERT_ALL("daemon message IO must reject empty/short requests and send replies",
+                     opened, empty_rejected, wrote, short_rejected, replied, received);
+}
+
+ANGRY_TEST(releasesReplacedRulePatternsAndText)
+{
+    FILE *rsp = tmpfile();
+    struct rule rule = {0};
+    bool first = parse_rule_pattern(rsp, &rule, &rule.app, &rule.app_regex, RULE_APP_VALID, RULE_APP_EXCLUDE, "app", "foo", false);
+    bool second = parse_rule_pattern(rsp, &rule, &rule.app, &rule.app_regex, RULE_APP_VALID, RULE_APP_EXCLUDE, "app", "bar", true);
+    bool third = parse_rule_pattern(rsp, &rule, &rule.app, &rule.app_regex, RULE_APP_VALID, RULE_APP_EXCLUDE, "app", "[", false);
+    bool released = !rule_check_flag(&rule, RULE_APP_VALID) && !rule_check_flag(&rule, RULE_APP_EXCLUDE) &&
+                    rule.app && string_equals(rule.app, "[");
+    free(rule.app);
+    fclose(rsp);
+    ANGRY_ASSERT_ALL("replacing a rule pattern must release the old text and regex and clear flags on failure",
+                     first, second, !third, released);
+}
+
+ANGRY_TEST(timesOutWhenDaemonReplyStalls)
+{
+    int fds[2] = { -1, -1 };
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        ANGRY_ASSERT(false, "could not create a socket pair for reply timeout test");
+        return;
+    }
+
+    int buffer_size = 1024;
+    setsockopt(fds[0], SOL_SOCKET, SO_SNDBUF, &buffer_size, sizeof(buffer_size));
+
+    size_t length = 1 << 20;
+    char *bytes = malloc(length);
+    if (!bytes) {
+        close(fds[0]);
+        close(fds[1]);
+        ANGRY_ASSERT(false, "could not allocate a reply buffer for timeout test");
+        return;
+    }
+    memset(bytes, 'x', length);
+
+    uint64_t start = read_os_timer();
+    bool replied = daemon_message_reply(fds[0], bytes, length, 50);
+    uint64_t elapsed_ms = (read_os_timer() - start) / 1000000;
+
+    free(bytes);
+    close(fds[0]);
+    close(fds[1]);
+
+    ANGRY_ASSERT_ALL("a client that stops reading must time out a stalled reply",
+                     !replied, elapsed_ms >= 25, elapsed_ms < 2000);
+}

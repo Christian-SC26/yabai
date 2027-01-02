@@ -1027,6 +1027,12 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(populatesCurrentUserLaunchdPlistPath)                           \
     ANGRY_ENTRY(populatesLegacyCurrentUserLaunchdPlistPath)                     \
     ANGRY_ENTRY(executesSimpleBinaryViaSafeExecReturningZero)                   \
+    ANGRY_ENTRY(rejectsNonFiniteNumbersAndInvalidGrids)                         \
+    ANGRY_ENTRY(rejectsLazyRegexQuantifiersPastCostLimit)                       \
+    ANGRY_ENTRY(releasesReplacedSignalPatternsAndText)                          \
+    ANGRY_ENTRY(boundsDaemonMessageReadAndReply)                                \
+    ANGRY_ENTRY(releasesReplacedRulePatternsAndText)                            \
+    ANGRY_ENTRY(timesOutWhenDaemonReplyStalls)                                  \
     ANGRY_ENTRY(initializesNotificationCenterDelegateAndIcon)                   \
     ANGRY_ENTRY(computesEaseInSineBoundaryValues)                               \
     ANGRY_ENTRY(computesEaseOutSineBoundaryValues)                              \
@@ -1128,6 +1134,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(rejectsUnsupportedEventDataVersionNumber)                       \
     ANGRY_ENTRY(rejectsTruncatedFieldHeaderInEventData)                         \
     ANGRY_ENTRY(clampsExtremePositiveAndNegativeFixedPointValues)               \
+    ANGRY_ENTRY(convertsNonFiniteFixedPointValuesSafely)                        \
     ANGRY_ENTRY(resolvesSignalTypeFromStringAccurately)                         \
     ANGRY_ENTRY(resolvesSignalTypeForDockDidChangePref)                         \
     ANGRY_ENTRY(returnsUnknownSignalTypeForInvalidString)                       \
@@ -1156,6 +1163,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(pushesDisplayRemovedAndChangedSignalsIntoStorage)               \
     ANGRY_ENTRY(pushesMissionControlExitSignalIntoStorage)                      \
     ANGRY_ENTRY(flushesSignalStorageImmediatelyWhenEmpty)                       \
+    ANGRY_ENTRY(spawnsSignalActionWithEnvironmentOverrides)                     \
     ANGRY_ENTRY(createsApplicationInstanceFromCurrentProcess)                   \
     ANGRY_ENTRY(reportsTestProcessAsNotFrontmost)                               \
     ANGRY_ENTRY(reportsTestProcessAsNotHidden)                                  \
@@ -1505,6 +1513,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(dispatchesQueryDomainEmittingFormattedJson)                     \
     ANGRY_ENTRY(dispatchesRuleDomainListingActiveRules)                         \
     ANGRY_ENTRY(dispatchesSignalDomainListingRegisteredSignals)                 \
+    ANGRY_ENTRY(rejectsSignalFiltersUnsupportedByEventType)                     \
+    ANGRY_ENTRY(acceptsSignalFiltersSupportedByEventType)                       \
     ANGRY_ENTRY(dispatchesMessageHandlingForInvalidDomain)                      \
     ANGRY_ENTRY(formatsDaemonFailureMessageToJsonStream)                        \
     ANGRY_ENTRY(ignoresCommandsAfterAnUnknownOne)                        \
@@ -1557,6 +1567,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(removesOsaxInstallationReturningStatusCode)                     \
     ANGRY_ENTRY(handlesOsaxInstallationFailureGracefully)                       \
     ANGRY_ENTRY(failsHandshakeRequestWhenSocketServerIsAbsent)                  \
+    ANGRY_ENTRY(parsesOnlyCompleteWellFormedHandshakeReplies)                   \
     ANGRY_ENTRY(returnsExpectedAttributesForOperatingSystemVersion)             \
     ANGRY_ENTRY(performsValidationFailingWhenSocketIsAbsent)                    \
     ANGRY_ENTRY(ordersWindowsWithMessagesThatAnOutdatedPayloadKnows)            \
@@ -1600,6 +1611,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(answersConfigQueryReceivedOnDaemonSocket)                       \
     ANGRY_ENTRY(abortsWhenClientSendMessageReceivesNoArguments)                 \
     ANGRY_ENTRY(printsVersionAndExitsInParseArguments)                          \
+    ANGRY_ENTRY(packsClientRequestAndPrintsFailureReply)                        \
+    ANGRY_ENTRY(readsLargeClientReplyAndSurvivesRefusedSend)                    \
     ANGRY_ENTRY(recoversPendingWindowFromApplicationList)                      \
     ANGRY_ENTRY(allowsExplicitManageWithMissingSubrole)                        \
     ANGRY_ENTRY(preservesFocusedOpacityDuringRecovery)                         \

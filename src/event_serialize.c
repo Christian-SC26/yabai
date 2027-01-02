@@ -285,7 +285,16 @@ static const uint32_t kIOHIDEventTypeFluidTouchGesture = 23;
 static const uint16_t kIOHIDGestureFlavorDockPrimary = 3;
 
 static int32_t iss_double_to_fixed1616(double val) {
-    int32_t fixed = (int32_t)(val * 65536.0);
+    //
+    // NOTE: a double outside the int32 range is undefined behaviour to convert.
+    // Saturate like arm64 does, instead of wrapping to INT32_MIN on x86_64.
+    //
+    double scaled = val * 65536.0;
+    if (scaled != scaled) return 0;
+    if (scaled >= (double)INT32_MAX) return INT32_MAX;
+    if (scaled <= (double)INT32_MIN) return INT32_MIN;
+
+    int32_t fixed = (int32_t)scaled;
     if (fixed == 0 && val != 0.0) {
         return val > 0.0 ? 1 : -1;
     }

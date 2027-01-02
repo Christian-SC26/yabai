@@ -1,3 +1,5 @@
+#include <spawn.h>
+
 #define CONNECTION_CALLBACK(name) void name(uint32_t type, void *data, size_t data_length, void *context, int cid)
 typedef CONNECTION_CALLBACK(connection_callback);
 
@@ -103,3 +105,7 @@ extern CGError SLSTransactionSetWindowSystemAlpha(CFTypeRef transaction, uint32_
 extern CFArrayRef SLSHWCaptureWindowList(int cid, uint32_t *window_list, int window_count, uint32_t options);
 extern CGError SLSSpaceSetCompatID(int cid, uint64_t sid, int workspace);
 extern CGError SLSSetWindowListWorkspace(int cid, uint32_t *window_list, int window_count, int workspace);
+
+// Responsibility of a spawned process for privacy (TCC) permissions, from
+// libquarantine. A disclaimed child answers for itself instead of for us.
+extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim);

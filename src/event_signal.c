@@ -58,6 +58,70 @@ static bool event_signal_filter(struct event_signal *es, struct signal *signal)
     }
 }
 
+static int event_signal_spawn(struct event_signal *es, char *command)
+{
+    if (!command) return EINVAL;
+
+    posix_spawnattr_t attributes;
+    int status = posix_spawnattr_init(&attributes);
+    if (status) return status;
+
+    posix_spawn_file_actions_t actions;
+    status = posix_spawn_file_actions_init(&actions);
+    if (status) {
+        posix_spawnattr_destroy(&attributes);
+        return status;
+    }
+
+    // A signal must never keep queued clients or daemon resources open.
+    status = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    for (int fd = STDIN_FILENO; !status && fd <= STDERR_FILENO; ++fd) {
+        if (fcntl(fd, F_GETFD) != -1) {
+            status = posix_spawn_file_actions_addinherit_np(&actions, fd);
+        }
+    }
+
+    // Any process of the user can add a signal through our client, so an
+    // action must not run with our Accessibility and Screen Recording
+    // permissions: it answers for its own. We spawn nothing without that.
+    if (!status) status = responsibility_spawnattrs_setdisclaim(&attributes, 1);
+
+    // Pass overrides to env without changing the daemon's environment.
+    char assignments[4][256];
+    char *exec[9];
+    int argc = 0;
+    exec[argc++] = "/usr/bin/env";
+
+    for (int i = 0; es && !status && i < 4; ++i) {
+        if (!es->arg_name[i]) continue;
+        if (!es->arg_value[i]) {
+            status = EINVAL;
+            break;
+        }
+
+        int length = snprintf(assignments[i], sizeof(assignments[i]), "%s=%s", es->arg_name[i], es->arg_value[i]);
+        if (length < 0 || length >= (int) sizeof(assignments[i])) {
+            status = length < 0 ? EILSEQ : E2BIG;
+            break;
+        }
+        exec[argc++] = assignments[i];
+    }
+
+    if (!status) {
+        exec[argc++] = "sh";
+        exec[argc++] = "-c";
+        exec[argc++] = command;
+        exec[argc] = NULL;
+
+        extern char **environ;
+        status = posix_spawn(NULL, exec[0], &actions, &attributes, exec, environ);
+    }
+
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
+    return status;
+}
+
 void event_signal_flush(void)
 {
     if (!g_signal_storage.used) return;
@@ -81,17 +145,10 @@ void event_signal_flush(void)
             struct signal *signal = &g_signal_event[es->type][j];
             if (event_signal_filter(es, signal)) continue;
 
-            int pid = fork();
-            if (pid) continue;
-
-            if (es->arg_name[0]) setenv(es->arg_name[0], es->arg_value[0], 1);
-            if (es->arg_name[1]) setenv(es->arg_name[1], es->arg_value[1], 1);
-            if (es->arg_name[2]) setenv(es->arg_name[2], es->arg_value[2], 1);
-            if (es->arg_name[3]) setenv(es->arg_name[3], es->arg_value[3], 1);
-
-            char *exec[] = { "/usr/bin/env", "sh", "-c", signal->command, NULL};
-            execvp(exec[0], exec);
-            _exit(EXIT_FAILURE);
+            int status = event_signal_spawn(es, signal->command);
+            if (status) {
+                warn("%s: could not launch %s action: %s\n", __FUNCTION__, signal_type_str[es->type], strerror(status));
+            }
         }
     }
 
@@ -367,6 +424,36 @@ enum signal_type signal_type_from_string(const char *str)
     }
 
     return SIGNAL_TYPE_UNKNOWN;
+}
+
+uint32_t event_signal_type_filters(enum signal_type type)
+{
+    switch (type) {
+    default: return 0;
+
+    case SIGNAL_APPLICATION_LAUNCHED:
+    case SIGNAL_APPLICATION_ACTIVATED:
+    case SIGNAL_APPLICATION_DEACTIVATED:
+    case SIGNAL_APPLICATION_VISIBLE:
+        return SIGNAL_FILTER_APP;
+
+    case SIGNAL_APPLICATION_TERMINATED:
+    case SIGNAL_APPLICATION_HIDDEN:
+    case SIGNAL_WINDOW_DESTROYED:
+        return SIGNAL_FILTER_APP | SIGNAL_FILTER_ACTIVE;
+
+    case SIGNAL_WINDOW_CREATED:
+    case SIGNAL_WINDOW_FOCUSED:
+    case SIGNAL_WINDOW_DEMINIMIZED:
+        return SIGNAL_FILTER_APP | SIGNAL_FILTER_TITLE;
+
+    case SIGNAL_WINDOW_MOVED:
+    case SIGNAL_WINDOW_RESIZED:
+    case SIGNAL_WINDOW_MINIMIZED:
+    case SIGNAL_WINDOW_TITLE_CHANGED:
+    case SIGNAL_WINDOW_SIZE_OVERFLOW:
+        return SIGNAL_FILTER_APP | SIGNAL_FILTER_TITLE | SIGNAL_FILTER_ACTIVE;
+    }
 }
 
 void event_signal_add(enum signal_type type, struct signal *signal)

@@ -491,6 +491,51 @@ ANGRY_TEST(dispatchesSignalDomainListingRegisteredSignals) {
     ANGRY_ASSERT(strstr(buf, "[") != NULL, "handle_domain_signal failed listing signals");
 }
 
+ANGRY_TEST(rejectsSignalFiltersUnsupportedByEventType) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--add\0event=window_destroyed\0title=Foo\0action=true\0label=unsupported-title\0\0";
+    struct token dom = { .text = "signal", .length = 6 };
+    handle_domain_signal(f, dom, msg);
+    fclose(f);
+    bool rejected = strstr(buf, "event 'window_destroyed' does not support the 'title' filter\n") != NULL;
+    bool not_added = !event_signal_remove("unsupported-title");
+
+    char active_buf[512] = {0};
+    FILE *active_file = fmemopen(active_buf, sizeof(active_buf), "w");
+    char active_msg[] = "--add\0event=window_created\0active=yes\0action=true\0label=unsupported-active\0\0";
+    handle_domain_signal(active_file, dom, active_msg);
+    fclose(active_file);
+    bool active_rejected = strstr(active_buf, "event 'window_created' does not support the 'active' filter\n") != NULL;
+    bool active_not_added = !event_signal_remove("unsupported-active");
+
+    char app_buf[512] = {0};
+    FILE *app_file = fmemopen(app_buf, sizeof(app_buf), "w");
+    char app_msg[] = "--add\0event=space_changed\0app=Finder\0action=true\0label=unsupported-app\0\0";
+    handle_domain_signal(app_file, dom, app_msg);
+    fclose(app_file);
+    bool app_rejected = strstr(app_buf, "event 'space_changed' does not support the 'app' filter\n") != NULL;
+    bool app_not_added = !event_signal_remove("unsupported-app");
+
+    ANGRY_ASSERT_ALL("signal --add must reject filters the event does not report",
+                     rejected, not_added,
+                     active_rejected, active_not_added,
+                     app_rejected, app_not_added);
+}
+
+ANGRY_TEST(acceptsSignalFiltersSupportedByEventType) {
+    char buf[512] = {0};
+    FILE *f = fmemopen(buf, sizeof(buf), "w");
+    char msg[] = "--add\0event=window_focused\0title=Foo\0action=true\0label=supported-title\0\0";
+    struct token dom = { .text = "signal", .length = 6 };
+    handle_domain_signal(f, dom, msg);
+    fclose(f);
+    bool accepted = strstr(buf, "does not support") == NULL;
+    bool added = event_signal_remove("supported-title");
+    ANGRY_ASSERT_ALL("signal --add must accept filters the event reports",
+                     accepted, added);
+}
+
 ANGRY_TEST(dispatchesMessageHandlingForInvalidDomain) {
     char buf[512] = {0};
     FILE *f = fmemopen(buf, sizeof(buf), "w");
