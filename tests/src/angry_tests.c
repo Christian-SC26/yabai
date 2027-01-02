@@ -363,8 +363,7 @@ ANGRY_TEST(coalescesConsecutiveMouseDraggedEventsInQueue)
     loop.head = memory_pool_push(&loop.pool, sizeof(struct event));
     loop.head->next = NULL;
     loop.tail = loop.head;
-    loop.semaphore = sem_open("angry_drag_sem", O_CREAT, 0600, 0);
-    sem_unlink("angry_drag_sem");
+    loop.semaphore = dispatch_semaphore_create(0);
     for (int i = 1; i <= 5; ++i) {
         event_loop_post(&loop, MOUSE_DRAGGED, (void *)(intptr_t)i, 0);
     }
@@ -375,7 +374,7 @@ ANGRY_TEST(coalescesConsecutiveMouseDraggedEventsInQueue)
         next = peek;
     }
     int last_val = (int)(intptr_t)next->context;
-    sem_close(loop.semaphore);
+    dispatch_release(loop.semaphore);
     ANGRY_ASSERT(last_val == 5, "event queue coalescing must skip obsolete intermediate drag positions to the latest");
 }
 
@@ -386,8 +385,7 @@ ANGRY_TEST(keepsWaitingEventsWhenEventQueueIsFull)
     loop.head = memory_pool_push(&loop.pool, sizeof(struct event));
     loop.head->next = NULL;
     loop.tail = loop.head;
-    loop.semaphore = sem_open("angry_full_queue_sem", O_CREAT, 0600, 0);
-    sem_unlink("angry_full_queue_sem");
+    loop.semaphore = dispatch_semaphore_create(0);
     int slots = (int)(loop.pool.size / sizeof(struct event));
     for (int i = 1; i <= 2 * slots; ++i) {
         event_loop_post(&loop, SYSTEM_WOKE, NULL, i);
@@ -397,7 +395,7 @@ ANGRY_TEST(keepsWaitingEventsWhenEventQueueIsFull)
     for (struct event *e = loop.head->next; e && chained <= slots; e = e->next) {
         in_order &= e->param1 == ++chained;
     }
-    sem_close(loop.semaphore);
+    dispatch_release(loop.semaphore);
     munmap(loop.pool.memory, loop.pool.size + getpagesize());
     ANGRY_ASSERT_ALL("a full event queue overwrote events that were still waiting",
                      chained == (int) loop.count,

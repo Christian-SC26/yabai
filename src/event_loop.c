@@ -3351,6 +3351,20 @@ static EVENT_HANDLER(DAEMON_MESSAGE)
 }
 #pragma clang diagnostic pop
 
+struct event_loop_sync_context
+{
+    bool (*function)(void *);
+    void *context;
+    bool result;
+    dispatch_semaphore_t completion;
+};
+
+static EVENT_HANDLER(EVENT_LOOP_SYNC)
+{
+    (void) context;
+    (void) param1;
+}
+
 static void *event_loop_run(void *context)
 {
     struct event *head, *next;
@@ -3370,6 +3384,9 @@ static void *event_loop_run(void *context)
             __atomic_sub_fetch(&event_loop->count, 1, __ATOMIC_RELEASE);
 
             enum event_type type = __atomic_load_n(&next->type, __ATOMIC_RELAXED);
+            struct event_loop_sync_context *sync = type == EVENT_LOOP_SYNC
+                                                  ? __atomic_load_n(&next->context, __ATOMIC_RELAXED)
+                                                  : NULL;
             if (type == MOUSE_DRAGGED || type == MOUSE_MOVED) {
                 struct event *peek;
                 while ((peek = __atomic_load_n(&next->next, __ATOMIC_RELAXED)) != NULL) {
@@ -3388,15 +3405,23 @@ static void *event_loop_run(void *context)
 #undef EVENT_TYPE_ENTRY
             }
 
+            if (sync) {
+                sync->result = sync->function(sync->context);
+            }
+
             event_signal_flush();
             ts_reset();
 
             profile_end_and_print();
+
+            if (sync) {
+                dispatch_semaphore_signal(sync->completion);
+            }
         }
 
 empty:
         [pool drain];
-        sem_wait(event_loop->semaphore);
+        dispatch_semaphore_wait(event_loop->semaphore, DISPATCH_TIME_FOREVER);
     }
 
     return NULL;
@@ -3435,7 +3460,7 @@ static bool event_loop_take_slot(struct event_loop *event_loop)
     }
 }
 
-void event_loop_post(struct event_loop *event_loop, enum event_type type, void *context, int param1)
+bool event_loop_post(struct event_loop *event_loop, enum event_type type, void *context, int param1)
 {
     bool success;
     struct event *tail, *new_tail;
@@ -3445,7 +3470,7 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
         if (context && (type == MOUSE_DOWN || type == MOUSE_UP || type == MOUSE_DRAGGED || type == MOUSE_MOVED || type == MOUSE_SCROLLED ||
                         (type == MOUSE_SCROLL_TRACKED && param1 == MOUSE_SCROLL_BEGAN))) CFRelease(context);
         else if (context && type == RFS_LOAD_RESULT) free(context);
-        return;
+        return false;
     }
 
     new_tail = memory_pool_push(&event_loop->pool, sizeof(struct event));
@@ -3461,23 +3486,60 @@ void event_loop_post(struct event_loop *event_loop, enum event_type type, void *
     } while (!success);
     __sync_bool_compare_and_swap(&event_loop->tail, tail, new_tail);
 
-    sem_post(event_loop->semaphore);
+    dispatch_semaphore_signal(event_loop->semaphore);
+    return true;
 }
 
-bool event_loop_begin(struct event_loop *event_loop)
+bool event_loop_perform_sync(struct event_loop *event_loop, bool (*function)(void *), void *context)
+{
+    if (pthread_equal(pthread_self(), event_loop->thread)) return function(context);
+    if (!event_loop->is_running) return false;
+
+    struct event_loop_sync_context sync = {
+        .function = function,
+        .context = context,
+        .result = false,
+        .completion = dispatch_semaphore_create(0),
+    };
+    if (!sync.completion) return false;
+
+    if (!event_loop_post(event_loop, EVENT_LOOP_SYNC, &sync, 0)) {
+        dispatch_release(sync.completion);
+        return false;
+    }
+
+    dispatch_semaphore_wait(sync.completion, DISPATCH_TIME_FOREVER);
+    dispatch_release(sync.completion);
+
+    return sync.result;
+}
+
+// The wake-ups go through a semaphore of this process alone. A named one
+// lives in a namespace every local account shares: a process that opened the
+// name first could take our wake-ups, or keep us from starting.
+static bool event_loop_init(struct event_loop *event_loop)
 {
     if (!memory_pool_init(&event_loop->pool, KILOBYTES(512))) return false;
 
-    event_loop->semaphore = sem_open("yabai_event_loop_semaphore", O_CREAT, 0600, 0);
-    sem_unlink("yabai_event_loop_semaphore");
-    if (event_loop->semaphore == SEM_FAILED) return false;
+    event_loop->semaphore = dispatch_semaphore_create(0);
+    if (!event_loop->semaphore) return false;
 
     event_loop->head = memory_pool_push(&event_loop->pool, sizeof(struct event));
     event_loop->head->next = NULL;
     event_loop->tail = event_loop->head;
 
+    return true;
+}
+
+bool event_loop_begin(struct event_loop *event_loop)
+{
+    if (!event_loop_init(event_loop)) return false;
+
     event_loop->is_running = true;
-    pthread_create(&event_loop->thread, NULL, &event_loop_run, event_loop);
+    if (pthread_create(&event_loop->thread, NULL, &event_loop_run, event_loop) != 0) {
+        event_loop->is_running = false;
+        return false;
+    }
 
     return true;
 }

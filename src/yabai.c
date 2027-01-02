@@ -329,6 +329,15 @@ static void parse_arguments(int argc, char **argv)
 }
 
 #ifndef TESTS
+static bool window_manager_inventory_on_event_loop(void *context)
+{
+    (void) context;
+    window_manager_init(&g_window_manager);
+    space_manager_begin(&g_space_manager);
+    window_manager_begin(&g_space_manager, &g_window_manager);
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) {
@@ -371,6 +380,17 @@ int main(int argc, char **argv)
         error("yabai: could not start process manager! abort..\n");
     }
 
+    //
+    // NOTE: window_manager_init, space_manager_begin and window_manager_begin write
+    // g_window_manager and g_space_manager. Run the initial inventory on the event-loop
+    // thread so it is serialized with every other access, and do so before display
+    // callbacks, WindowServer notifications or the mouse handler can queue events that
+    // reach this state from another thread.
+    //
+    if (!event_loop_perform_sync(&g_event_loop, window_manager_inventory_on_event_loop, NULL)) {
+        error("yabai: could not start window manager! abort..\n");
+    }
+
     if (!display_manager_begin(&g_display_manager)) {
         error("yabai: could not start display manager! abort..\n");
     }
@@ -407,9 +427,6 @@ int main(int argc, char **argv)
         SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 804, NULL);
     }
 
-    window_manager_init(&g_window_manager);
-    space_manager_begin(&g_space_manager);
-    window_manager_begin(&g_space_manager, &g_window_manager);
     window_manager_report_untracked_windows(&g_window_manager, NULL, "startup");
 
     update_window_notifications();

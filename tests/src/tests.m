@@ -1011,6 +1011,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(deletesElementFromStretchBufferDecreasingLength)                 \
     ANGRY_ENTRY(allocatesAndPushesElementsIntoTemporaryStretchBuffer)           \
     ANGRY_ENTRY(deletesElementFromTemporaryStretchBufferDecreasingLength)        \
+    ANGRY_ENTRY(growsTemporaryStretchBufferWithinStorageBounds)                 \
+    ANGRY_ENTRY(usesFullStretchBufferCapacityBeforeGrowth)                      \
     ANGRY_ENTRY(allocatesAlignedMemoryAcrossSpecificByteBoundaries)              \
     ANGRY_ENTRY(expandsTemporaryStorageBufferInPlace)                           \
     ANGRY_ENTRY(shrinksTemporaryStorageBufferAdjustingUsedCounter)              \
@@ -1059,6 +1061,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(readsOperatingSystemFrequency)                                  \
     ANGRY_ENTRY(convertsInt32ToCfString)                                        \
     ANGRY_ENTRY(resolvesConfigurationFileUnderXdgConfigHome)                    \
+    ANGRY_ENTRY(rejectsTruncatedConfigurationDiscoveryPaths)                    \
     ANGRY_ENTRY(executesConfigurationFileSafelyWhenMissing)                      \
     ANGRY_ENTRY(resolvesPidFromAccessibilityElement)                            \
     ANGRY_ENTRY(reportsNoEnhancedUserInterfaceForTestProcess)                   \
@@ -1381,6 +1384,19 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(clearsPendingInsertionStateWhenPromotingStackWindow)      \
     ANGRY_ENTRY(preservesPendingInsertionStateAcrossMasterSideChange)     \
     ANGRY_ENTRY(preservesMasterRatiosWhenBalancingCenterLayout)           \
+    ANGRY_ENTRY(alternatesSplitAxisByDepthForSpiralAlgorithm)                   \
+    ANGRY_ENTRY(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)        \
+    ANGRY_ENTRY(usesDocumentedSquareTieForLongestAndShortestSide)               \
+    ANGRY_ENTRY(equalizesInternalNodeRatioOnlyForRequestedAxis)                 \
+    ANGRY_ENTRY(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)            \
+    ANGRY_ENTRY(resetsStaleLeafCacheWhenAlgorithmChanges)   \
+    ANGRY_ENTRY(preservesPromotedSubtreeOrientationWhenLeafIsRemoved) \
+    ANGRY_ENTRY(refreshesLeftSurvivorAreaAfterWindowRemoval)                \
+    ANGRY_ENTRY(refreshesRightSurvivorAreaAfterWindowRemoval)               \
+    ANGRY_ENTRY(refreshesSubtreeAreaWithoutBalancingAfterWindowRemoval)     \
+    ANGRY_ENTRY(keepsExplicitAutoBalanceWhenRemovingWindow)                 \
+    ANGRY_ENTRY(refreshesEntireViewAfterRemovalBelowRoot)                   \
+    ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)           \
     ANGRY_ENTRY(resolvesDisplayOfTestWindow)                                    \
     ANGRY_ENTRY(resolvesSpaceOfTestWindow)                                      \
     ANGRY_ENTRY(reportsNormalLevelOfTestWindow)                                 \
@@ -1563,6 +1579,10 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(updatesApplicationOpenMenusCounterAndAdjustsFfm)                \
     ANGRY_ENTRY(processesWindowDidReceiveFocusUpdatingWindowManagerState)       \
     ANGRY_ENTRY(initializesAndRunsEventLoopThreadProcessingEvents)              \
+    ANGRY_ENTRY(usesPrivateEventLoopSemaphore)                                  \
+    ANGRY_ENTRY(performsSyncWorkOnEventLoopThread)                              \
+    ANGRY_ENTRY(refusesSyncWorkWhenEventLoopNotRunning)                        \
+    ANGRY_ENTRY(returnsFalseWhenSyncEventCannotBeQueued)                       \
     ANGRY_ENTRY(handlesApplicationLaunchedEventForTerminatedAndRunningProcess)  \
     ANGRY_ENTRY(remembersFrontSwitchOfApplicationNotYetObserved)                \
     ANGRY_ENTRY(remembersFocusOfWindowNotYetObserved)                           \
@@ -1799,6 +1819,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(retriesIconLoadAfterApplicationWasNotYetRunning)                 \
     ANGRY_ENTRY(dropsStackIndicatorOfNodeLeftWithOneWindowAfterMouseSwap)       \
     ANGRY_ENTRY(refreshesEveryStackIndicatorInViewAfterMouseWarp)               \
+    ANGRY_ENTRY(avoidsDuplicateCapturesWhenWarpingInSameView)                   \
     ANGRY_ENTRY(keepsSiblingWindowManagedWhenWarpedIntoStackInsertionPoint)     \
     ANGRY_ENTRY(keepsWindowManagedAfterCrossSpaceWarp)                          \
     ANGRY_ENTRY(swapsColumnsOnlyInScrollAndAccordionLayouts)                    \
@@ -1962,8 +1983,7 @@ static void tests_init_process(void)
     space_manager_begin(&g_space_manager);
     memory_pool_init(&g_signal_storage, KILOBYTES(256));
     memory_pool_init(&g_event_loop.pool, KILOBYTES(512));
-    g_event_loop.semaphore = sem_open("yabai_event_loop_test_sem", O_CREAT, 0600, 0);
-    sem_unlink("yabai_event_loop_test_sem");
+    g_event_loop.semaphore = dispatch_semaphore_create(0);
     g_event_loop.head = memory_pool_push(&g_event_loop.pool, sizeof(struct event));
     g_event_loop.head->next = NULL;
     g_event_loop.tail = g_event_loop.head;

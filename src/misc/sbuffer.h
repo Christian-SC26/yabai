@@ -9,7 +9,7 @@ struct buf_hdr
 };
 
 #define buf__hdr(b) ((struct buf_hdr *)((char *)(b) - offsetof(struct buf_hdr, buf)))
-#define buf__should_grow(b, n) (buf_len(b) + (n) >= buf_cap(b))
+#define buf__should_grow(b, n) (buf_len(b) + (n) > buf_cap(b))
 #define buf__fit(b, n) (buf__should_grow(b, n) ? ((b) = buf__grow_f(b, buf_len(b) + (n), sizeof(*(b)))) : 0)
 
 #define buf_len(b) ((b) ? buf__hdr(b)->len : 0)
@@ -44,7 +44,7 @@ struct ts_buf_hdr
 };
 
 #define ts_buf__hdr(b) ((struct ts_buf_hdr *)((char *)(b) - offsetof(struct ts_buf_hdr, buf)))
-#define ts_buf__should_grow(b, n) (ts_buf_len(b) + (n) >= ts_buf_cap(b))
+#define ts_buf__should_grow(b, n) (ts_buf_len(b) + (n) > ts_buf_cap(b))
 #define ts_buf__fit(b, n) (ts_buf__should_grow(b, n) ? ((b) = ts_buf__grow_f(b, ts_buf_len(b) + (n), sizeof(*(b)))) : 0)
 
 #define ts_buf_len(b) ((b) ? ts_buf__hdr(b)->len : 0)
@@ -60,8 +60,13 @@ static void *ts_buf__grow_f(const void *buf, int new_len, int elem_size)
     int new_size = offsetof(struct ts_buf_hdr, buf) + new_cap*elem_size;
 
     if (buf) {
-        __sync_fetch_and_add(&g_temp_storage.used, new_size);
-        new_hdr = ts_buf__hdr(buf);
+        //
+        // NOTE: The buffer is grown in place, so it must be the most recent
+        // allocation in temporary storage. ts_expand asserts exactly that,
+        // reserves only the delta and checks the arena bounds.
+        //
+        int old_size = offsetof(struct ts_buf_hdr, buf) + ts_buf_cap(buf)*elem_size;
+        new_hdr = ts_expand(ts_buf__hdr(buf), old_size, new_size - old_size);
     } else {
         new_hdr = ts_alloc_aligned(8, new_size);
     }

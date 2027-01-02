@@ -2686,9 +2686,10 @@ int window_manager_report_leaked_windows(const char *reason)
         if (reported) continue;
 
         CFStringRef owner_ref = CFDictionaryGetValue(info, kCGWindowOwnerName);
-        char *owner = owner_ref ? ts_cfstring_copy(owner_ref) : NULL;
+        char *owner = owner_ref ? cfstring_copy(owner_ref) : NULL;
         debug("%s: LEAKED WINDOW %s (%d) %d belongs to space %lld but is on screen (on %s)\n", __FUNCTION__,
               owner ? owner : "<unknown>", pid, wid, first_sid, reason);
+        free(owner);
 
         buf_push(g_reported_leaked, wid);
         ++count;
@@ -3102,7 +3103,7 @@ enum window_op_error window_manager_warp_window(struct space_manager *sm, struct
                 window_node_capture_windows(a_node_rm, &window_list);
             }
 
-            if (a_node_add && a_node_rm != a_node_add && a_node_rm != a_node_add->parent) {
+            if (a_node_add && !(a_node_rm && window_node_is_ancestor_of(a_node_rm, a_node_add))) {
                 window_node_capture_windows(a_node_add, &window_list);
             }
 
