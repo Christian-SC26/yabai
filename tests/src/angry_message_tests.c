@@ -517,6 +517,7 @@ ANGRY_TEST(queuesUntrackedWindowsOnWindowRefreshWithoutFocusedWindow) {
     struct event *e = angry_last_posted_event();
     bool queued = strstr(buf, "queued 1 previously untracked window(s)") != NULL;
     bool posted = e && e->type == WINDOW_CREATED && e->context == (void *) visible;
+    bool identified = e && e->param1 != 0 && (uint32_t) e->param1 == ax_window_id(visible);
 
     table_remove(&g_window_manager.window, &tracked.id);
     table_remove(&g_window_manager.application, &app.pid);
@@ -527,7 +528,8 @@ ANGRY_TEST(queuesUntrackedWindowsOnWindowRefreshWithoutFocusedWindow) {
 
     ANGRY_ASSERT_ALL("expected window --refresh to queue missing windows without a focused window",
                      queued,
-                     posted);
+                     posted,
+                     identified);
 }
 
 ANGRY_TEST(dispatchesQueryDomainEmittingFormattedJson) {

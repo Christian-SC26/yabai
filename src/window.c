@@ -1382,6 +1382,10 @@ static bool window_refresh_reference(struct window *window, bool *replaced)
             if (replaced) *replaced = true;
         }
 
+        // The element is still the same. Its moves and resizes are compared to the known frame when they are
+        // reported, so a caller that is only after a replacement must not get ahead of them.
+        if (replaced && !*replaced) break;
+
         window->frame = window_ax_frame(window);
         if (window->identifier) CFRelease(window->identifier);
         window->identifier = window_ax_identifier(window);
@@ -1398,6 +1402,15 @@ static bool window_refresh_reference(struct window *window, bool *replaced)
 static bool window_refresh_pending_reference(struct window *window)
 {
     return window_refresh_reference(window, NULL);
+}
+
+// Only the element of a window that is gone reports itself invalid; an application that is busy gives another error.
+bool window_ax_reference_is_invalid(struct window *window)
+{
+    CFTypeRef role = NULL;
+    AXError result = AXUIElementCopyAttributeValue(window->ref, kAXRoleAttribute, &role);
+    if (role) CFRelease(role);
+    return result == kAXErrorInvalidUIElement;
 }
 
 bool window_refresh_ax_reference(struct window *window)

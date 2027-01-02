@@ -4247,11 +4247,7 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
             //
 
             if (!window_space(window->id)) {
-                CFTypeRef role = NULL;
-                AXError ax_result = AXUIElementCopyAttributeValue(window->ref, kAXRoleAttribute, &role);
-                if (role) CFRelease(role);
-
-                if (ax_result == kAXErrorInvalidUIElement && __sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
+                if (window_ax_reference_is_invalid(window) && __sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
                     event_loop_post(&g_event_loop, WINDOW_DESTROYED, window, 0);
                 }
             }

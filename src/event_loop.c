@@ -1513,7 +1513,8 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
     }
 
     // Some applications hide a window on close and show it again under the same id with a new AX element.
-    if (window_refresh_ax_reference(window)) {
+    // Listing the windows of an application is slow, so only do it when the element we have is no longer valid.
+    if (window_ax_reference_is_invalid(window) && window_refresh_ax_reference(window)) {
         struct view *view = window_manager_find_managed_window(&g_window_manager, window);
         struct window_node *node = view ? view_find_window_node(view, window->id) : NULL;
         if (node) window_node_flush(node);

@@ -115,6 +115,61 @@ ANGRY_TEST(recoversPendingWindowFromApplicationList)
                      g_mock_ax_removed == 3);
 }
 
+ANGRY_TEST(replacesInvalidWindowReferenceOnFocusOnly)
+{
+    struct application app = { .ref = AXUIElementCreateApplication(0x7fffffe3), .pid = 4493 };
+    AXUIElementRef old = AXUIElementCreateApplication(0x7fffffe1);
+    AXUIElementRef listed = AXUIElementCreateApplication(0x7fffffe2);
+    struct window win = { .id = 94091, .application = &app, .notification = AX_WINDOW_ALL, .ref = old };
+    win.id_ptr = &win.id;
+    table_add(&g_window_manager.window, &win.id, &win);
+    g_mock_ax_window = listed;
+
+    EVENT_HANDLER_WINDOW_FOCUSED((void *)(uintptr_t) win.id, 0);
+    bool kept = win.ref == old;
+
+    g_mock_ax_invalid_element = old;
+    EVENT_HANDLER_WINDOW_FOCUSED((void *)(uintptr_t) win.id, 0);
+    bool replaced = win.ref == listed;
+
+    g_mock_ax_invalid_element = NULL;
+    table_remove(&g_window_manager.window, &win.id);
+    window_unobserve(&win);
+    if (win.role) CFRelease(win.role);
+    if (win.subrole) CFRelease(win.subrole);
+    if (win.identifier) CFRelease(win.identifier);
+    if (win.title) CFRelease(win.title);
+    CFRelease(win.ref);
+    CFRelease(listed);
+    CFRelease(app.ref);
+    g_mock_ax_window = NULL;
+
+    ANGRY_ASSERT_ALL("expected focus to look up the AX element of a window again only when the known one is invalid",
+                     kept,
+                     replaced);
+}
+
+ANGRY_TEST(keepsKnownFrameWhenWindowReferenceIsUnchanged)
+{
+    struct application app = { .ref = AXUIElementCreateApplication(0x7fffffe6), .pid = 4492 };
+    AXUIElementRef ref = AXUIElementCreateApplication(0x7fffffe5);
+    struct window win = { .id = 94091, .application = &app, .ref = ref, .frame = {{ 11, 22 }, { 333, 444 }} };
+    win.id_ptr = &win.id;
+    g_mock_ax_window = ref;
+
+    bool unchanged = !window_refresh_ax_reference(&win);
+    bool frame = CGRectEqualToRect(win.frame, CGRectMake(11, 22, 333, 444));
+
+    CFRelease(ref);
+    CFRelease(app.ref);
+    g_mock_ax_window = NULL;
+
+    ANGRY_ASSERT_ALL("expected an unchanged AX element to leave the known frame for the moved and resized events",
+                     unchanged,
+                     frame,
+                     !win.title);
+}
+
 ANGRY_TEST(replacesStaleWindowReferenceAndRetriesMove)
 {
     struct application app = { .ref = AXUIElementCreateApplication(0x7ffffff3), .pid = 4495 };

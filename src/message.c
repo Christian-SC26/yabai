@@ -2874,7 +2874,7 @@ static void queue_missing_application_windows(struct application *application, i
         if (!wid || window_manager_find_window(&g_window_manager, wid)) continue;
 
         // WINDOW_CREATED takes ownership of the retained AX reference.
-        event_loop_post(&g_event_loop, WINDOW_CREATED, (void *) CFRetain(ref), 0);
+        event_loop_post(&g_event_loop, WINDOW_CREATED, (void *) CFRetain(ref), (int) wid);
         ++*queued;
     }
 

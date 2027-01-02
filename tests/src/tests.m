@@ -373,6 +373,7 @@ CFTypeRef SLSTransactionCreate(int cid) { return CFStringCreateWithCString(NULL,
 CGError SLSTransactionCommit(CFTypeRef transaction, int synchronous) { return kCGErrorSuccess; }
 
 static AXUIElementRef g_mock_ax_window;
+static AXUIElementRef g_mock_ax_invalid_element;
 static int g_mock_ax_write_count;
 static CGPoint g_mock_ax_position;
 static CGSize g_mock_ax_size;
@@ -510,6 +511,7 @@ static AXError g_mock_ax_copy_result = kAXErrorSuccess;
 AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value)
 {
     if (g_mock_ax_copy_result != kAXErrorSuccess) return g_mock_ax_copy_result;
+    if (g_mock_ax_invalid_element && element == g_mock_ax_invalid_element) return kAXErrorInvalidUIElement;
     if (g_mock_ax_window) {
         if (g_mock_ax_invalid_ui_element && element == g_mock_ax_window) return kAXErrorInvalidUIElement;
         if (CFEqual(attribute, kAXWindowsAttribute)) {
@@ -2313,6 +2315,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(postsSyntheticDestroyForInvalidAXWindowOffSpace) \
     ANGRY_ENTRY(restoresNormalLayerWhenFloatingViewCleared) \
     ANGRY_ENTRY(restoresNormalLayerWhenViewDestroyed) \
+    ANGRY_ENTRY(replacesInvalidWindowReferenceOnFocusOnly) \
+    ANGRY_ENTRY(keepsKnownFrameWhenWindowReferenceIsUnchanged) \
     ANGRY_ENTRY(replacesStaleWindowReferenceAndRetriesMove) \
     ANGRY_ENTRY(keepsStaleWindowReferenceWhenNoLiveElementMatches) \
     ANGRY_ENTRY(reportsCloseActionFailures) \
