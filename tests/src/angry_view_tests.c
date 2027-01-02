@@ -1496,22 +1496,209 @@ ANGRY_TEST(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)
                      child_split == SPLIT_X);
 }
 
-ANGRY_TEST(alternatesSplitAxisByDepthForSpiralAlgorithm)
+ANGRY_TEST(wrapsSpiralInsertionAndRotatesParentSubtree)
 {
     struct view *view = angry_split_view(993, SPLIT_ALGO_SPIRAL);
     view->root->area = (struct area) { 0, 0, 3000, 1000 };
-    view->root->ratio = 0.5f;
     struct window first = { .id = 8151 }, second = { .id = 8152 }, third = { .id = 8153 };
 
     view_add_window_node(view, &first);
     view_add_window_node(view, &second);
-    view->root->split = SPLIT_X;
+    struct window_node *old_root = view->root;
+    view->root->ratio = 0.4f;
     view_add_window_node_with_insertion_point(view, &third, first.id);
 
-    enum window_node_split child_split = view_find_window_node(view, first.id)->parent->split;
+    bool wrapped = view->root != old_root && view->root->right == old_root;
+    bool wrapper_inherited = view->root->split == SPLIT_Y && fabs(view->root->ratio - 0.4f) < 0.001f;
+    bool new_left = window_node_contains_window(view->root->left, third.id);
+    bool parent_rotated = old_root->split == SPLIT_X && fabs(old_root->ratio - 0.4f) < 0.001f;
     view_destroy(view);
 
-    ANGRY_ASSERT(child_split == SPLIT_X, "spiral must split by tree depth even when the parent was split on the other axis");
+    ANGRY_ASSERT_ALL("spiral insertion must put the new window in the insertion area and rotate the parent subtree",
+                     wrapped,
+                     wrapper_inherited,
+                     new_left,
+                     parent_rotated);
+}
+
+ANGRY_TEST(wrapsSpiralInsertionAtRightChildAndSwapsRatio)
+{
+    struct view *view = angry_split_view(994, SPLIT_ALGO_SPIRAL);
+    view->root->area = (struct area) { 0, 0, 1000, 600 };
+    struct window first = { .id = 8154 }, second = { .id = 8155 }, third = { .id = 8156 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    struct window_node *old_root = view->root;
+    view->root->ratio = 0.7f;
+    view_add_window_node_with_insertion_point(view, &third, second.id);
+
+    bool wrapped = view->root != old_root && view->root->left == old_root;
+    bool wrapper_inherited = view->root->split == SPLIT_Y && fabs(view->root->ratio - 0.7f) < 0.001f;
+    bool new_right = window_node_contains_window(view->root->right, third.id);
+    bool parent_rotated = old_root->split == SPLIT_X && fabs(old_root->ratio - 0.3f) < 0.001f;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("spiral insertion into a right child must rotate in the opposite direction and swap the ratio",
+                     wrapped,
+                     wrapper_inherited,
+                     new_right,
+                     parent_rotated);
+}
+
+ANGRY_TEST(rotatesSpiralParentWhenWindowIsRemoved)
+{
+    struct view *view = angry_split_view(995, SPLIT_ALGO_SPIRAL);
+    view->root->area = (struct area) { 0, 0, 3000, 1000 };
+    struct window first = { .id = 8157 }, second = { .id = 8158 }, third = { .id = 8159 }, fourth = { .id = 8160 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view_add_window_node_with_insertion_point(view, &third, first.id);
+    view_add_window_node_with_insertion_point(view, &fourth, second.id);
+    struct window_node *spiral_root = view->root;
+    view_remove_window_node(view, &third);
+
+    bool same_root = view->root == spiral_root;
+    bool rotated = view->root->split == SPLIT_Y;
+    bool ratio_kept = fabs(view->root->ratio - g_space_manager.split_ratio) < 0.001f;
+    bool remaining = view_find_window_node(view, first.id) &&
+                     view_find_window_node(view, second.id) &&
+                     view_find_window_node(view, fourth.id);
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("spiral removal must rotate the sibling subtree after collapsing the parent",
+                     same_root,
+                     rotated,
+                     ratio_kept,
+                     remaining);
+}
+
+ANGRY_TEST(doesNotRotateLinearLayoutsUnderSpiralAlgorithm)
+{
+    enum split_algorithm saved_algorithm = g_space_manager.split_algorithm;
+    uint32_t saved_focus = g_window_manager.focused_window_id;
+    float saved_width = g_window_manager.scroll_column_width;
+    bool saved_reversed = g_window_manager.scroll_reversed;
+    int saved_ribbon = g_window_manager.accordion_ribbon_width;
+
+    g_space_manager.split_algorithm = SPLIT_ALGO_SPIRAL;
+    g_window_manager.focused_window_id = 8101;
+    g_window_manager.scroll_column_width = 0.5f;
+    g_window_manager.scroll_reversed = false;
+    g_window_manager.accordion_ribbon_width = 24;
+
+    bool linear_ok[2] = { false, false };
+    enum view_type layouts[2] = { VIEW_SCROLL, VIEW_ACCORDION };
+    for (int i = 0; i < 2; ++i) {
+        struct window_node *root   = calloc(1, sizeof(struct window_node));
+        struct window_node *branch = calloc(1, sizeof(struct window_node));
+        struct window_node *first  = calloc(1, sizeof(struct window_node));
+        struct window_node *second = calloc(1, sizeof(struct window_node));
+        struct window_node *third  = calloc(1, sizeof(struct window_node));
+        root->left = branch;
+        root->right = third;
+        branch->parent = root;
+        branch->split = SPLIT_X;
+        branch->split_override = true;
+        branch->ratio = 0.25f;
+        branch->left = first;
+        branch->right = second;
+        first->parent = branch;
+        second->parent = branch;
+        third->parent = root;
+        first->window_count = second->window_count = third->window_count = 1;
+        first->window_list[0] = first->window_order[0] = 8101;
+        second->window_list[0] = second->window_order[0] = 8102;
+        third->window_list[0] = third->window_order[0] = 8103;
+
+        struct view view = { .sid = space_manager_active_space(), .layout = layouts[i], .root = root, .window_gap = 10, .flags = VIEW_ENABLE_GAP };
+        struct window third_window = { .id = 8103 };
+        view_remove_window_node(&view, &third_window);
+
+        bool split_kept = root->split == SPLIT_X;
+        bool ratio_kept = fabsf(root->ratio - 0.25f) < 0.001f;
+        bool order_kept = root->left == first && root->right == second;
+        bool placed_in_order = layouts[i] == VIEW_SCROLL ? first->area.x < second->area.x : first->area.y < second->area.y;
+        linear_ok[i] = split_kept && ratio_kept && order_kept && placed_in_order;
+
+        free(root);
+        free(first);
+        free(second);
+    }
+
+    struct view *bsp = angry_split_view(998, SPLIT_ALGO_SPIRAL);
+    view_clear_flag(bsp, VIEW_SPLIT_ALGO);
+    bsp->root->area = (struct area) { 0, 0, 3000, 1000 };
+    struct window b1 = { .id = 8157 }, b2 = { .id = 8158 }, b3 = { .id = 8159 }, b4 = { .id = 8160 };
+    view_add_window_node(bsp, &b1);
+    view_add_window_node(bsp, &b2);
+    view_add_window_node_with_insertion_point(bsp, &b3, b1.id);
+    view_add_window_node_with_insertion_point(bsp, &b4, b2.id);
+    struct window_node *spiral_root = bsp->root;
+    view_remove_window_node(bsp, &b3);
+    bool bsp_rotated = bsp->root == spiral_root &&
+                       bsp->root->split == SPLIT_Y &&
+                       fabs(bsp->root->ratio - g_space_manager.split_ratio) < 0.001f;
+    view_destroy(bsp);
+
+    g_space_manager.split_algorithm = saved_algorithm;
+    g_window_manager.focused_window_id = saved_focus;
+    g_window_manager.scroll_column_width = saved_width;
+    g_window_manager.scroll_reversed = saved_reversed;
+    g_window_manager.accordion_ribbon_width = saved_ribbon;
+
+    ANGRY_ASSERT_ALL("spiral global algorithm must not rotate linear layouts on removal but must still rotate BSP",
+                     linear_ok[0],
+                     linear_ok[1],
+                     bsp_rotated);
+}
+
+ANGRY_TEST(reflowsDwindleSplitAxisFromLiveArea)
+{
+    struct view *view = angry_split_view(996, SPLIT_ALGO_DWINDLE);
+    struct window first = { .id = 8161 }, second = { .id = 8162 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    enum window_node_split landscape = view->root->split;
+
+    view->root->area = (struct area) { 0, 0, 600, 1000 };
+    window_node_update(view, view->root);
+    enum window_node_split portrait = view->root->split;
+
+    view->root->area = (struct area) { 0, 0, 1600, 400 };
+    window_node_update(view, view->root);
+    enum window_node_split wide = view->root->split;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("dwindle must recompute split direction from the live area",
+                     landscape == SPLIT_Y,
+                     portrait == SPLIT_X,
+                     wide == SPLIT_Y);
+}
+
+ANGRY_TEST(preservesExplicitSplitOverrideInDwindle)
+{
+    struct view *view = angry_split_view(997, SPLIT_ALGO_DWINDLE);
+    struct window first = { .id = 8163 }, second = { .id = 8164 };
+
+    view_add_window_node(view, &first);
+    view_add_window_node(view, &second);
+    view->root->split = SPLIT_X;
+    view->root->split_override = true;
+    view->root->area = (struct area) { 0, 0, 1600, 400 };
+    window_node_update(view, view->root);
+    enum window_node_split overridden = view->root->split;
+
+    view->root->split_override = false;
+    window_node_update(view, view->root);
+    enum window_node_split dynamic = view->root->split;
+    view_destroy(view);
+
+    ANGRY_ASSERT_ALL("dwindle must preserve explicit split overrides and resume dynamic splits after clearing them",
+                     overridden == SPLIT_X,
+                     dynamic == SPLIT_Y);
 }
 
 ANGRY_TEST(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)
@@ -1553,6 +1740,26 @@ ANGRY_TEST(equalizesInternalNodeRatioOnlyForRequestedAxis)
     ANGRY_ASSERT_ALL("equalize must clear only ratios on the requested split axis",
                      kept_other_axis,
                      cleared_matching_axis);
+}
+
+ANGRY_TEST(dwindleConstraintLimitsUseProspectiveChildArea)
+{
+    struct window w1 = { .id = 8261, .frame = { { 0, 0 }, { 200, 100 } }, .flags = 0 };
+    struct window w2 = { .id = 8262, .frame = { { 0, 0 }, { 200, 100 } }, .flags = 0 };
+    table_add(&g_window_manager.window, &w1.id, &w1);
+    table_add(&g_window_manager.window, &w2.id, &w2);
+    struct window_node leaf1 = { .parent = NULL, .window_count = 1, .window_list = { 8261 }, .window_order = { 8261 } };
+    struct window_node leaf2 = { .parent = NULL, .window_count = 1, .window_list = { 8262 }, .window_order = { 8262 } };
+    struct window_node branch = { .area = { 0, 0, 400, 800 }, .split = SPLIT_X, .left = &leaf1, .right = &leaf2, .window_count = 0 };
+    leaf1.parent = &branch;
+    leaf2.parent = &branch;
+    struct view view = { .layout = VIEW_BSP, .split_algorithm = SPLIT_ALGO_DWINDLE };
+    view_set_flag(&view, VIEW_SPLIT_ALGO);
+    struct size_limits limits = window_node_size_limits_in_area(&view, &branch, (struct area) { 0, 0, 800, 400 });
+    table_remove(&g_window_manager.window, &w1.id);
+    table_remove(&g_window_manager.window, &w2.id);
+    bool used_prospective_width = fabsf(limits.min_w - 400.0f) < 0.1f && fabsf(limits.min_h - 100.0f) < 0.1f;
+    ANGRY_ASSERT(used_prospective_width, "dwindle constraint limits must use the child's prospective area, not its stale cached area");
 }
 
 ANGRY_TEST(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)

@@ -447,7 +447,7 @@ How the \fBstack_indicator\fP draws each window in the stack: \fBbar\fP shows th
 .RS 4
 Specify the size distribution when a window is split. Defaults to 0.5 and must be between 0.1 and 0.9.
 .br
-\fIspiral\fP uses 0.5 and \fIgolden\fP uses 0.618 instead.
+\fIgolden\fP uses 0.618 instead.
 .br
 A ratio resized by the mouse or \fB\-\-ratio\fP is kept until \fBspace \-\-equalize\fP, \fBspace \-\-balance\fP, or a split algorithm change.
 .RE
@@ -521,7 +521,9 @@ Specify how a tree chooses its split axis and layout.
 .br
 \fIalternate_axis\fP: Alternate the axis from the parent split; the root splits along its longer side.
 .br
-\fIspiral\fP/\fIdwindle\fP: Alternate vertical and horizontal splits by depth.
+\fIspiral\fP: Wrap and rotate the tree around the insertion point like bspwm; a new window takes the insertion area, the parent subtree rotates, and the new split inherits the parent split and ratio. Removal rotates the sibling subtree. Explicit \fB\-\-insert\fP directions use their normal split.
+.br
+\fIdwindle\fP: Split the longer side dynamically from each node's live area. Manual split changes through \fB\-\-insert\fP, \fB\-\-toggle split\fP, mouse warps, mirror/rotate, and restored layouts stay fixed.
 .br
 \fIgolden\fP: Split the longer side using the golden ratio (0.618); a square area splits horizontally.
 .br

@@ -269,7 +269,7 @@ ANGRY_TEST(parsesSignedIntegerTokensAndRejectsOverflowOrJunk)
 ANGRY_TEST(mapsSplitAlgorithmAliasesAndRejectsUnknownTokens)
 {
     enum split_algorithm algorithm = SPLIT_ALGO_LONGEST_SIDE;
-    bool dwindle = token_to_split_algorithm((struct token) { .text = "dwindle", .length = 7 }, &algorithm) && algorithm == SPLIT_ALGO_SPIRAL;
+    bool dwindle = token_to_split_algorithm((struct token) { .text = "dwindle", .length = 7 }, &algorithm) && algorithm == SPLIT_ALGO_DWINDLE;
     bool longest = token_to_split_algorithm((struct token) { .text = "longest_side", .length = 12 }, &algorithm) && algorithm == SPLIT_ALGO_LONGEST_SIDE;
     bool automatic = token_to_split_algorithm((struct token) { .text = "auto", .length = 4 }, &algorithm) && algorithm == SPLIT_ALGO_LONGEST_SIDE;
     bool vertical = token_to_split_algorithm((struct token) { .text = "vertical", .length = 8 }, &algorithm) && algorithm == SPLIT_ALGO_VERTICAL;

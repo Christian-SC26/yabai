@@ -1201,6 +1201,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(handlesDockSwipeGestureBeganAndEndedEvents)                     \
     ANGRY_ENTRY(swapsWindowsAcrossDifferentSpacesUpdatingManagedTable)          \
     ANGRY_ENTRY(warpsWindowBetweenSiblingsWithDifferentSplitModifyingParent)    \
+    ANGRY_ENTRY(warpsWindowBetweenSpiralSiblingsKeepingRequestedSplit)    \
     ANGRY_ENTRY(handlesMouseMovedEventPostingEventWhenModifierDiffers)          \
     ANGRY_ENTRY(handlesZoomedNodeOnMouseDropActionStack)                        \
     ANGRY_ENTRY(hashesProcessSerialNumberUsingLowLong)                          \
@@ -1335,11 +1336,17 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(splitsAcrossShortestSideWhenConfigured)                         \
     ANGRY_ENTRY(usesGoldenRatioForGoldenAlgorithm)                              \
     ANGRY_ENTRY(alternatesSplitAxisAcrossDepthForAlternateAlgorithm)            \
-    ANGRY_ENTRY(alternatesSplitAxisByDepthForSpiralAlgorithm)                   \
-    ANGRY_ENTRY(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)        \
-    ANGRY_ENTRY(usesDocumentedSquareTieForLongestAndShortestSide)               \
-    ANGRY_ENTRY(equalizesInternalNodeRatioOnlyForRequestedAxis)                 \
-    ANGRY_ENTRY(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)            \
+    ANGRY_ENTRY(wrapsSpiralInsertionAndRotatesParentSubtree)                \
+    ANGRY_ENTRY(wrapsSpiralInsertionAtRightChildAndSwapsRatio)              \
+    ANGRY_ENTRY(rotatesSpiralParentWhenWindowIsRemoved)                     \
+    ANGRY_ENTRY(doesNotRotateLinearLayoutsUnderSpiralAlgorithm)             \
+    ANGRY_ENTRY(reflowsDwindleSplitAxisFromLiveArea)                        \
+    ANGRY_ENTRY(preservesExplicitSplitOverrideInDwindle)                    \
+    ANGRY_ENTRY(balancesAfterSplitAlgorithmChangeWhenAutoBalanceEnabled)    \
+    ANGRY_ENTRY(usesDocumentedSquareTieForLongestAndShortestSide)           \
+    ANGRY_ENTRY(equalizesInternalNodeRatioOnlyForRequestedAxis)             \
+    ANGRY_ENTRY(recomputesCachedSplitsAndRatiosWhenAlgorithmChanges)        \
+    ANGRY_ENTRY(dwindleConstraintLimitsUseProspectiveChildArea)           \
     ANGRY_ENTRY(resetsStaleLeafCacheWhenAlgorithmChanges)   \
     ANGRY_ENTRY(preservesPromotedSubtreeOrientationWhenLeafIsRemoved) \
     ANGRY_ENTRY(clearsStaleLeafStateWhenStacking)           \
@@ -1465,6 +1472,7 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(reconstructsWindowNodeHierarchyFromSerializedDictionary)        \
     ANGRY_ENTRY(reconstructsWindowNodeFromDictionaryWithWrongValueTypes) \
     ANGRY_ENTRY(collapsesSingleChildBranchWithoutStaleLeafChild)                \
+    ANGRY_ENTRY(reconstructsBranchWithExplicitSplitOverride)              \
     ANGRY_ENTRY(reconstructsLeafWithoutCachedLayoutState)        \
     ANGRY_ENTRY(buildsSessionDictionaryCapturingDisplaysAndSpaces)              \
     ANGRY_ENTRY(refusesToSaveLayoutOfFloatingSpace)                             \

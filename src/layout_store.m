@@ -294,6 +294,7 @@ static struct window_node *layout_store_reconstruct_node(NSDictionary *dict, str
         branch->parent = parent;
         branch->child = child;
         branch->split = [layout_store_string(dict[@"split"]) isEqualToString:@"horizontal"] ? SPLIT_X : SPLIT_Y;
+        branch->split_override = true;
         branch->ratio = [layout_store_number(dict[@"ratio"]) floatValue];
         if (branch->ratio < 0.05f || branch->ratio > 0.95f) branch->ratio = 0.5f;
 
