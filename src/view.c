@@ -799,11 +799,11 @@ static struct view *window_node_find_view(struct window_node *node)
 // of covering its neighbours, does not.
 //
 
-static bool window_node_is_occluded_by_zoom(struct view *view, struct window_node *node)
+static bool window_node_is_occluded_by_other_zoom(struct view *view, struct window_node *node, struct window_node *ignored)
 {
     for (struct window_node *leaf = window_node_find_first_leaf(view->root); leaf; leaf = window_node_find_next_leaf(leaf)) {
         struct window_node *zoom = window_node_shown_zoom(leaf);
-        if (leaf == node || !zoom) continue;
+        if (leaf == node || leaf == ignored || !zoom) continue;
 
         for (struct window_node *parent = node->parent; parent; parent = parent->parent) {
             if (zoom == parent) return true;
@@ -811,6 +811,11 @@ static bool window_node_is_occluded_by_zoom(struct view *view, struct window_nod
     }
 
     return false;
+}
+
+static bool window_node_is_occluded_by_zoom(struct view *view, struct window_node *node)
+{
+    return window_node_is_occluded_by_other_zoom(view, node, NULL);
 }
 
 static bool stack_indicator_frame(struct view *view, struct window_node *node, CGRect *frame)
@@ -3487,6 +3492,9 @@ static struct window_node *view_find_window_node_in_direction_with_window_list(s
 
     bool respects_zoom = view->layout != VIEW_SCROLL;
     struct window_node *source_zoom = respects_zoom ? window_node_shown_zoom(source) : NULL;
+    struct window_node *ignored_zoom = NULL;
+
+search:;
     struct area source_area = source_zoom ? source_zoom->area : source->area;
     CGPoint source_area_max = area_max_point(source_area);
 
@@ -3495,7 +3503,7 @@ static struct window_node *view_find_window_node_in_direction_with_window_list(s
 
         struct window_node *target_zoom = respects_zoom ? window_node_shown_zoom(target) : NULL;
         if (target_zoom == view->root) return target;
-        if (respects_zoom && window_node_is_occluded_by_zoom(view, target)) continue;
+        if (respects_zoom && window_node_is_occluded_by_other_zoom(view, target, ignored_zoom)) continue;
 
         struct area target_area = target_zoom ? target_zoom->area : target->area;
         CGPoint target_area_max = area_max_point(target_area);
@@ -3508,6 +3516,17 @@ static struct window_node *view_find_window_node_in_direction_with_window_list(s
                 best_rank = rank;
             }
         }
+    }
+
+    //
+    // NOTE: nothing is visible beside a zoomed window on that side, which is always so for one that fills the
+    // space. Search again from its own tile, or there would be no way to leave it by direction.
+    //
+
+    if (!best_node && source_zoom) {
+        source_zoom = NULL;
+        ignored_zoom = source;
+        goto search;
     }
 
     return best_node;

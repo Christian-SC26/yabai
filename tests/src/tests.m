@@ -2365,7 +2365,8 @@ static void tests_isolate_scripting_addition(void)
     ANGRY_ENTRY(postsMirrorChangesAsDisplayRemovedAndAdded) \
     ANGRY_ENTRY(guardsDisplaySpaceQueriesAndCompactsMissingIds) \
     ANGRY_ENTRY(selectsZoomedWindowAtItsVisibleAreaAndSkipsOccludedSiblings) \
-    ANGRY_ENTRY(findsFullscreenZoomedWindowAndStopsDirectionalFocusFromIt) \
+    ANGRY_ENTRY(findsFullscreenZoomedWindowAndLeavesItByItsOwnTile) \
+    ANGRY_ENTRY(prefersVisibleNeighbourOfParentZoomedWindow) \
     ANGRY_ENTRY(keepsScrollColumnsNavigableThroughZoomedColumn) \
     ANGRY_ENTRY(treatsAccordionZoomAsCoveringLayoutOnlyWhileShown) \
     ANGRY_ENTRY(emitsValidJsonForEmptyAndPartialDisplaySpaceLists) \

@@ -86,7 +86,7 @@ ANGRY_TEST(selectsZoomedWindowAtItsVisibleAreaAndSkipsOccludedSiblings)
                      zoomed_visible);
 }
 
-ANGRY_TEST(findsFullscreenZoomedWindowAndStopsDirectionalFocusFromIt)
+ANGRY_TEST(findsFullscreenZoomedWindowAndLeavesItByItsOwnTile)
 {
     struct window_node root = { .area = { 0, 0, 1000, 600 }, .split = SPLIT_Y };
     struct window_node left = { .parent = &root, .area = { 0, 0, 500, 600 }, .window_count = 1, .window_list = { 8111 }, .window_order = { 8111 }, .zoom = &root };
@@ -97,10 +97,33 @@ ANGRY_TEST(findsFullscreenZoomedWindowAndStopsDirectionalFocusFromIt)
     uint32_t window_list[] = { 8111, 8112 };
     struct window_node *to_zoomed = view_find_window_node_in_direction_with_window_list(&view, &right, DIR_WEST, window_list, array_count(window_list));
     struct window_node *from_zoomed = view_find_window_node_in_direction_with_window_list(&view, &left, DIR_EAST, window_list, array_count(window_list));
+    struct window_node *beyond_edge = view_find_window_node_in_direction_with_window_list(&view, &left, DIR_WEST, window_list, array_count(window_list));
 
-    ANGRY_ASSERT_ALL("expected a fullscreen zoomed window to be found from another window and to have no neighbour from itself",
+    ANGRY_ASSERT_ALL("expected a fullscreen zoomed window to be found from another window and to be left towards the neighbour of its tile",
                      to_zoomed == &left,
-                     from_zoomed == NULL);
+                     from_zoomed == &right,
+                     beyond_edge == NULL);
+}
+
+ANGRY_TEST(prefersVisibleNeighbourOfParentZoomedWindow)
+{
+    struct window_node root = { .area = { 0, 0, 1000, 600 }, .split = SPLIT_Y };
+    struct window_node left = { .parent = &root, .area = { 0, 0, 500, 600 }, .window_count = 1, .window_list = { 8141 }, .window_order = { 8141 } };
+    struct window_node pair = { .parent = &root, .area = { 500, 0, 500, 600 }, .split = SPLIT_Y };
+    struct window_node inner = { .parent = &pair, .area = { 500, 0, 250, 600 }, .window_count = 1, .window_list = { 8142 }, .window_order = { 8142 } };
+    struct window_node outer = { .parent = &pair, .area = { 750, 0, 250, 600 }, .window_count = 1, .window_list = { 8143 }, .window_order = { 8143 }, .zoom = &pair };
+    root.left = &left; root.right = &pair; pair.left = &inner; pair.right = &outer;
+    struct view view = { .layout = VIEW_BSP, .root = &root };
+
+    uint32_t window_list[] = { 8141, 8142, 8143 };
+    struct window_node *visible = view_find_window_node_in_direction_with_window_list(&view, &outer, DIR_WEST, window_list, array_count(window_list));
+
+    outer.zoom = NULL; inner.zoom = &pair;
+    struct window_node *covered = view_find_window_node_in_direction_with_window_list(&view, &inner, DIR_EAST, window_list, array_count(window_list));
+
+    ANGRY_ASSERT_ALL("expected a visible neighbour to win over a covered one, and the covered one to be found when it is the only one",
+                     visible == &left,
+                     covered == &outer);
 }
 
 ANGRY_TEST(keepsScrollColumnsNavigableThroughZoomedColumn)
@@ -136,9 +159,9 @@ ANGRY_TEST(treatsAccordionZoomAsCoveringLayoutOnlyWhileShown)
     struct window_node *east = view_find_window_node_in_direction_with_window_list(&view, &left, DIR_EAST, window_list, array_count(window_list));
     struct window_node *west = view_find_window_node_in_direction_with_window_list(&view, &right, DIR_WEST, window_list, array_count(window_list));
 
-    ANGRY_ASSERT_ALL("expected an accordion zoom to cover neighbours only while it is shown",
+    ANGRY_ASSERT_ALL("expected an accordion zoom to be found and left in both directions, shown or not",
                      to_zoom == &left,
-                     from_zoom == NULL,
+                     from_zoom == &right,
                      east == &right,
                      west == &left);
 }
